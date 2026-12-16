@@ -1,0 +1,860 @@
+import { Check, ChevronLeft, Copy, FileText, Gift, MessageCircle, Phone, Play, Send, Upload, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import type { StudioComponent, Theme } from '../model'
+
+export type Runtime = {
+  /** Interactive widgets respond to clicks. False while designing. */
+  live: boolean
+  open: (id: string) => void
+  close: () => void
+}
+
+const money = (n: number) => n.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+
+/** Colors and shape for a component: its own overrides, else the project theme. */
+export function look(c: StudioComponent, t: Theme) {
+  const dark = t.dark
+  return {
+    accent: c.design.accent || t.accent,
+    bg: c.design.bg || (dark ? '#202124' : '#FFFFFF'),
+    text: c.design.text || (dark ? '#F1F3F4' : '#202124'),
+    muted: dark ? '#BDC1C6' : '#5F6368',
+    line: dark ? '#3C4043' : '#E2E6EA',
+    soft: dark ? '#2D2F31' : '#F8F9FA',
+    radius: c.design.radius ?? t.radius,
+    font: t.font,
+  }
+}
+type Look = ReturnType<typeof look>
+
+function Btn({ L, children, onClick, full, ghost, type = 'button', disabled }: { L: Look; children: ReactNode; onClick?: () => void; full?: boolean; ghost?: boolean; type?: 'button' | 'submit'; disabled?: boolean }) {
+  return (
+    <button
+      type={type}
+      onClick={onClick}
+      disabled={disabled}
+      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
+      style={{
+        borderRadius: Math.min(L.radius, 999),
+        width: full ? '100%' : undefined,
+        background: ghost ? 'transparent' : L.accent,
+        color: ghost ? L.accent : '#fff',
+        border: ghost ? `1px solid ${L.line}` : 'none',
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
+function Heading({ children, L }: { children?: string; L: Look }) {
+  if (!children) return null
+  return <h3 className="text-lg leading-snug font-semibold" style={{ color: L.text, fontFamily: L.font }}>{children}</h3>
+}
+
+function Body({ children, L }: { children?: string; L: Look }) {
+  if (!children) return null
+  return <p className="mt-1 text-sm leading-relaxed" style={{ color: L.muted }}>{children}</p>
+}
+
+function inputStyle(L: Look): CSSProperties {
+  return { borderRadius: Math.min(L.radius, 10), border: `1px solid ${L.line}`, background: L.bg, color: L.text }
+}
+
+function Success({ text, L }: { text?: string; L: Look }) {
+  return (
+    <div className="flex flex-col items-center py-4 text-center">
+      <span className="grid size-11 place-items-center rounded-full text-white" style={{ background: '#34A853' }}>
+        <Check size={22} />
+      </span>
+      <p className="mt-3 text-sm font-medium" style={{ color: L.text }}>{text || 'Done!'}</p>
+    </div>
+  )
+}
+
+/** Primary action shared by many widgets. */
+function useAction(c: StudioComponent, rt: Runtime) {
+  return () => {
+    if (!rt.live) return
+    const a = c.content.action ?? 'none'
+    if (a === 'url' && c.content.url) window.open(c.content.url, '_blank', 'noopener')
+    else if (a === 'open' && c.content.targetId) rt.open(c.content.targetId)
+    else if (a === 'close') rt.close()
+  }
+}
+
+/* ---------- Widgets by archetype ---------- */
+
+export function WidgetBody({ c, theme, rt }: { c: StudioComponent; theme: Theme; rt: Runtime }) {
+  const L = look(c, theme)
+  switch (c.archetype) {
+    case 'bar':
+      return <BarW c={c} L={L} rt={rt} />
+    case 'announcement':
+      return <AnnouncementW c={c} L={L} rt={rt} />
+    case 'button':
+      return <ButtonW c={c} L={L} rt={rt} />
+    case 'popup':
+      return <PopupW c={c} L={L} rt={rt} />
+    case 'form':
+      return <FormW c={c} L={L} rt={rt} />
+    case 'countdown':
+      return <CountdownW c={c} L={L} rt={rt} />
+    case 'discount':
+      return <DiscountW c={c} L={L} rt={rt} />
+    case 'spinwheel':
+      return <SpinW c={c} L={L} rt={rt} />
+    case 'scratch':
+      return <ScratchW c={c} L={L} rt={rt} />
+    case 'mystery':
+      return <MysteryW c={c} L={L} rt={rt} />
+    case 'packages':
+      return <PackagesW c={c} L={L} rt={rt} />
+    case 'calculator':
+    case 'services':
+      return <CalcW c={c} L={L} rt={rt} />
+    case 'comparison':
+      return <CompareW c={c} L={L} />
+    case 'receipt':
+      return <ReceiptW c={c} L={L} rt={rt} />
+    case 'approval':
+      return <ApprovalW c={c} L={L} rt={rt} />
+    case 'chat':
+      return <ChatW c={c} L={L} rt={rt} />
+    case 'video':
+      return <VideoW c={c} L={L} />
+    case 'calendar':
+      return <CalendarW c={c} L={L} rt={rt} />
+    case 'sms':
+      return <SmsW c={c} L={L} rt={rt} />
+    case 'images':
+      return <ImagesW c={c} L={L} />
+    case 'documents':
+      return <DocsW c={c} L={L} />
+    case 'feedback':
+      return <FeedbackW c={c} L={L} rt={rt} />
+    case 'screenshot':
+      return <ScreenshotW c={c} L={L} rt={rt} />
+    case 'embed':
+      return <EmbedW c={c} L={L} />
+  }
+}
+
+type P = { c: StudioComponent; L: Look; rt: Runtime }
+
+function BarW({ c, L, rt }: P) {
+  const act = useAction(c, rt)
+  const links = c.content.links ?? []
+  return (
+    <div className="flex min-h-14 flex-wrap items-center gap-x-5 gap-y-2 px-5 py-2.5" style={{ background: L.bg, color: L.text, fontFamily: L.font }}>
+      {c.content.brandText && <span className="font-semibold">{c.content.brandText}</span>}
+      {c.content.body && <span className="hidden text-sm md:inline" style={{ color: L.muted }}>{c.content.body}</span>}
+      {links.length > 0 && (
+        <nav className="flex flex-wrap gap-1">
+          {links.map((l, i) => (
+            <a
+              key={i}
+              href={rt.live && l.url ? l.url : undefined}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-full px-3 py-1.5 text-sm font-medium"
+              style={{ background: i === 0 ? `${L.accent}1A` : 'transparent', color: i === 0 ? L.accent : L.text }}
+            >
+              {l.label}
+            </a>
+          ))}
+        </nav>
+      )}
+      <span className="ml-auto">{c.content.buttonText && <Btn L={L} onClick={act}>{c.content.buttonText}</Btn>}</span>
+    </div>
+  )
+}
+
+function AnnouncementW({ c, L, rt }: P) {
+  const act = useAction(c, rt)
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 text-sm" style={{ background: L.bg, color: L.text, fontFamily: L.font }}>
+      <span className="font-medium">{c.content.body}</span>
+      {c.content.buttonText && (
+        <button onClick={act} className="underline underline-offset-2 font-semibold" style={{ color: L.text }}>
+          {c.content.buttonText}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function ButtonW({ c, L, rt }: P) {
+  const act = useAction(c, rt)
+  return (
+    <button
+      onClick={act}
+      className="px-5 py-3 text-sm font-semibold shadow-[0_6px_20px_rgb(0_0_0/0.18)] transition-transform hover:-translate-y-0.5"
+      style={{ background: c.design.bg || L.accent, color: c.design.text || '#fff', borderRadius: 999, fontFamily: L.font }}
+    >
+      {c.content.buttonText}
+    </button>
+  )
+}
+
+function PopupW({ c, L, rt }: P) {
+  const act = useAction(c, rt)
+  return (
+    <div>
+      {c.content.imageUrl && <img src={c.content.imageUrl} alt="" className="mb-4 max-h-48 w-full object-cover" style={{ borderRadius: Math.min(L.radius, 12) }} />}
+      <Heading L={L}>{c.content.heading}</Heading>
+      <Body L={L}>{c.content.body}</Body>
+      {c.content.buttonText && (
+        <div className="mt-4">
+          <Btn L={L} onClick={act}>{c.content.buttonText}</Btn>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function FormW({ c, L, rt }: P) {
+  const fields = c.content.fields ?? []
+  const steps = Math.max(1, Math.min(c.content.steps ?? 1, fields.length || 1))
+  const per = Math.ceil(fields.length / steps)
+  const [step, setStep] = useState(0)
+  const [done, setDone] = useState(false)
+  if (done) return <Success text={c.content.successText} L={L} />
+  const visible = fields.slice(step * per, step * per + per)
+  const last = step >= steps - 1
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!rt.live) return
+    if (!last) setStep((s) => s + 1)
+    else setDone(true)
+  }
+  return (
+    <form onSubmit={submit}>
+      <Heading L={L}>{c.content.heading}</Heading>
+      <Body L={L}>{c.content.body}</Body>
+      {steps > 1 && (
+        <div className="mt-3 flex gap-1.5">
+          {Array.from({ length: steps }, (_, i) => (
+            <span key={i} className="h-1 flex-1 rounded-full" style={{ background: i <= step ? L.accent : L.line }} />
+          ))}
+        </div>
+      )}
+      <div className="mt-4 space-y-3">
+        {visible.map((f, i) => (
+          <label key={`${step}-${i}`} className="block text-[13px] font-medium" style={{ color: L.text }}>
+            {f.label}
+            {f.required && <span style={{ color: '#EA4335' }}> *</span>}
+            {f.type === 'textarea' ? (
+              <textarea rows={3} required={f.required} className="mt-1 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
+            ) : f.type === 'select' ? (
+              <select required={f.required} className="mt-1 block h-10 w-full px-3 text-sm outline-none" style={inputStyle(L)}>
+                {(f.options ?? []).map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </select>
+            ) : (
+              <input type={f.type} required={f.required} className="mt-1 block h-10 w-full px-3 text-sm outline-none" style={inputStyle(L)} />
+            )}
+          </label>
+        ))}
+      </div>
+      <div className="mt-4 flex items-center gap-2">
+        {step > 0 && (
+          <Btn L={L} ghost onClick={() => setStep((s) => s - 1)}>
+            <ChevronLeft size={16} /> Back
+          </Btn>
+        )}
+        <Btn L={L} type="submit" full={step === 0}>{last ? c.content.buttonText || 'Submit' : 'Next'}</Btn>
+      </div>
+    </form>
+  )
+}
+
+function useCountdown(minutes: number) {
+  const end = useMemo(() => Date.now() + minutes * 60_000, [minutes])
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(t)
+  }, [])
+  const s = Math.max(0, Math.floor((end - now) / 1000))
+  return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60]
+}
+
+function CountdownW({ c, L, rt }: P) {
+  const act = useAction(c, rt)
+  const [h, m, s] = useCountdown(c.content.minutes ?? 60)
+  return (
+    <div className="text-center">
+      <p className="text-sm font-semibold" style={{ color: L.text }}>{c.content.heading}</p>
+      <div className="mt-2 flex justify-center gap-2">
+        {[
+          [h, 'hrs'],
+          [m, 'min'],
+          [s, 'sec'],
+        ].map(([v, l]) => (
+          <div key={l} className="min-w-14 px-2 py-1.5" style={{ background: L.soft, borderRadius: Math.min(L.radius, 10) }}>
+            <div className="font-mono text-xl font-bold tabular-nums" style={{ color: L.accent }}>{String(v).padStart(2, '0')}</div>
+            <div className="text-[10px] uppercase" style={{ color: L.muted }}>{l}</div>
+          </div>
+        ))}
+      </div>
+      {c.content.buttonText && (
+        <div className="mt-3">
+          <Btn L={L} full onClick={act}>{c.content.buttonText}</Btn>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DiscountW({ c, L, rt }: P) {
+  const act = useAction(c, rt)
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="text-center">
+      <span className="mx-auto grid size-12 place-items-center rounded-full" style={{ background: `${L.accent}1A`, color: L.accent }}>
+        <Gift size={24} />
+      </span>
+      <div className="mt-3">
+        <Heading L={L}>{c.content.heading}</Heading>
+        <Body L={L}>{c.content.body}</Body>
+      </div>
+      {c.content.code && (
+        <button
+          onClick={() => {
+            if (!rt.live) return
+            navigator.clipboard?.writeText(c.content.code ?? '').catch(() => {})
+            setCopied(true)
+          }}
+          className="mx-auto mt-4 flex items-center gap-2 border-2 border-dashed px-4 py-2 font-mono text-lg font-bold tracking-wider"
+          style={{ borderColor: L.accent, color: L.accent, borderRadius: Math.min(L.radius, 10) }}
+        >
+          {c.content.code} {copied ? <Check size={16} /> : <Copy size={16} />}
+        </button>
+      )}
+      {c.content.buttonText && (
+        <div className="mt-4">
+          <Btn L={L} full onClick={act}>{c.content.buttonText}</Btn>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const wheelColors = ['#4285F4', '#34A853', '#FBBC04', '#EA4335', '#9334E6', '#FF6D00', '#00ACC1', '#F06292']
+
+function SpinW({ c, L, rt }: P) {
+  const prizes = c.content.prizes?.length ? c.content.prizes : ['Prize']
+  const [angle, setAngle] = useState(0)
+  const [result, setResult] = useState<string | null>(null)
+  const [spinning, setSpinning] = useState(false)
+  const seg = 360 / prizes.length
+  function spin() {
+    if (!rt.live || spinning) return
+    const pick = Math.floor(Math.random() * prizes.length)
+    const target = 360 * 5 + (360 - (pick * seg + seg / 2))
+    setSpinning(true)
+    setResult(null)
+    setAngle((a) => a - (a % 360) + target)
+    window.setTimeout(() => {
+      setSpinning(false)
+      setResult(prizes[pick])
+    }, 3600)
+  }
+  const grad = prizes.map((_, i) => `${wheelColors[i % wheelColors.length]} ${i * seg}deg ${(i + 1) * seg}deg`).join(',')
+  return (
+    <div className="text-center">
+      <Heading L={L}>{c.content.heading}</Heading>
+      <div className="relative mx-auto mt-4 size-60">
+        <div className="absolute top-[-6px] left-1/2 z-10 -translate-x-1/2 border-x-[12px] border-t-[20px] border-x-transparent" style={{ borderTopColor: L.text }} />
+        <div
+          className="size-full rounded-full border-4 border-white shadow-[0_6px_24px_rgb(0_0_0/0.2)]"
+          style={{ background: `conic-gradient(${grad})`, transform: `rotate(${angle}deg)`, transition: spinning ? 'transform 3.5s cubic-bezier(.17,.67,.21,1)' : 'none' }}
+        >
+          {prizes.map((p, i) => (
+            <span
+              key={i}
+              className="absolute top-1/2 left-1/2 w-[46%] origin-left truncate pl-6 text-left text-[11px] font-bold text-white drop-shadow"
+              style={{ transform: `rotate(${i * seg + seg / 2 - 90}deg)` }}
+            >
+              {p}
+            </span>
+          ))}
+        </div>
+        <span className="absolute top-1/2 left-1/2 size-10 -translate-1/2 rounded-full border-4 border-white bg-white shadow" />
+      </div>
+      <div className="mt-4">
+        {result ? (
+          <p className="text-sm font-semibold" style={{ color: L.text }}>{(c.content.successText || 'You won {prize}!').replace('{prize}', result)}</p>
+        ) : (
+          <Btn L={L} onClick={spin} disabled={spinning}>{spinning ? 'Spinning…' : c.content.buttonText || 'Spin'}</Btn>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ScratchW({ c, L, rt }: P) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [revealed, setRevealed] = useState(false)
+  const drawing = useRef(false)
+  useEffect(() => {
+    const cv = canvas.current
+    const ctx = cv?.getContext('2d')
+    if (!cv || !ctx) return
+    ctx.globalCompositeOperation = 'source-over'
+    const g = ctx.createLinearGradient(0, 0, cv.width, cv.height)
+    g.addColorStop(0, '#BDC1C6')
+    g.addColorStop(1, '#9AA0A6')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, cv.width, cv.height)
+    ctx.fillStyle = '#fff'
+    ctx.font = '600 15px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText('Scratch here', cv.width / 2, cv.height / 2 + 5)
+  }, [])
+  function scratch(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!rt.live || !drawing.current) return
+    const cv = canvas.current!
+    const ctx = cv.getContext('2d')!
+    const r = cv.getBoundingClientRect()
+    ctx.globalCompositeOperation = 'destination-out'
+    ctx.beginPath()
+    ctx.arc(((e.clientX - r.left) / r.width) * cv.width, ((e.clientY - r.top) / r.height) * cv.height, 18, 0, Math.PI * 2)
+    ctx.fill()
+    const data = ctx.getImageData(0, 0, cv.width, cv.height).data
+    let clear = 0
+    for (let i = 3; i < data.length; i += 64) if (data[i] === 0) clear++
+    if (clear / (data.length / 64) > 0.45) setRevealed(true)
+  }
+  return (
+    <div className="text-center">
+      <Heading L={L}>{c.content.heading}</Heading>
+      <div className="relative mx-auto mt-4 h-28 w-64 overflow-hidden" style={{ borderRadius: Math.min(L.radius, 12), background: `${L.accent}14` }}>
+        <div className="grid size-full place-items-center px-3 text-lg font-bold" style={{ color: L.accent }}>{c.content.prizes?.[0] ?? 'Prize'}</div>
+        {!revealed && (
+          <canvas
+            ref={canvas}
+            width={256}
+            height={112}
+            className="absolute inset-0 size-full cursor-pointer touch-none"
+            onPointerDown={(e) => {
+              drawing.current = true
+              scratch(e)
+            }}
+            onPointerUp={() => (drawing.current = false)}
+            onPointerLeave={() => (drawing.current = false)}
+            onPointerMove={scratch}
+          />
+        )}
+      </div>
+      <p className="mt-3 text-sm" style={{ color: L.muted }}>{revealed ? c.content.successText : 'Use your mouse or finger to scratch.'}</p>
+    </div>
+  )
+}
+
+function MysteryW({ c, L, rt }: P) {
+  const prizes = c.content.prizes?.length ? c.content.prizes : ['Prize']
+  const [picked, setPicked] = useState<number | null>(null)
+  const prize = useMemo(() => prizes[Math.floor(Math.random() * prizes.length)], [prizes])
+  return (
+    <div className="text-center">
+      <Heading L={L}>{c.content.heading}</Heading>
+      <div className="mt-4 flex justify-center gap-3">
+        {[0, 1, 2].map((i) => (
+          <button
+            key={i}
+            onClick={() => rt.live && picked === null && setPicked(i)}
+            className="grid size-20 place-items-center transition-transform hover:-translate-y-1"
+            style={{ borderRadius: Math.min(L.radius, 14), background: picked === i ? L.accent : `${L.accent}1A`, color: picked === i ? '#fff' : L.accent, opacity: picked !== null && picked !== i ? 0.4 : 1 }}
+          >
+            <Gift size={30} />
+          </button>
+        ))}
+      </div>
+      {picked !== null && <p className="mt-4 text-sm font-semibold" style={{ color: L.text }}>{(c.content.successText || 'You got {prize}!').replace('{prize}', prize)}</p>}
+    </div>
+  )
+}
+
+function PackagesW({ c, L, rt }: P) {
+  const [chosen, setChosen] = useState<string | null>(null)
+  const tiers = c.content.tiers ?? []
+  return (
+    <div>
+      <div className="text-center">
+        <Heading L={L}>{c.content.heading}</Heading>
+      </div>
+      <div className="mt-4 grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(170px, 1fr))` }}>
+        {tiers.map((t) => (
+          <div key={t.name} className="flex flex-col p-4" style={{ borderRadius: Math.min(L.radius, 14), border: `${t.highlight ? 2 : 1}px solid ${t.highlight ? L.accent : L.line}`, background: L.bg }}>
+            {t.highlight && <span className="mb-2 self-start rounded-full px-2 py-0.5 text-[11px] font-semibold text-white" style={{ background: L.accent }}>Most popular</span>}
+            <div className="text-sm font-semibold" style={{ color: L.text }}>{t.name}</div>
+            <div className="mt-1 text-2xl font-bold" style={{ color: L.text }}>{t.price}</div>
+            <ul className="mt-3 flex-1 space-y-1.5">
+              {t.features.map((f) => (
+                <li key={f} className="flex items-start gap-1.5 text-[13px]" style={{ color: L.muted }}>
+                  <Check size={14} className="mt-0.5 shrink-0" style={{ color: '#34A853' }} /> {f}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-4">
+              <Btn L={L} full ghost={!t.highlight} onClick={() => rt.live && setChosen(t.name)}>
+                {chosen === t.name ? 'Selected' : t.button}
+              </Btn>
+            </div>
+          </div>
+        ))}
+      </div>
+      {chosen && <p className="mt-3 text-center text-sm font-medium" style={{ color: L.text }}>Great choice. {chosen} is added to your proposal.</p>}
+    </div>
+  )
+}
+
+function CalcW({ c, L, rt }: P) {
+  const items = c.content.items ?? []
+  const [sel, setSel] = useState<boolean[]>(() => items.map((i) => !!i.selected))
+  const [sent, setSent] = useState(false)
+  const total = (c.content.basePrice ?? 0) + items.reduce((n, it, i) => n + (sel[i] ? it.price : 0), 0)
+  if (sent) return <Success text={`Added to your proposal: ${money(total)}`} L={L} />
+  return (
+    <div>
+      <Heading L={L}>{c.content.heading}</Heading>
+      {!!c.content.basePrice && <p className="mt-1 text-sm" style={{ color: L.muted }}>Starts at {money(c.content.basePrice)}</p>}
+      <ul className="mt-4 space-y-2">
+        {items.map((it, i) => (
+          <li key={i}>
+            <label className="flex cursor-pointer items-center gap-3 p-3 text-sm" style={{ borderRadius: Math.min(L.radius, 10), border: `1px solid ${sel[i] ? L.accent : L.line}`, background: sel[i] ? `${L.accent}0F` : L.bg, color: L.text }}>
+              <input type="checkbox" checked={!!sel[i]} onChange={() => rt.live && setSel((s) => s.map((v, j) => (j === i ? !v : v)))} style={{ accentColor: L.accent }} className="size-4" />
+              <span className="flex-1">{it.label}</span>
+              <span className="font-semibold">{money(it.price)}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 flex items-center justify-between border-t pt-3" style={{ borderColor: L.line }}>
+        <span className="text-sm" style={{ color: L.muted }}>Total</span>
+        <span className="text-xl font-bold" style={{ color: L.text }}>{money(total)}</span>
+      </div>
+      <div className="mt-3">
+        <Btn L={L} full onClick={() => rt.live && setSent(true)}>{c.content.buttonText || 'Continue'}</Btn>
+      </div>
+    </div>
+  )
+}
+
+function CompareW({ c, L }: { c: StudioComponent; L: Look }) {
+  const cols = c.content.columns ?? []
+  return (
+    <div>
+      <Heading L={L}>{c.content.heading}</Heading>
+      <table className="mt-4 w-full text-sm" style={{ color: L.text }}>
+        <thead>
+          <tr>
+            <th />
+            {cols.map((col) => (
+              <th key={col} className="px-2 py-2 text-center font-semibold">{col}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {(c.content.rows ?? []).map((r) => (
+            <tr key={r.label} className="border-t" style={{ borderColor: L.line }}>
+              <td className="py-2 pr-2" style={{ color: L.muted }}>{r.label}</td>
+              {r.values.map((v, i) => (
+                <td key={i} className="py-2 text-center">{v ? <Check size={16} className="mx-auto" style={{ color: '#34A853' }} /> : <span style={{ color: L.line }}>—</span>}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function ReceiptW({ c, L, rt }: P) {
+  const act = useAction(c, rt)
+  const items = c.content.items ?? []
+  const total = items.reduce((n, i) => n + i.price, 0)
+  return (
+    <div>
+      <Heading L={L}>{c.content.heading}</Heading>
+      <ul className="mt-3 space-y-2 text-sm">
+        {items.map((it, i) => (
+          <li key={i} className="flex justify-between" style={{ color: L.text }}>
+            <span>{it.label}</span>
+            <span className="font-medium">{it.price ? money(it.price) : 'Included'}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 flex justify-between border-t pt-3 font-bold" style={{ borderColor: L.line, color: L.text }}>
+        <span>Total</span>
+        <span>{money(total)}</span>
+      </div>
+      {c.content.buttonText && (
+        <div className="mt-3">
+          <Btn L={L} full onClick={act}>{c.content.buttonText}</Btn>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ApprovalW({ c, L, rt }: P) {
+  const [name, setName] = useState('')
+  const [done, setDone] = useState(false)
+  const [changes, setChanges] = useState(false)
+  if (done) return <Success text={c.content.successText} L={L} />
+  if (changes) return <FeedbackW c={{ ...c, content: { ...c.content, heading: 'What should we change?', buttonText: 'Send request', successText: 'Got it. We will update the design.' } }} L={L} rt={rt} />
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (rt.live && name.trim()) setDone(true)
+      }}
+    >
+      <Heading L={L}>{c.content.heading}</Heading>
+      <Body L={L}>{c.content.body}</Body>
+      <label className="mt-4 block text-[13px] font-medium" style={{ color: L.text }}>
+        Type your full name to sign
+        <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 block h-11 w-full px-3 text-lg italic outline-none" style={{ ...inputStyle(L), fontFamily: 'Georgia, serif' }} />
+      </label>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Btn L={L} type="submit" disabled={rt.live && !name.trim()}>{c.content.buttonText || 'Approve'}</Btn>
+        <Btn L={L} ghost onClick={() => rt.live && setChanges(true)}>Request changes</Btn>
+      </div>
+    </form>
+  )
+}
+
+function ChatW({ c, L, rt }: P) {
+  const [open, setOpen] = useState(false)
+  const [msgs, setMsgs] = useState<Array<{ me: boolean; text: string }>>([{ me: false, text: c.content.greeting || 'Hi! How can we help?' }])
+  const [draft, setDraft] = useState('')
+  if (!open)
+    return (
+      <button onClick={() => rt.live && setOpen(true)} className="flex items-center gap-2 px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.2)]" style={{ background: L.accent, borderRadius: 999, fontFamily: L.font }}>
+        <MessageCircle size={18} /> {c.content.buttonText || 'Chat'}
+      </button>
+    )
+  return (
+    <div className="flex h-96 w-80 flex-col overflow-hidden shadow-[0_12px_40px_rgb(0_0_0/0.25)]" style={{ background: L.bg, borderRadius: Math.min(L.radius, 16), fontFamily: L.font }}>
+      <div className="flex items-center justify-between px-4 py-3 text-white" style={{ background: L.accent }}>
+        <span className="font-semibold">{c.content.heading || 'Chat'}</span>
+        <button onClick={() => setOpen(false)} aria-label="Close chat">
+          <X size={18} />
+        </button>
+      </div>
+      <div className="flex-1 space-y-2 overflow-y-auto p-3">
+        {msgs.map((m, i) => (
+          <div key={i} className={m.me ? 'text-right' : ''}>
+            <span className="inline-block max-w-[85%] px-3 py-2 text-sm" style={{ borderRadius: 14, background: m.me ? L.accent : L.soft, color: m.me ? '#fff' : L.text }}>
+              {m.text}
+            </span>
+          </div>
+        ))}
+      </div>
+      <form
+        className="flex gap-2 border-t p-2"
+        style={{ borderColor: L.line }}
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!draft.trim()) return
+          setMsgs((m) => [...m, { me: true, text: draft.trim() }, { me: false, text: 'Thanks! We will reply here shortly.' }])
+          setDraft('')
+        }}
+      >
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message" className="h-10 flex-1 px-3 text-sm outline-none" style={inputStyle(L)} />
+        <button type="submit" className="grid size-10 place-items-center text-white" style={{ background: L.accent, borderRadius: 10 }} aria-label="Send">
+          <Send size={16} />
+        </button>
+      </form>
+    </div>
+  )
+}
+
+/** YouTube, Vimeo, Loom or direct video file URL. */
+function videoEmbed(url: string): { kind: 'iframe' | 'video'; src: string } | null {
+  if (!url) return null
+  const yt = url.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/)
+  if (yt) return { kind: 'iframe', src: `https://www.youtube.com/embed/${yt[1]}` }
+  const vm = url.match(/vimeo\.com\/(\d+)/)
+  if (vm) return { kind: 'iframe', src: `https://player.vimeo.com/video/${vm[1]}` }
+  const loom = url.match(/loom\.com\/share\/(\w+)/)
+  if (loom) return { kind: 'iframe', src: `https://www.loom.com/embed/${loom[1]}` }
+  if (/\.(mp4|webm|mov)(\?|$)/i.test(url)) return { kind: 'video', src: url }
+  return { kind: 'iframe', src: url }
+}
+
+function VideoW({ c, L }: { c: StudioComponent; L: Look }) {
+  const v = videoEmbed(c.content.videoUrl ?? '')
+  const bubble = c.container === 'floating'
+  return (
+    <div className={bubble ? 'w-56' : 'w-full'}>
+      {c.content.heading && !bubble && <p className="mb-2 text-sm font-semibold" style={{ color: L.text }}>{c.content.heading}</p>}
+      <div className="relative aspect-video w-full overflow-hidden bg-black" style={{ borderRadius: bubble ? 16 : Math.min(L.radius, 12), boxShadow: bubble ? '0 8px 28px rgb(0 0 0 / .25)' : undefined }}>
+        {v?.kind === 'iframe' ? (
+          <iframe src={v.src} title={c.name} className="size-full border-0" allow="autoplay; fullscreen; picture-in-picture" />
+        ) : v?.kind === 'video' ? (
+          <video src={v.src} controls className="size-full" />
+        ) : (
+          <div className="grid size-full place-items-center text-center text-xs text-white/80">
+            <span>
+              <Play size={28} className="mx-auto mb-1" />
+              Add a YouTube, Vimeo or Loom link
+            </span>
+          </div>
+        )}
+      </div>
+      {bubble && c.content.heading && <p className="mt-1.5 rounded-full bg-white/95 px-3 py-1 text-center text-xs font-medium text-[#202124] shadow">{c.content.heading}</p>}
+    </div>
+  )
+}
+
+function CalendarW({ c, L, rt }: P) {
+  const [embed, setEmbed] = useState(false)
+  if (embed && c.content.url) return <iframe src={c.content.url} title="Booking" className="h-[520px] w-full border-0" />
+  return (
+    <div>
+      <Heading L={L}>{c.content.heading}</Heading>
+      <Body L={L}>{c.content.body}</Body>
+      <div className="mt-4">
+        <Btn L={L} full onClick={() => rt.live && c.content.url && setEmbed(true)}>{c.content.buttonText || 'Book'}</Btn>
+      </div>
+      {!c.content.url && <p className="mt-2 text-xs" style={{ color: L.muted }}>Add your Calendly or booking link in the Content tab.</p>}
+    </div>
+  )
+}
+
+function SmsW({ c, L, rt }: P) {
+  return (
+    <a
+      href={rt.live && c.content.phone ? `sms:${c.content.phone}` : undefined}
+      className="flex items-center gap-2 px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.2)]"
+      style={{ background: c.design.bg || '#34A853', borderRadius: 999, fontFamily: L.font }}
+    >
+      <Phone size={16} /> {c.content.buttonText || 'Text us'}
+    </a>
+  )
+}
+
+function ImagesW({ c, L }: { c: StudioComponent; L: Look }) {
+  const imgs = (c.content.images ?? []).filter(Boolean)
+  const [i, setI] = useState(0)
+  return (
+    <div>
+      <Heading L={L}>{c.content.heading}</Heading>
+      {imgs.length ? (
+        <>
+          <img src={imgs[i % imgs.length]} alt="" className="mt-3 max-h-[60vh] w-full object-contain" style={{ borderRadius: Math.min(L.radius, 12), background: L.soft }} />
+          {imgs.length > 1 && (
+            <div className="mt-2 flex justify-center gap-1.5">
+              {imgs.map((_, j) => (
+                <button key={j} onClick={() => setI(j)} className="size-2.5 rounded-full" style={{ background: j === i ? L.accent : L.line }} aria-label={`Image ${j + 1}`} />
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="mt-3 grid h-40 place-items-center text-sm" style={{ background: L.soft, color: L.muted, borderRadius: Math.min(L.radius, 12) }}>
+          Add image links in the Content tab
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DocsW({ c, L }: { c: StudioComponent; L: Look }) {
+  return (
+    <div>
+      <Heading L={L}>{c.content.heading}</Heading>
+      <ul className="mt-3 space-y-2">
+        {(c.content.links ?? []).map((l, i) => (
+          <li key={i}>
+            <a href={l.url || undefined} target="_blank" rel="noreferrer" className="flex items-center gap-3 p-3 text-sm font-medium" style={{ border: `1px solid ${L.line}`, borderRadius: Math.min(L.radius, 10), color: L.text }}>
+              <FileText size={18} style={{ color: L.accent }} /> {l.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function FeedbackW({ c, L, rt }: P) {
+  const [done, setDone] = useState(false)
+  const [mood, setMood] = useState<number | null>(null)
+  if (done) return <Success text={c.content.successText} L={L} />
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (rt.live) setDone(true)
+      }}
+    >
+      <Heading L={L}>{c.content.heading}</Heading>
+      <div className="mt-3 flex gap-2">
+        {['😍', '🙂', '😐', '🙁'].map((m, i) => (
+          <button type="button" key={m} onClick={() => setMood(i)} className="grid size-10 place-items-center text-xl" style={{ borderRadius: 10, border: `1px solid ${mood === i ? L.accent : L.line}`, background: mood === i ? `${L.accent}14` : L.bg }} aria-label={`Rating ${4 - i}`}>
+            {m}
+          </button>
+        ))}
+      </div>
+      <textarea rows={3} placeholder="Tell us what to change or keep" className="mt-3 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
+      <div className="mt-3">
+        <Btn L={L} type="submit" full>{c.content.buttonText || 'Send'}</Btn>
+      </div>
+    </form>
+  )
+}
+
+function ScreenshotW({ c, L, rt }: P) {
+  const [files, setFiles] = useState<string[]>([])
+  const [done, setDone] = useState(false)
+  if (done) return <Success text={c.content.successText} L={L} />
+  return (
+    <div>
+      <Heading L={L}>{c.content.heading}</Heading>
+      <Body L={L}>{c.content.body}</Body>
+      <label className="mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 border-2 border-dashed p-6 text-sm" style={{ borderColor: L.line, borderRadius: Math.min(L.radius, 12), color: L.muted }}>
+        <Upload size={22} style={{ color: L.accent }} />
+        Click to choose images
+        <input
+          type="file"
+          accept="image/*"
+          multiple
+          className="sr-only"
+          disabled={!rt.live}
+          onChange={(e) => setFiles(Array.from(e.target.files ?? []).map((f) => URL.createObjectURL(f)))}
+        />
+      </label>
+      {files.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {files.map((f) => (
+            <img key={f} src={f} alt="" className="size-16 rounded-md object-cover" />
+          ))}
+        </div>
+      )}
+      <textarea rows={2} placeholder="Add a note" className="mt-3 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
+      <div className="mt-3">
+        <Btn L={L} full onClick={() => rt.live && setDone(true)}>{c.content.buttonText || 'Send'}</Btn>
+      </div>
+    </div>
+  )
+}
+
+function EmbedW({ c, L }: { c: StudioComponent; L: Look }) {
+  return (
+    <div>
+      {c.content.heading && <p className="mb-2 text-sm font-semibold" style={{ color: L.text }}>{c.content.heading}</p>}
+      {c.content.url ? (
+        <iframe src={c.content.url} title={c.name} className="h-[420px] w-full border-0" style={{ borderRadius: Math.min(L.radius, 10) }} />
+      ) : (
+        <div className="grid h-40 place-items-center px-4 text-center text-sm" style={{ background: L.soft, color: L.muted, borderRadius: Math.min(L.radius, 10) }}>
+          Paste the embed link (Typeform, Jotform, Google Forms, HubSpot…) in the Content tab
+        </div>
+      )}
+    </div>
+  )
+}

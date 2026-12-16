@@ -1,0 +1,319 @@
+/**
+ * Preview Studio document model. Stored in previews.settings (jsonb).
+ * Components float over the customer's website. They never modify the site
+ * itself, which is why the same model works in the editor and for customers.
+ */
+
+export type Archetype =
+  | 'bar'
+  | 'button'
+  | 'popup'
+  | 'form'
+  | 'countdown'
+  | 'discount'
+  | 'announcement'
+  | 'spinwheel'
+  | 'scratch'
+  | 'mystery'
+  | 'packages'
+  | 'calculator'
+  | 'comparison'
+  | 'services'
+  | 'receipt'
+  | 'approval'
+  | 'chat'
+  | 'video'
+  | 'calendar'
+  | 'sms'
+  | 'images'
+  | 'documents'
+  | 'feedback'
+  | 'screenshot'
+  | 'embed'
+
+export type Container = 'bar' | 'floating' | 'modal' | 'drawer' | 'sheet' | 'card'
+
+export type Anchor = 'top' | 'bottom' | 'top-left' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom-center' | 'bottom-right'
+
+export type Trigger = 'load' | 'delay' | 'exit' | 'manual'
+
+export type Field = { label: string; type: 'text' | 'email' | 'tel' | 'textarea' | 'select'; required?: boolean; options?: string[] }
+export type PriceItem = { label: string; price: number; selected?: boolean }
+export type Tier = { name: string; price: string; features: string[]; highlight?: boolean; button: string }
+export type LinkItem = { label: string; url: string }
+
+export type Content = {
+  heading?: string
+  body?: string
+  buttonText?: string
+  /** 'url' opens a link. 'open' shows another component. 'close' dismisses this one. */
+  action?: 'url' | 'open' | 'close' | 'none'
+  url?: string
+  targetId?: string
+  imageUrl?: string
+  videoUrl?: string
+  phone?: string
+  code?: string
+  minutes?: number
+  successText?: string
+  links?: LinkItem[]
+  fields?: Field[]
+  steps?: number
+  prizes?: string[]
+  tiers?: Tier[]
+  items?: PriceItem[]
+  basePrice?: number
+  rows?: Array<{ label: string; values: boolean[] }>
+  columns?: string[]
+  images?: string[]
+  greeting?: string
+  brandText?: string
+}
+
+export type Design = {
+  bg?: string
+  text?: string
+  accent?: string
+  radius?: number
+  width?: number
+  shadow?: 'none' | 'soft' | 'strong'
+  animation?: 'none' | 'fade' | 'slide' | 'pop'
+}
+
+export type StudioComponent = {
+  id: string
+  type: string
+  name: string
+  archetype: Archetype
+  container: Container
+  anchor: Anchor
+  enabled: boolean
+  locked: boolean
+  devices: { desktop: boolean; tablet: boolean; mobile: boolean }
+  trigger: Trigger
+  delay: number
+  firstVisitOnly: boolean
+  showClose: boolean
+  content: Content
+  design: Design
+}
+
+export type Comment = {
+  id: string
+  x: number
+  y: number
+  text: string
+  author: string
+  createdAt: string
+  resolved: boolean
+  device: 'desktop' | 'tablet' | 'mobile'
+}
+
+export type Theme = { accent: string; font: string; radius: number; dark: boolean }
+
+export type StudioDoc = {
+  version: 1
+  components: StudioComponent[]
+  theme: Theme
+  comments: Comment[]
+  compareUrl: string
+}
+
+export const defaultTheme: Theme = { accent: '#1967D2', font: 'DM Sans', radius: 12, dark: false }
+
+export const fonts = ['DM Sans', 'Archivo', 'Georgia', 'Inter', 'Trebuchet MS', 'Verdana']
+
+export function emptyDoc(): StudioDoc {
+  return { version: 1, components: [], theme: { ...defaultTheme }, comments: [], compareUrl: '' }
+}
+
+/** Read whatever is stored in previews.settings into a valid document. */
+export function parseDoc(raw: unknown): StudioDoc {
+  const d = (raw && typeof raw === 'object' ? raw : {}) as Partial<StudioDoc>
+  return {
+    version: 1,
+    components: Array.isArray(d.components) ? d.components : [],
+    theme: { ...defaultTheme, ...(d.theme ?? {}) },
+    comments: Array.isArray(d.comments) ? d.comments : [],
+    compareUrl: typeof d.compareUrl === 'string' ? d.compareUrl : '',
+  }
+}
+
+export const uid = () => Math.random().toString(36).slice(2, 10)
+
+/* ---------- Component catalog ---------- */
+
+export type CatalogItem = {
+  type: string
+  label: string
+  archetype: Archetype
+  container: Container
+  anchor: Anchor
+  trigger?: Trigger
+  delay?: number
+  content: Content
+  design?: Design
+}
+
+const contactFields: Field[] = [
+  { label: 'Name', type: 'text', required: true },
+  { label: 'Email', type: 'email', required: true },
+  { label: 'Phone', type: 'tel' },
+  { label: 'Message', type: 'textarea' },
+]
+
+export const catalog: Record<string, CatalogItem[]> = {
+  layout: [
+    { type: 'header', label: 'Header', archetype: 'bar', container: 'bar', anchor: 'top', content: { brandText: 'Your Agency', body: 'Your new website is ready to review', buttonText: 'See pricing', action: 'none' } },
+    { type: 'footer', label: 'Footer', archetype: 'bar', container: 'bar', anchor: 'bottom', content: { brandText: 'Your Agency', body: 'Questions? We reply within the hour.', buttonText: 'Contact us', action: 'none' } },
+    { type: 'toolbar', label: 'Toolbar', archetype: 'bar', container: 'bar', anchor: 'bottom', content: { links: [{ label: 'Overview', url: '' }, { label: 'Pricing', url: '' }, { label: 'Approve', url: '' }], buttonText: 'Get started', action: 'none' } },
+    { type: 'pitchnav', label: 'Pitch navigation', archetype: 'bar', container: 'bar', anchor: 'top', content: { brandText: 'Proposal', links: [{ label: 'New design', url: '' }, { label: 'Pricing', url: '' }, { label: 'Add-ons', url: '' }, { label: 'Approve', url: '' }], buttonText: 'Approve', action: 'none' } },
+  ],
+  buttons: [
+    { type: 'purchase', label: 'Purchase', archetype: 'button', container: 'floating', anchor: 'bottom-center', content: { buttonText: 'Buy this website', action: 'none' } },
+    { type: 'pricingbtn', label: 'Pricing', archetype: 'button', container: 'floating', anchor: 'bottom-right', content: { buttonText: 'See pricing', action: 'none' } },
+    { type: 'feedbackbtn', label: 'Feedback', archetype: 'button', container: 'floating', anchor: 'bottom-left', content: { buttonText: 'Leave feedback', action: 'none' }, design: { bg: '#FFFFFF', text: '#202124' } },
+    { type: 'cta', label: 'Custom CTA', archetype: 'button', container: 'floating', anchor: 'bottom-right', content: { buttonText: 'Book a call', action: 'url', url: '' } },
+  ],
+  forms: [
+    { type: 'contactform', label: 'Contact', archetype: 'form', container: 'modal', anchor: 'center', trigger: 'manual', content: { heading: 'Let’s talk', body: 'Tell us what you think and we will reply today.', fields: contactFields, buttonText: 'Send', successText: 'Thanks! We will be in touch shortly.' } },
+    { type: 'multistep', label: 'Multi-step', archetype: 'form', container: 'modal', anchor: 'center', trigger: 'manual', content: { heading: 'Get your website live', steps: 2, fields: [{ label: 'Name', type: 'text', required: true }, { label: 'Email', type: 'email', required: true }, { label: 'Launch timeline', type: 'select', options: ['This week', 'This month', 'Next month'] }, { label: 'Anything else?', type: 'textarea' }], buttonText: 'Submit', successText: 'You are all set. We will send next steps.' } },
+    { type: 'qualify', label: 'Qualification', archetype: 'form', container: 'card', anchor: 'bottom-right', trigger: 'delay', delay: 20, content: { heading: 'Quick question', fields: [{ label: 'What matters most?', type: 'select', options: ['More leads', 'Online booking', 'Selling online', 'Better look'] }, { label: 'Email', type: 'email', required: true }], buttonText: 'Continue', successText: 'Got it, thank you!' } },
+    { type: 'customform', label: 'Custom', archetype: 'form', container: 'modal', anchor: 'center', trigger: 'manual', content: { heading: 'Custom form', fields: [{ label: 'Your answer', type: 'text' }], buttonText: 'Submit', successText: 'Thank you!' } },
+  ],
+  popups: [
+    { type: 'modal', label: 'Modal', archetype: 'popup', container: 'modal', anchor: 'center', trigger: 'delay', delay: 3, content: { heading: 'Welcome to your new website', body: 'Take a look around. Everything you see is ready to launch.', buttonText: 'Start the tour', action: 'close' } },
+    { type: 'drawer', label: 'Side drawer', archetype: 'popup', container: 'drawer', anchor: 'right', trigger: 'manual', content: { heading: 'What is included', body: 'Custom design, mobile friendly pages, SEO setup, hosting and 30 days of edits.', buttonText: 'See pricing', action: 'none' } },
+    { type: 'sheet', label: 'Bottom sheet', archetype: 'popup', container: 'sheet', anchor: 'bottom', trigger: 'delay', delay: 8, content: { heading: 'Ready when you are', body: 'Approve today and launch next week.', buttonText: 'Approve design', action: 'none' } },
+    { type: 'floatcard', label: 'Floating card', archetype: 'popup', container: 'card', anchor: 'bottom-left', trigger: 'delay', delay: 5, content: { heading: 'Built for you', body: 'This design was made for your business. Click around!', buttonText: 'Got it', action: 'close' } },
+  ],
+  promotions: [
+    { type: 'countdown', label: 'Countdown', archetype: 'countdown', container: 'card', anchor: 'top-right', content: { heading: 'Launch special ends in', minutes: 1440, buttonText: 'Claim offer', action: 'none' } },
+    { type: 'discount', label: 'Discount', archetype: 'discount', container: 'modal', anchor: 'center', trigger: 'delay', delay: 10, content: { heading: 'Save 15% today', body: 'Approve this week and get 15% off your website.', code: 'LAUNCH15', buttonText: 'Use discount', action: 'close' } },
+    { type: 'announcement', label: 'Announcement', archetype: 'announcement', container: 'bar', anchor: 'top', content: { body: 'Free logo refresh when you approve this week', buttonText: 'Learn more', action: 'none' }, design: { bg: '#202124', text: '#FFFFFF' } },
+  ],
+  games: [
+    { type: 'spinwheel', label: 'Spin wheel', archetype: 'spinwheel', container: 'modal', anchor: 'center', trigger: 'delay', delay: 6, content: { heading: 'Spin for a launch bonus', prizes: ['10% off', 'Free logo', 'Free month of hosting', '5% off', 'Free SEO audit', '$100 off'], buttonText: 'Spin the wheel', successText: 'You won {prize}! We added it to your proposal.' } },
+    { type: 'scratch', label: 'Scratch card', archetype: 'scratch', container: 'modal', anchor: 'center', trigger: 'manual', content: { heading: 'Scratch to reveal your bonus', prizes: ['Free logo design'], successText: 'Mention this when you approve.' } },
+    { type: 'mystery', label: 'Mystery reward', archetype: 'mystery', container: 'modal', anchor: 'center', trigger: 'manual', content: { heading: 'Pick a box', prizes: ['10% off', 'Free hosting for 3 months', 'Free blog setup'], successText: 'Nice pick! Your reward: {prize}' } },
+  ],
+  pricing: [
+    { type: 'packages', label: 'Packages', archetype: 'packages', container: 'modal', anchor: 'center', trigger: 'manual', design: { width: 780 }, content: { heading: 'Choose your package', tiers: [{ name: 'Starter', price: '$1,500', features: ['5 pages', 'Mobile friendly', 'Contact form'], button: 'Choose Starter' }, { name: 'Growth', price: '$2,900', features: ['10 pages', 'SEO setup', 'Online booking', '30 days of edits'], highlight: true, button: 'Choose Growth' }, { name: 'Pro', price: '$4,800', features: ['Unlimited pages', 'Online store', 'Copywriting', 'Priority support'], button: 'Choose Pro' }] } },
+    { type: 'calculator', label: 'Calculator', archetype: 'calculator', container: 'drawer', anchor: 'right', trigger: 'manual', content: { heading: 'Build your quote', basePrice: 1500, items: [{ label: 'Extra pages (5)', price: 500 }, { label: 'Online booking', price: 400 }, { label: 'Logo design', price: 350 }, { label: 'SEO setup', price: 600 }], buttonText: 'Request this quote' } },
+    { type: 'comparison', label: 'Pricing comparison', archetype: 'comparison', container: 'modal', anchor: 'center', trigger: 'manual', design: { width: 600 }, content: { heading: 'Compare plans', columns: ['Starter', 'Growth', 'Pro'], rows: [{ label: 'Mobile friendly', values: [true, true, true] }, { label: 'SEO setup', values: [false, true, true] }, { label: 'Online booking', values: [false, true, true] }, { label: 'Online store', values: [false, false, true] }] } },
+  ],
+  proposals: [
+    { type: 'services', label: 'Service selector', archetype: 'services', container: 'drawer', anchor: 'right', trigger: 'manual', content: { heading: 'Add services', items: [{ label: 'Google Business setup', price: 250 }, { label: 'Monthly SEO', price: 400 }, { label: 'Social media kit', price: 300 }, { label: 'Hosting and care plan', price: 59 }], buttonText: 'Add to proposal' } },
+    { type: 'receipt', label: 'Receipt', archetype: 'receipt', container: 'card', anchor: 'bottom-right', trigger: 'manual', content: { heading: 'Your order', items: [{ label: 'Website design', price: 2900 }, { label: 'Logo refresh', price: 0 }, { label: 'First year hosting', price: 240 }], buttonText: 'Pay deposit' } },
+    { type: 'approval', label: 'Approval', archetype: 'approval', container: 'modal', anchor: 'center', trigger: 'manual', content: { heading: 'Approve this design', body: 'By approving, you confirm the design and we start building.', buttonText: 'Approve', successText: 'Approved! We will send next steps today.' } },
+  ],
+  communication: [
+    { type: 'chat', label: 'Chat', archetype: 'chat', container: 'floating', anchor: 'bottom-right', content: { heading: 'Chat with us', greeting: 'Hi! Any questions about your new website?', buttonText: 'Chat' } },
+    { type: 'videocall', label: 'Video', archetype: 'video', container: 'card', anchor: 'bottom-left', content: { heading: 'A quick walkthrough', videoUrl: '' } },
+    { type: 'calendar', label: 'Calendar', archetype: 'calendar', container: 'card', anchor: 'bottom-right', trigger: 'delay', delay: 15, content: { heading: 'Book a 15 minute call', body: 'Walk through the design together.', buttonText: 'Pick a time', url: '' } },
+    { type: 'sms', label: 'SMS', archetype: 'sms', container: 'floating', anchor: 'bottom-right', content: { buttonText: 'Text us', phone: '' } },
+  ],
+  media: [
+    { type: 'videointro', label: 'Video introduction', archetype: 'video', container: 'floating', anchor: 'bottom-left', trigger: 'load', content: { heading: 'Hi, I built this for you', videoUrl: '' } },
+    { type: 'images', label: 'Images', archetype: 'images', container: 'modal', anchor: 'center', trigger: 'manual', content: { heading: 'Logo concepts', images: [] } },
+    { type: 'documents', label: 'Documents', archetype: 'documents', container: 'drawer', anchor: 'right', trigger: 'manual', content: { heading: 'Documents', links: [{ label: 'Proposal (PDF)', url: '' }, { label: 'Sitemap', url: '' }] } },
+  ],
+  feedback: [
+    { type: 'comments', label: 'Comments', archetype: 'feedback', container: 'card', anchor: 'bottom-left', trigger: 'manual', content: { heading: 'What do you think?', buttonText: 'Send feedback', successText: 'Thanks! We got your feedback.' } },
+    { type: 'screenshots', label: 'Screenshots', archetype: 'screenshot', container: 'modal', anchor: 'center', trigger: 'manual', content: { heading: 'Send us a screenshot or photo', body: 'Upload anything you want changed or added.', buttonText: 'Send', successText: 'Received. Thank you!' } },
+    { type: 'approvals', label: 'Approvals', archetype: 'approval', container: 'card', anchor: 'bottom-right', trigger: 'manual', content: { heading: 'Happy with this page?', body: 'Approve it or ask for changes.', buttonText: 'Approve page', successText: 'Page approved!' } },
+  ],
+  embeds: [
+    { type: 'extform', label: 'External forms', archetype: 'embed', container: 'modal', anchor: 'center', trigger: 'manual', content: { heading: 'Form', url: '' } },
+    { type: 'widget', label: 'Widgets', archetype: 'embed', container: 'card', anchor: 'bottom-right', trigger: 'manual', content: { heading: 'Widget', url: '' } },
+    { type: 'integration', label: 'Integrations', archetype: 'embed', container: 'drawer', anchor: 'right', trigger: 'manual', content: { heading: 'Integration', url: '' } },
+  ],
+}
+
+export const allCatalogItems = Object.values(catalog).flat()
+
+export function createComponent(item: CatalogItem, existing: StudioComponent[]): StudioComponent {
+  const same = existing.filter((c) => c.type === item.type).length
+  return {
+    id: uid(),
+    type: item.type,
+    name: same ? `${item.label} ${same + 1}` : item.label,
+    archetype: item.archetype,
+    container: item.container,
+    anchor: item.anchor,
+    enabled: true,
+    locked: false,
+    devices: { desktop: true, tablet: true, mobile: true },
+    trigger: item.trigger ?? 'load',
+    delay: item.delay ?? 0,
+    firstVisitOnly: false,
+    showClose: item.container !== 'bar' && item.container !== 'floating',
+    content: structuredClone(item.content),
+    design: { ...(item.design ?? {}) },
+  }
+}
+
+/** Which anchors make sense for a container. */
+export function anchorsFor(container: Container): Anchor[] {
+  switch (container) {
+    case 'bar':
+      return ['top', 'bottom']
+    case 'sheet':
+      return ['bottom']
+    case 'drawer':
+      return ['left', 'right']
+    case 'modal':
+      return ['center']
+    default:
+      return ['top-left', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom-center', 'bottom-right']
+  }
+}
+
+export const anchorLabel: Record<Anchor, string> = {
+  top: 'Top',
+  bottom: 'Bottom',
+  'top-left': 'Top left',
+  'top-right': 'Top right',
+  left: 'Left',
+  center: 'Center',
+  right: 'Right',
+  'bottom-left': 'Bottom left',
+  'bottom-center': 'Bottom center',
+  'bottom-right': 'Bottom right',
+}
+
+export const triggerLabel: Record<Trigger, string> = {
+  load: 'Right away',
+  delay: 'After a delay',
+  exit: 'When leaving (exit intent)',
+  manual: 'When a button opens it',
+}
+
+/** Snap a point (0..1 of the canvas) to the closest anchor allowed for a container. */
+export function nearestAnchor(container: Container, x: number, y: number): Anchor {
+  const allowed = anchorsFor(container)
+  if (allowed.length === 1) return allowed[0]
+  const pos: Record<Anchor, [number, number]> = {
+    top: [0.5, 0],
+    bottom: [0.5, 1],
+    'top-left': [0.1, 0.1],
+    'top-right': [0.9, 0.1],
+    left: [0.1, 0.5],
+    center: [0.5, 0.5],
+    right: [0.9, 0.5],
+    'bottom-left': [0.1, 0.9],
+    'bottom-center': [0.5, 0.9],
+    'bottom-right': [0.9, 0.9],
+  }
+  return allowed.reduce((best, a) => {
+    const d = (p: Anchor) => (pos[p][0] - x) ** 2 + (pos[p][1] - y) ** 2
+    return d(a) < d(best) ? a : best
+  }, allowed[0])
+}
+
+export function summary(c: StudioComponent): string {
+  if (c.trigger === 'manual') return 'Opened by a button'
+  if (c.trigger === 'exit') return 'Exit intent'
+  if (c.trigger === 'delay') return `After ${c.delay} seconds`
+  return c.firstVisitOnly ? 'First visit' : 'Visible'
+}

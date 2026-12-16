@@ -153,7 +153,7 @@ export async function createPreview(input: {
   return data as string
 }
 
-export async function updatePreview(id: string, patch: Partial<Pick<PreviewRow, 'website_url' | 'page_title' | 'favicon_url' | 'embed_compatible' | 'label' | 'status'>>) {
+export async function updatePreview(id: string, patch: Partial<Pick<PreviewRow, 'website_url' | 'page_title' | 'favicon_url' | 'embed_compatible' | 'label' | 'status' | 'settings'>>) {
   if (!supabase) {
     const v = demo.previews.find((x) => x.id === id)
     if (v) Object.assign(v, patch, { updated_at: nowIso() })

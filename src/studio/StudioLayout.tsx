@@ -1,76 +1,64 @@
 import {
-  AlertTriangle,
   ArrowLeft,
   Check,
-  CheckCircle2,
   ExternalLink,
   Eye,
   Globe,
   Loader2,
+  LogOut,
   MessageSquarePlus,
   Monitor,
   MousePointer2,
   PanelLeft,
   PanelRight,
   Play,
+  Redo2,
+  RotateCcw,
   RotateCw,
   Smartphone,
   SplitSquareHorizontal,
   Tablet,
+  Trash2,
+  Undo2,
 } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useAuth } from '../auth/AuthProvider'
 import { SiteIcon } from '../components/SiteIcon'
-import { StatusBadge } from '../components/StatusBadge'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
-import { Skeleton } from '../components/ui/Skeleton'
 import { Tooltip } from '../components/ui/Tooltip'
 import { getPreview, inspectUrl, updateBrand, updatePreview, updateProject, type PreviewDetail } from '../data/api'
 import { cn } from '../lib/cn'
 import { DEMO_MODE } from '../lib/env'
 import { readPref, writePref } from '../lib/storage'
-import { timeAgo } from '../lib/time'
 import { hostOf, normalizeUrl, suggestBrandName } from '../lib/url'
 import { StepIndicator } from '../pages/NewPreview'
-import { categories } from './componentCatalog'
+import { Inspector } from './Inspector'
+import { Library } from './Library'
 import { MockSite } from './MockSite'
-
-type Device = 'desktop' | 'tablet' | 'mobile'
-const deviceSize: Record<Device, { w: number; h: number } | null> = {
-  desktop: null,
-  tablet: { w: 820, h: 1180 },
-  mobile: { w: 390, h: 844 },
-}
+import { allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
+import { BlockedNotice, Canvas, InlineName, PropertiesPanel, StudioSkeleton, type CheckState } from './parts'
+import { Stage, type Device } from './Stage'
+import { useStudioDoc, type StudioApi } from './useStudioDoc'
 
 type Mode = 'browse' | 'design' | 'feedback' | 'compare' | 'test'
 const modes: Array<{ id: Mode; label: string; icon: typeof Eye; hint: string }> = [
   { id: 'browse', label: 'Browse', icon: Globe, hint: 'Clicks go to the website, like a visitor.' },
-  { id: 'design', label: 'Design', icon: MousePointer2, hint: 'Select and move the components you add.' },
-  { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus, hint: 'Click anywhere to leave a comment.' },
-  { id: 'compare', label: 'Compare', icon: SplitSquareHorizontal, hint: 'Compare website versions side by side.' },
-  { id: 'test', label: 'Test', icon: Play, hint: 'Experience the popups and offers as your customer would.' },
+  { id: 'design', label: 'Design', icon: MousePointer2, hint: 'Click a component to edit it. Drag to move it.' },
+  { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus, hint: 'Click anywhere on the website to leave a comment.' },
+  { id: 'compare', label: 'Compare', icon: SplitSquareHorizontal, hint: 'Show the current website next to the new one.' },
+  { id: 'test', label: 'Test', icon: Play, hint: 'See popups and offers appear exactly as your customer will.' },
 ]
-
-type CheckState = 'idle' | 'checking' | 'done' | 'failed'
 
 /**
  * Preview Studio (spec section 08). Full screen, outside the app navigation.
- * Left: component library. Center: the live website. Right: properties.
+ * Left: component library. Center: the live website with components. Right: properties.
  */
 export function StudioLayout() {
   const { previewId = '' } = useParams()
   const [preview, setPreview] = useState<PreviewDetail | null | undefined>(undefined)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [left, setLeft] = useState<boolean>(() => readPref('studio.left', true))
-  const [right, setRight] = useState<boolean>(() => readPref('studio.right', true))
-  const [device, setDevice] = useState<Device>('desktop')
-  const [mode] = useState<Mode>('browse')
-  const [frameKey, setFrameKey] = useState(0)
-  const [check, setCheck] = useState<CheckState>('idle')
-  const [checkReason, setCheckReason] = useState<string | null>(null)
-  const [forceLoad, setForceLoad] = useState(false)
-  const [saved, setSaved] = useState<'saved' | 'saving'>('saved')
 
   useEffect(() => {
     let live = true
@@ -86,66 +74,6 @@ export function StudioLayout() {
       live = false
     }
   }, [previewId])
-
-  /** Check embedding, title and icon, then fill in anything still blank. */
-  const runCheck = useCallback(async (p: PreviewDetail) => {
-    setCheck('checking')
-    try {
-      const info = await inspectUrl(p.website_url)
-      setCheckReason(info.reason)
-      const patch = {
-        embed_compatible: info.embeddable,
-        page_title: info.title ?? p.page_title,
-        favicon_url: info.favicon ?? p.favicon_url,
-      }
-      await updatePreview(p.id, patch)
-      let brand = p.project.brand
-      // Brand still named after the bare domain: replace it with the real business name.
-      const host = hostOf(p.website_url)
-      if (brand.name === host) {
-        const name = suggestBrandName({ siteName: info.siteName, title: info.title, host })
-        if (name && name !== brand.name) {
-          await updateBrand(brand.id, { name })
-          brand = { ...brand, name }
-        }
-      }
-      setPreview((cur) => (cur ? { ...cur, ...patch, project: { ...cur.project, brand } } : cur))
-      setCheck('done')
-    } catch {
-      setCheck('failed')
-    }
-  }, [])
-
-  useEffect(() => {
-    if (preview && check === 'idle' && (preview.embed_compatible === null || !preview.page_title)) runCheck(preview)
-    else if (preview && check === 'idle') setCheck('done')
-  }, [preview, check, runCheck])
-
-  function togglePanel(which: 'left' | 'right') {
-    const [val, set] = which === 'left' ? [left, setLeft] : [right, setRight]
-    set(!val)
-    writePref(`studio.${which}`, !val)
-  }
-
-  async function save<T>(fn: () => Promise<T>) {
-    setSaved('saving')
-    try {
-      await fn()
-    } finally {
-      setSaved('saved')
-    }
-  }
-
-  async function changeUrl(url: string) {
-    if (!preview) return
-    const patch = { website_url: url, embed_compatible: null, page_title: null, favicon_url: null }
-    await save(() => updatePreview(preview.id, patch))
-    const next = { ...preview, ...patch }
-    setPreview(next)
-    setForceLoad(false)
-    setFrameKey((k) => k + 1)
-    runCheck(next)
-  }
 
   if (preview === undefined) return <StudioSkeleton />
   if (preview === null)
@@ -163,11 +91,143 @@ export function StudioLayout() {
         />
       </div>
     )
+  return <Studio key={preview.id} initial={preview} />
+}
+
+function Studio({ initial }: { initial: PreviewDetail }) {
+  const { user } = useAuth()
+  const [preview, setPreview] = useState(initial)
+  const api = useStudioDoc(initial.id, parseDoc(initial.settings))
+  const [left, setLeft] = useState<boolean>(() => readPref('studio.left', true))
+  const [right, setRight] = useState<boolean>(() => readPref('studio.right', true))
+  const [device, setDevice] = useState<Device>('desktop')
+  const [mode, setModeState] = useState<Mode>(() => (parseDoc(initial.settings).components.length ? 'browse' : 'design'))
+  const [frameKey, setFrameKey] = useState(0)
+  const [check, setCheck] = useState<CheckState>('idle')
+  const [checkReason, setCheckReason] = useState<string | null>(null)
+  const [forceLoad, setForceLoad] = useState(false)
+  const [libDrag, setLibDrag] = useState(false)
+  const [runKey, setRunKey] = useState(0)
+  const [exitSignal, setExitSignal] = useState(0)
+  const [events, setEvents] = useState<string[]>([])
+  const [metaSaving, setMetaSaving] = useState(false)
+
+  const setMode = (m: Mode) => {
+    setModeState(m)
+    if (m !== 'design') api.select(null)
+    if (m === 'test') {
+      setEvents([])
+      setRunKey((k) => k + 1)
+    }
+  }
+
+  /** Check embedding, title and icon, then fill in anything still blank. */
+  const runCheck = useCallback(async (p: PreviewDetail) => {
+    setCheck('checking')
+    try {
+      const info = await inspectUrl(p.website_url)
+      setCheckReason(info.reason)
+      const patch = { embed_compatible: info.embeddable, page_title: info.title ?? p.page_title, favicon_url: info.favicon ?? p.favicon_url }
+      await updatePreview(p.id, patch)
+      let brand = p.project.brand
+      const host = hostOf(p.website_url)
+      if (brand.name === host) {
+        const name = suggestBrandName({ siteName: info.siteName, title: info.title, host })
+        if (name && name !== brand.name) {
+          await updateBrand(brand.id, { name })
+          brand = { ...brand, name }
+        }
+      }
+      setPreview((cur) => ({ ...cur, ...patch, project: { ...cur.project, brand } }))
+      setCheck('done')
+    } catch {
+      setCheck('failed')
+    }
+  }, [])
+
+  useEffect(() => {
+    if (check !== 'idle') return
+    if (preview.embed_compatible === null || !preview.page_title) runCheck(preview)
+    else setCheck('done')
+  }, [preview, check, runCheck])
+
+  function addComponent(item: CatalogItem, at?: { x: number; y: number }) {
+    const c = createComponent(item, api.doc.components)
+    if (at) c.anchor = nearestAnchor(c.container, at.x, at.y)
+    api.update((d) => ({ ...d, components: [...d.components, c] }))
+    setModeState('design')
+    api.select(c.id)
+    if (!right) setRight(true)
+  }
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t.closest('input, textarea, select, [contenteditable]')) return
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) api.redo()
+        else api.undo()
+      } else if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault()
+        api.redo()
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && api.selectedId) {
+        e.preventDefault()
+        const id = api.selectedId
+        api.update((d) => ({ ...d, components: d.components.filter((c) => c.id !== id) }))
+        api.select(null)
+      } else if (mod && e.key.toLowerCase() === 'd' && api.selected) {
+        e.preventDefault()
+        const copy = { ...structuredClone(api.selected), id: uid(), name: `${api.selected.name} copy` }
+        api.update((d) => ({ ...d, components: [...d.components, copy] }))
+        api.select(copy.id)
+      } else if (e.key === 'Escape') {
+        api.select(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [api])
+
+  function togglePanel(which: 'left' | 'right') {
+    const [val, set] = which === 'left' ? [left, setLeft] : [right, setRight]
+    set(!val)
+    writePref(`studio.${which}`, !val)
+  }
+
+  async function changeUrl(url: string) {
+    const patch = { website_url: url, embed_compatible: null, page_title: null, favicon_url: null }
+    setMetaSaving(true)
+    await updatePreview(preview.id, patch).finally(() => setMetaSaving(false))
+    const next = { ...preview, ...patch }
+    setPreview(next)
+    setForceLoad(false)
+    setFrameKey((k) => k + 1)
+    runCheck(next)
+  }
 
   const brand = preview.project.brand
   const host = hostOf(preview.website_url)
   const blocked = preview.embed_compatible === false && !forceLoad
   const activeMode = modes.find((m) => m.id === mode)!
+  const saving = api.save === 'saving' || metaSaving
+  const onComments = (fn: (c: Comment[]) => Comment[]) => api.update((d) => ({ ...d, comments: fn(d.comments) }))
+
+  const site = (url: string, key: string | number, title: string) =>
+    DEMO_MODE ? (
+      <MockSite name={brand.name} />
+    ) : (
+      <iframe
+        key={key}
+        src={url}
+        title={title}
+        className="size-full border-0 bg-white"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+        referrerPolicy="no-referrer-when-downgrade"
+      />
+    )
 
   return (
     <div className="flex h-full flex-col bg-app">
@@ -185,12 +245,11 @@ export function StudioLayout() {
           </Link>
           <InlineName
             value={preview.project.name}
-            onSave={(name) =>
-              save(async () => {
-                await updateProject(preview.project.id, { name })
-                setPreview((cur) => (cur ? { ...cur, project: { ...cur.project, name } } : cur))
-              })
-            }
+            onSave={async (name) => {
+              setMetaSaving(true)
+              await updateProject(preview.project.id, { name }).finally(() => setMetaSaving(false))
+              setPreview((cur) => ({ ...cur, project: { ...cur.project, name } }))
+            }}
           />
         </div>
 
@@ -215,18 +274,31 @@ export function StudioLayout() {
           ))}
         </div>
 
-        <span className="hidden items-center gap-1 text-xs text-ink-2 lg:flex" aria-live="polite">
-          {saved === 'saving' ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} className="text-green" />}
-          {saved === 'saving' ? 'Saving…' : 'Saved'}
+        <div className="hidden items-center lg:flex">
+          <Tooltip label="Undo (Ctrl+Z)">
+            <button onClick={api.undo} disabled={!api.canUndo} className="grid size-8 place-items-center rounded-sm text-ink-2 hover:bg-hover disabled:opacity-35" aria-label="Undo">
+              <Undo2 size={16} />
+            </button>
+          </Tooltip>
+          <Tooltip label="Redo (Ctrl+Shift+Z)">
+            <button onClick={api.redo} disabled={!api.canRedo} className="grid size-8 place-items-center rounded-sm text-ink-2 hover:bg-hover disabled:opacity-35" aria-label="Redo">
+              <Redo2 size={16} />
+            </button>
+          </Tooltip>
+        </div>
+        <span className={cn('hidden min-w-16 items-center gap-1 text-xs lg:flex', api.save === 'error' ? 'text-red-ink' : 'text-ink-2')} aria-live="polite">
+          {saving ? <Loader2 size={13} className="animate-spin" /> : api.save === 'error' ? null : <Check size={13} className="text-green" />}
+          {saving ? 'Saving…' : api.save === 'error' ? 'Not saved' : 'Saved'}
         </span>
-        <Tooltip label="Arrives with offers and popups">
-          <span className="hidden md:inline">
-            <Button size="sm" variant="secondary" disabled>
-              Test Experience
-            </Button>
-          </span>
-        </Tooltip>
-        <Tooltip label="Arrives with Review & Share">
+        <Button size="sm" variant="secondary" className="hidden md:inline-flex" onClick={() => setMode('test')}>
+          <Play size={14} /> Test
+        </Button>
+        <a href={`#/preview/${preview.id}`} target="_blank" rel="noreferrer" className="hidden md:block">
+          <Button size="sm" variant="secondary">
+            <Eye size={14} /> Preview as Customer
+          </Button>
+        </a>
+        <Tooltip label="Publishing and share links arrive next">
           <span>
             <Button size="sm" disabled>
               Publish & Share
@@ -238,12 +310,7 @@ export function StudioLayout() {
       {/* Steps and panel toggles */}
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-2 sm:px-3">
         <Tooltip label={left ? 'Hide components' : 'Show components'}>
-          <button
-            onClick={() => togglePanel('left')}
-            aria-pressed={left}
-            className={cn('hidden size-8 place-items-center rounded-sm hover:bg-hover md:grid', left ? 'text-action' : 'text-ink-2')}
-            aria-label="Toggle components panel"
-          >
+          <button onClick={() => togglePanel('left')} aria-pressed={left} className={cn('hidden size-8 place-items-center rounded-sm hover:bg-hover md:grid', left ? 'text-action' : 'text-ink-2')} aria-label="Toggle components panel">
             <PanelLeft size={16} />
           </button>
         </Tooltip>
@@ -251,19 +318,14 @@ export function StudioLayout() {
           <StepIndicator active={1} compact nowrap />
         </div>
         <Tooltip label={right ? 'Hide properties' : 'Show properties'}>
-          <button
-            onClick={() => togglePanel('right')}
-            aria-pressed={right}
-            className={cn('hidden size-8 place-items-center rounded-sm hover:bg-hover lg:grid', right ? 'text-action' : 'text-ink-2')}
-            aria-label="Toggle properties panel"
-          >
+          <button onClick={() => togglePanel('right')} aria-pressed={right} className={cn('hidden size-8 place-items-center rounded-sm hover:bg-hover lg:grid', right ? 'text-action' : 'text-ink-2')} aria-label="Toggle properties panel">
             <PanelRight size={16} />
           </button>
         </Tooltip>
       </div>
 
       <div className="flex min-h-0 flex-1">
-        {left && <ComponentPanel />}
+        {left && mode !== 'test' && <Library api={api} onAdd={(item) => addComponent(item)} onDragState={setLibDrag} />}
 
         <section className="flex min-w-0 flex-1 flex-col bg-[#EEF0F2]">
           {/* Mode bar */}
@@ -271,18 +333,9 @@ export function StudioLayout() {
             <div role="radiogroup" aria-label="Editor mode" className="flex rounded-sm border border-line bg-surface p-0.5 shadow-card">
               {modes.map((m) => {
                 const on = m.id === mode
-                const ready = m.id === 'browse'
                 return (
-                  <Tooltip key={m.id} label={ready ? m.hint : `${m.label} mode arrives next`}>
-                    <button
-                      role="radio"
-                      aria-checked={on}
-                      disabled={!ready}
-                      className={cn(
-                        'flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[13px] font-medium',
-                        on ? 'bg-action text-white' : 'text-ink-2 enabled:hover:bg-hover disabled:opacity-50',
-                      )}
-                    >
+                  <Tooltip key={m.id} label={m.hint}>
+                    <button role="radio" aria-checked={on} onClick={() => setMode(m.id)} className={cn('flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[13px] font-medium', on ? 'bg-action text-white' : 'text-ink-2 hover:bg-hover hover:text-ink')}>
                       <m.icon size={14} />
                       <span className="hidden sm:inline">{m.label}</span>
                     </button>
@@ -290,314 +343,201 @@ export function StudioLayout() {
                 )
               })}
             </div>
-            <span className="text-xs text-ink-2">
-              <span className="font-medium text-ink">{activeMode.label} mode.</span> {activeMode.hint}
-            </span>
+            {mode === 'test' ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Button size="sm" variant="secondary" onClick={() => setMode('test')}>
+                  <RotateCcw size={14} /> Restart
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => setExitSignal((n) => n + 1)}>
+                  <LogOut size={14} /> Simulate exit
+                </Button>
+                <span className="text-ink-2">{events.length ? events[events.length - 1] : 'Timers are running as a new visitor would see them.'}</span>
+              </div>
+            ) : mode === 'compare' ? (
+              <CompareBar api={api} />
+            ) : (
+              <span className="text-xs text-ink-2">
+                <span className="font-medium text-ink">{activeMode.label} mode.</span> {activeMode.hint}
+              </span>
+            )}
           </div>
 
           {/* Canvas */}
-          <Canvas device={device}>
-            <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-app px-3">
-              <span className="hidden gap-1.5 sm:flex">
-                <span className="size-2.5 rounded-full bg-[#E2E6EA]" />
-                <span className="size-2.5 rounded-full bg-[#E2E6EA]" />
-                <span className="size-2.5 rounded-full bg-[#E2E6EA]" />
-              </span>
-              <span className="mx-auto flex min-w-0 items-center gap-1.5 rounded-full bg-surface px-3 py-0.5 text-xs text-ink-2">
-                <Globe size={12} className="shrink-0" /> <span className="truncate">{host}</span>
-              </span>
-              <Tooltip label="Reload">
-                <button onClick={() => setFrameKey((k) => k + 1)} className="grid size-6 place-items-center rounded-[4px] text-ink-2 hover:bg-hover" aria-label="Reload website">
-                  <RotateCw size={13} />
-                </button>
-              </Tooltip>
-              <Tooltip label="Open in new tab">
-                <a href={preview.website_url} target="_blank" rel="noreferrer" className="grid size-6 place-items-center rounded-[4px] text-ink-2 hover:bg-hover" aria-label="Open website in new tab">
-                  <ExternalLink size={13} />
-                </a>
-              </Tooltip>
-            </div>
-            <div className="relative min-h-0 flex-1">
-              {DEMO_MODE ? (
-                <MockSite name={brand.name} />
-              ) : blocked ? (
-                <BlockedNotice reason={checkReason} url={preview.website_url} onForce={() => setForceLoad(true)} />
-              ) : (
-                <iframe
-                  key={frameKey}
-                  src={preview.website_url}
-                  title={`Website preview: ${host}`}
-                  className="size-full border-0 bg-white"
-                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-                  referrerPolicy="no-referrer-when-downgrade"
-                />
-              )}
-              {check === 'checking' && (
-                <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#3c4043] px-3 py-1.5 text-xs text-white shadow-pop">
-                  <Loader2 size={13} className="animate-spin" /> Checking the website…
+          {mode === 'compare' ? (
+            <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 sm:grid-cols-2 sm:p-4">
+              {[
+                { label: 'Current website', url: normalizeUrl(api.doc.compareUrl) },
+                { label: 'New design', url: preview.website_url },
+              ].map((side, i) => (
+                <div key={i} className="flex min-h-0 flex-col overflow-hidden rounded-md border border-line bg-surface shadow-card">
+                  <div className="flex items-center justify-between gap-2 border-b border-line bg-app px-3 py-1.5 text-xs">
+                    <span className={cn('rounded-full px-2 py-0.5 font-semibold', i ? 'bg-selected text-action' : 'bg-hover text-ink-2')}>{side.label}</span>
+                    <span className="truncate text-ink-2">{side.url ? hostOf(side.url) : ''}</span>
+                  </div>
+                  <div className="min-h-0 flex-1">
+                    {side.url ? site(side.url, `${i}-${frameKey}`, side.label) : <div className="grid size-full place-items-center p-6 text-center text-sm text-ink-2">Paste the customer’s current website above to compare.</div>}
+                  </div>
                 </div>
-              )}
+              ))}
             </div>
-          </Canvas>
+          ) : (
+            <Canvas device={device}>
+              <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-app px-3">
+                <span className="hidden gap-1.5 sm:flex">
+                  <span className="size-2.5 rounded-full bg-[#E2E6EA]" />
+                  <span className="size-2.5 rounded-full bg-[#E2E6EA]" />
+                  <span className="size-2.5 rounded-full bg-[#E2E6EA]" />
+                </span>
+                <span className="mx-auto flex min-w-0 items-center gap-1.5 rounded-full bg-surface px-3 py-0.5 text-xs text-ink-2">
+                  <Globe size={12} className="shrink-0" /> <span className="truncate">{host}</span>
+                </span>
+                <Tooltip label="Reload">
+                  <button onClick={() => setFrameKey((k) => k + 1)} className="grid size-6 place-items-center rounded-[4px] text-ink-2 hover:bg-hover" aria-label="Reload website">
+                    <RotateCw size={13} />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Open in new tab">
+                  <a href={preview.website_url} target="_blank" rel="noreferrer" className="grid size-6 place-items-center rounded-[4px] text-ink-2 hover:bg-hover" aria-label="Open website in new tab">
+                    <ExternalLink size={13} />
+                  </a>
+                </Tooltip>
+              </div>
+              <div className="relative min-h-0 flex-1">
+                <Stage
+                  doc={api.doc}
+                  device={device}
+                  mode={mode}
+                  selectedId={api.selectedId}
+                  onSelect={api.select}
+                  onMove={(id, anchor) => api.updateComponent(id, { anchor })}
+                  onDropNew={(type, x, y) => {
+                    const item = allCatalogItems.find((i) => i.type === type)
+                    if (item) addComponent(item, { x, y })
+                    setLibDrag(false)
+                  }}
+                  onComments={onComments}
+                  author={user?.name ?? 'You'}
+                  runKey={runKey}
+                  exitSignal={exitSignal}
+                  libraryDragging={libDrag}
+                  onEvent={(t) => setEvents((ev) => [...ev.slice(-9), t])}
+                >
+                  {blocked && !DEMO_MODE ? <BlockedNotice reason={checkReason} url={preview.website_url} onForce={() => setForceLoad(true)} /> : site(preview.website_url, frameKey, `Website preview: ${host}`)}
+                </Stage>
+                {check === 'checking' && (
+                  <div className="absolute top-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#3c4043] px-3 py-1.5 text-xs text-white shadow-pop">
+                    <Loader2 size={13} className="animate-spin" /> Checking the website…
+                  </div>
+                )}
+                {mode === 'design' && api.doc.components.length === 0 && (
+                  <div className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#3c4043] px-4 py-2 text-xs whitespace-nowrap text-white shadow-pop">Pick a component on the left to add it to this website.</div>
+                )}
+              </div>
+            </Canvas>
+          )}
         </section>
 
-        {right && <PropertiesPanel preview={preview} check={check} reason={checkReason} onRecheck={() => runCheck(preview)} onChangeUrl={changeUrl} />}
+        {right && mode !== 'test' && (
+          <aside aria-label="Properties" className="hidden w-[320px] shrink-0 overflow-hidden border-l border-line bg-surface lg:block">
+            {api.selected ? (
+              <Inspector key={api.selected.id} api={api} c={api.selected} />
+            ) : mode === 'feedback' ? (
+              <CommentsPanel api={api} />
+            ) : (
+              <div className="h-full overflow-y-auto">
+                <PropertiesPanel preview={preview} check={check} reason={checkReason} onRecheck={() => runCheck(preview)} onChangeUrl={changeUrl} />
+                <ComponentsSummary
+                  api={api}
+                  onPick={(id) => {
+                    setModeState('design')
+                    api.select(id)
+                  }}
+                />
+              </div>
+            )}
+          </aside>
+        )}
       </div>
     </div>
   )
 }
 
-/** Scales tablet and mobile frames down to fit the available space. */
-function Canvas({ device, children }: { device: Device; children: React.ReactNode }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [scale, setScale] = useState(1)
-  const size = deviceSize[device]
-
-  useLayoutEffect(() => {
-    const el = box.current
-    if (!el || !size) {
-      setScale(1)
-      return
-    }
-    const fit = () => {
-      const pad = 32
-      const s = Math.min(1, (el.clientWidth - pad) / size.w, (el.clientHeight - pad) / (size.h + 36))
-      setScale(Math.max(0.3, s))
-    }
-    fit()
-    const ro = new ResizeObserver(fit)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [size])
-
+function CompareBar({ api }: { api: StudioApi }) {
+  const [v, setV] = useState(api.doc.compareUrl)
   return (
-    <div ref={box} className="flex min-h-0 flex-1 items-start justify-center overflow-hidden p-3 sm:p-4">
-      {size ? (
-        <div style={{ width: size.w * scale, height: (size.h + 36) * scale }} className="shrink-0">
-          <div
-            style={{ width: size.w, height: size.h + 36, transform: `scale(${scale})`, transformOrigin: 'top left' }}
-            className={cn('flex flex-col overflow-hidden border border-line bg-surface shadow-pop', device === 'mobile' ? 'rounded-[28px] border-[6px] border-[#3c4043]' : 'rounded-lg')}
-          >
-            {children}
-          </div>
-        </div>
+    <form
+      className="flex items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        api.update((d) => ({ ...d, compareUrl: v.trim() }))
+      }}
+    >
+      <input value={v} onChange={(e) => setV(e.target.value)} placeholder="Customer’s current website" className="h-8 w-60 rounded-sm border border-line bg-surface px-2.5 text-xs focus:border-action focus:outline-none" />
+      <Button size="sm" type="submit">
+        Compare
+      </Button>
+    </form>
+  )
+}
+
+function CommentsPanel({ api }: { api: StudioApi }) {
+  const list = api.doc.comments
+  const open = list.filter((c) => !c.resolved)
+  const set = (fn: (c: Comment[]) => Comment[]) => api.update((d) => ({ ...d, comments: fn(d.comments) }))
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="border-b border-line p-4">
+        <h2 className="font-sans text-sm font-semibold tracking-normal">Comments</h2>
+        <p className="mt-0.5 text-xs text-ink-2">
+          {open.length} open · {list.length - open.length} resolved. Click the website to add one.
+        </p>
+      </div>
+      {list.length === 0 ? (
+        <p className="p-4 text-sm text-ink-2">No comments yet. Click anywhere on the website to pin one.</p>
       ) : (
-        <div className="flex size-full flex-col overflow-hidden rounded-md border border-line bg-surface shadow-card">{children}</div>
+        <ul className="divide-y divide-line">
+          {list.map((c, i) => (
+            <li key={c.id} className={cn('p-4', c.resolved && 'opacity-55')}>
+              <div className="flex items-center gap-2 text-xs text-ink-2">
+                <span className={cn('grid size-5 place-items-center rounded-full text-[10px] font-bold text-white', c.resolved ? 'bg-[#80868B]' : 'bg-orange')}>{i + 1}</span>
+                {c.author} · <span className="capitalize">{c.device}</span>
+              </div>
+              <p className="mt-1.5 text-sm text-ink">{c.text}</p>
+              <div className="mt-2 flex gap-3 text-xs font-medium">
+                <button onClick={() => set((l) => l.map((x) => (x.id === c.id ? { ...x, resolved: !x.resolved } : x)))} className="text-action">
+                  {c.resolved ? 'Reopen' : 'Resolve'}
+                </button>
+                <button onClick={() => set((l) => l.filter((x) => x.id !== c.id))} className="flex items-center gap-1 text-red-ink">
+                  <Trash2 size={12} /> Delete
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )
 }
 
-function BlockedNotice({ reason, url, onForce }: { reason: string | null; url: string; onForce: () => void }) {
+function ComponentsSummary({ api, onPick }: { api: StudioApi; onPick: (id: string) => void }) {
+  const comps = api.doc.components
   return (
-    <div className="grid size-full place-items-center overflow-y-auto bg-app p-6">
-      <div className="max-w-lg rounded-lg border border-line bg-surface p-6 shadow-card">
-        <div className="flex items-center gap-2 text-yellow-ink">
-          <AlertTriangle size={20} />
-          <h2 className="font-sans text-base font-semibold tracking-normal text-ink">This website blocks being shown inside other pages</h2>
-        </div>
-        <p className="mt-2 text-sm text-ink-2">{reason ?? 'The site’s security settings stop browsers from embedding it.'}</p>
-        <div className="mt-4 rounded-sm bg-app p-4 text-sm text-ink">
-          <p className="font-medium">How to fix it</p>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-2">
-            <li>If you built the site, turn off the “X-Frame-Options” or “frame-ancestors” setting in your host or builder.</li>
-            <li>Or publish the design to a staging link. Webflow, Framer, Wix and most WordPress hosts allow embedding there.</li>
-            <li>Then paste the new link under Website in the right panel.</li>
-          </ul>
-        </div>
-        <div className="mt-5 flex flex-wrap gap-2">
-          <a href={url} target="_blank" rel="noreferrer">
-            <Button variant="secondary">
-              <ExternalLink size={16} /> Open site in new tab
-            </Button>
-          </a>
-          <Button variant="ghost" onClick={onForce}>
-            Try loading anyway
-          </Button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function ComponentPanel() {
-  const [active, setActive] = useState(categories[0].id)
-  const cat = categories.find((c) => c.id === active)!
-  return (
-    <aside aria-label="Components" className="hidden w-[272px] shrink-0 border-r border-line bg-surface md:flex">
-      <nav className="flex w-14 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line py-2">
-        {categories.map((c) => (
-          <Tooltip key={c.id} label={c.label} side="right">
-            <button
-              onClick={() => setActive(c.id)}
-              aria-pressed={c.id === active}
-              aria-label={c.label}
-              className={cn('grid size-10 shrink-0 place-items-center rounded-sm', c.id === active ? 'bg-selected text-action' : 'text-ink-2 hover:bg-hover hover:text-ink')}
-            >
-              <c.icon size={18} strokeWidth={1.9} />
-            </button>
-          </Tooltip>
-        ))}
-      </nav>
-      <div className="min-w-0 flex-1 overflow-y-auto p-3">
-        <h2 className="px-1 font-sans text-sm font-semibold tracking-normal">{cat.label}</h2>
-        {cat.items.length > 0 ? (
-          <ul className="mt-3 space-y-2">
-            {cat.items.map((item) => (
-              <li key={item} className="rounded-sm border border-line p-2">
-                <div className="mb-2 h-12 rounded-[6px] bg-[repeating-linear-gradient(135deg,#F1F3F4_0_6px,#F8F9FA_6px_12px)]" aria-hidden />
-                <div className="text-[13px] font-medium text-ink">{item}</div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 px-1 text-xs text-ink-2">{cat.id === 'layers' ? 'Components you add appear here.' : 'Project-wide colors and fonts.'}</p>
-        )}
-        <p className="mt-3 px-1 text-xs text-ink-3">Drag and drop arrives in the next build.</p>
-      </div>
-    </aside>
-  )
-}
-
-function PropertiesPanel({
-  preview,
-  check,
-  reason,
-  onRecheck,
-  onChangeUrl,
-}: {
-  preview: PreviewDetail
-  check: CheckState
-  reason: string | null
-  onRecheck: () => void
-  onChangeUrl: (url: string) => Promise<void>
-}) {
-  const [url, setUrl] = useState(preview.website_url)
-  const [urlError, setUrlError] = useState<string | null>(null)
-  useEffect(() => setUrl(preview.website_url), [preview.website_url])
-
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    const n = normalizeUrl(url)
-    if (!n) return setUrlError('Enter a valid website address')
-    setUrlError(null)
-    if (n !== preview.website_url) await onChangeUrl(n)
-  }
-
-  const embed =
-    check === 'checking'
-      ? { icon: <Loader2 size={14} className="animate-spin" />, text: 'Checking…', cls: 'text-ink-2' }
-      : preview.embed_compatible === true
-        ? { icon: <CheckCircle2 size={14} />, text: 'Shows inside previews', cls: 'text-green-ink' }
-        : preview.embed_compatible === false
-          ? { icon: <AlertTriangle size={14} />, text: 'Blocks embedding', cls: 'text-yellow-ink' }
-          : { icon: <AlertTriangle size={14} />, text: reason ?? 'Not checked yet', cls: 'text-ink-2' }
-
-  return (
-    <aside aria-label="Properties" className="hidden w-[320px] shrink-0 overflow-y-auto border-l border-line bg-surface lg:block">
-      <div className="border-b border-line p-4">
-        <h2 className="font-sans text-sm font-semibold tracking-normal">Preview</h2>
-        <p className="mt-0.5 text-xs text-ink-2">Select a component on the canvas to edit it here.</p>
-      </div>
-      <form onSubmit={submit} className="space-y-2 border-b border-line p-4">
-        <label htmlFor="pv-url" className="block text-[13px] font-medium">
-          Website
-        </label>
-        <input
-          id="pv-url"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          className="h-9 w-full rounded-sm border border-line px-2.5 text-sm hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none"
-        />
-        {urlError && <p className="text-xs text-red-ink">{urlError}</p>}
-        {url !== preview.website_url && (
-          <Button size="sm" type="submit">
-            Update website
-          </Button>
-        )}
-        <div className={cn('flex items-center gap-1.5 text-xs', embed.cls)}>
-          {embed.icon} {embed.text}
-          {check !== 'checking' && (
-            <button type="button" onClick={onRecheck} className="ml-auto font-medium text-action hover:underline">
-              Check again
-            </button>
-          )}
-        </div>
-      </form>
-      <dl className="space-y-3 p-4 text-sm">
-        <Row label="Page title" value={preview.page_title ?? '—'} />
-        <Row label="Brand" value={preview.project.brand.name} />
-        <Row label="Status" value={<StatusBadge status={preview.project.status} />} />
-        <Row label="Version" value={preview.label} />
-        <Row label="Created" value={timeAgo(preview.created_at)} />
-      </dl>
-    </aside>
-  )
-}
-
-function Row({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex gap-3">
-      <dt className="w-24 shrink-0 text-ink-2">{label}</dt>
-      <dd className="min-w-0 flex-1 break-words text-ink">{value}</dd>
-    </div>
-  )
-}
-
-function InlineName({ value, onSave }: { value: string; onSave: (v: string) => void }) {
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
-  if (!editing)
-    return (
-      <Tooltip label="Rename project">
-        <button onClick={() => setEditing(true)} className="block max-w-[40vw] truncate rounded-[4px] text-left text-sm font-semibold text-ink hover:bg-hover sm:max-w-xs">
-          {value}
-        </button>
-      </Tooltip>
-    )
-  const commit = () => {
-    setEditing(false)
-    const v = draft.trim()
-    if (v && v !== value) onSave(v)
-    else setDraft(value)
-  }
-  return (
-    <input
-      autoFocus
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') commit()
-        if (e.key === 'Escape') {
-          setDraft(value)
-          setEditing(false)
-        }
-      }}
-      aria-label="Project name"
-      className="h-6 w-56 rounded-[4px] border border-action px-1 text-sm font-semibold focus:outline-none"
-    />
-  )
-}
-
-function StudioSkeleton() {
-  return (
-    <div className="flex h-full flex-col bg-app">
-      <div className="flex h-14 items-center gap-3 border-b border-line bg-surface px-3">
-        <Skeleton className="size-9" />
-        <div className="space-y-1.5">
-          <Skeleton className="h-3 w-24" />
-          <Skeleton className="h-4 w-40" />
-        </div>
-      </div>
-      <div className="flex min-h-0 flex-1">
-        <div className="hidden w-[272px] border-r border-line bg-surface md:block" />
-        <div className="flex-1 p-4">
-          <Skeleton className="size-full rounded-md" />
-        </div>
-        <div className="hidden w-[320px] border-l border-line bg-surface lg:block" />
-      </div>
+    <div className="border-t border-line p-4">
+      <h2 className="font-sans text-sm font-semibold tracking-normal">On this preview</h2>
+      {comps.length === 0 ? (
+        <p className="mt-1 text-xs text-ink-2">No components yet. Add buttons, popups, offers or pricing from the left panel.</p>
+      ) : (
+        <ul className="mt-2 space-y-1">
+          {comps.map((c) => (
+            <li key={c.id}>
+              <button onClick={() => onPick(c.id)} className={cn('flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left text-[13px] hover:bg-hover', !c.enabled && 'opacity-50')}>
+                <span className="truncate font-medium">{c.name}</span>
+                <span className="shrink-0 text-xs text-ink-2">Edit</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
