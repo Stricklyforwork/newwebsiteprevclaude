@@ -4,6 +4,12 @@ A website presentation and sales platform for agencies. Paste a client's website
 
 ## What is in this build
 
+### Phase 5
+
+- Products & Services: catalog with price, billing (one time, monthly, yearly), category and hide.
+- Proposals: build a quote for a brand from catalog items or custom lines, discount, notes, status from draft to accepted, email or copy as text.
+- Orders: every accepted proposal with one-time and recurring totals. Online payments are not connected.
+
 ### Phase 4
 
 - Publish & Share: each preview gets a public link (`#/p/<slug>`) customers open without signing in. Turn the link on or off any time.

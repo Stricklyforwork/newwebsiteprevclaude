@@ -129,6 +129,41 @@ export type EmailRow = {
   created_at: string
 }
 
+export type Billing = 'one_time' | 'monthly' | 'yearly'
+
+export type ProductRow = {
+  id: string
+  workspace_id: string
+  name: string
+  description: string | null
+  category: string | null
+  price: number
+  billing: Billing
+  is_active: boolean
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type ProposalStatus = 'draft' | 'sent' | 'viewed' | 'negotiating' | 'accepted' | 'declined'
+export type ProposalItem = { name: string; description?: string | null; price: number; qty: number; billing: Billing }
+
+export type ProposalRow = {
+  id: string
+  workspace_id: string
+  brand_id: string
+  title: string
+  items: Json
+  discount: number
+  total: number
+  notes: string | null
+  status: ProposalStatus
+  sent_at: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
 export type Database = {
   __InternalSupabase: { PostgrestVersion: '17.1' }
   public: {
@@ -152,6 +187,8 @@ export type Database = {
       projects: Table<ProjectRow, 'name' | 'workspace_id' | 'brand_id'>
       previews: Table<PreviewRow, 'workspace_id' | 'project_id' | 'website_url'>
       contacts: Table<ContactRow, 'workspace_id' | 'full_name'>
+      products: Table<ProductRow, 'workspace_id' | 'name'>
+      proposals: Table<ProposalRow, 'workspace_id' | 'brand_id' | 'title'>
       preview_responses: Table<ResponseRow, 'workspace_id' | 'preview_id' | 'kind'>
       preview_emails: Table<EmailRow, 'workspace_id' | 'preview_id' | 'to_email' | 'subject'>
     }
