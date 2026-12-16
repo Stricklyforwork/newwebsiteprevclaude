@@ -1,2 +1,47 @@
-# newwebsiteprevclaude
-Website sales tool. 
+# New Website Preview
+
+A website presentation and sales platform for agencies. Paste a client's website URL, wrap it in an interactive sales experience, and send it.
+
+## What is in this build (Phase 1)
+
+- React + TypeScript + Vite + Tailwind CSS v4
+- Design system from the product spec: Archivo and DM Sans, the Google Workspace-style color tokens, 8px spacing, 8–16px radii, Lucide icons (`src/index.css`)
+- Collapsible left navigation (232px / 64px) with workspace selector, New Preview button, grouped sections, Help, notifications and profile (`src/layout`)
+- Dashboard layout, Brands (create a brand with only a name), and placeholder pages with empty states for every other section
+- Preview Studio shell at `#/studio/:id`, full screen, with collapsible side panels and device switcher (`src/studio`)
+- Supabase email and password sign-in, sign-up and password reset (`src/auth`)
+- Database: workspaces, members, brands, projects, previews, with Row Level Security so each agency sees only its own data (`supabase/migrations`)
+
+## Run it locally
+
+```bash
+cp .env.example .env
+npm install
+npm run dev
+```
+
+Set `VITE_DEMO_MODE=true` in `.env` to run with sample data and no sign-in.
+
+## Deploy
+
+Every push to `main` builds and publishes to GitHub Pages through `.github/workflows/deploy.yml`.
+
+One-time setup:
+
+1. GitHub repo > Settings > Pages > Source: **GitHub Actions**.
+2. Supabase dashboard > Authentication > URL Configuration: set **Site URL** to `https://stricklyforwork.github.io/newwebsiteprevclaude/` and add the same URL under **Redirect URLs**.
+
+## Project layout
+
+```
+src/
+  auth/        sign-in state (Supabase or demo)
+  workspace/   current agency workspace
+  data/        data access (brands, demo data)
+  layout/      app shell, sidebar, nav config, page header
+  pages/       routed pages
+  studio/      Preview Studio
+  components/  shared UI: Button, Field, Dialog, Tooltip, EmptyState, Skeleton
+  lib/         Supabase client, env, database types
+supabase/migrations/   database schema
+```
