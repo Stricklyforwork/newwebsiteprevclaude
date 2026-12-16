@@ -1,0 +1,88 @@
+@import 'tailwindcss';
+
+/*
+ * New Website Preview design tokens.
+ * Colors, type and radii come from the product spec (section 02).
+ * Use these names in components: bg-app, bg-surface, text-ink, text-ink-2,
+ * border-line, bg-selected, bg-action, text-action, etc.
+ */
+@theme {
+  --font-sans: 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Archivo', 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+
+  --color-brand: #4285f4;
+  --color-action: #1967d2;
+  --color-action-hover: #185abc;
+  --color-green: #34a853;
+  --color-green-ink: #137333;
+  --color-red: #ea4335;
+  --color-red-ink: #c5221f;
+  --color-yellow: #fbbc04;
+  --color-yellow-ink: #8a5a00;
+  --color-orange: #ff6d00;
+  --color-purple: #9334e6;
+
+  --color-ink: #202124;
+  --color-ink-2: #5f6368;
+  --color-ink-3: #80868b;
+  --color-app: #f8f9fa;
+  --color-surface: #ffffff;
+  --color-line: #e2e6ea;
+  --color-line-strong: #c9ced4;
+  --color-hover: #f1f3f4;
+  --color-selected: #e8f0fe;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  --shadow-card: 0 1px 2px rgb(60 64 67 / 0.08), 0 1px 3px 1px rgb(60 64 67 / 0.04);
+  --shadow-pop: 0 4px 16px rgb(60 64 67 / 0.14), 0 1px 3px rgb(60 64 67 / 0.08);
+
+  --text-page: 28px;
+  --text-page--line-height: 36px;
+  --text-section: 20px;
+  --text-section--line-height: 28px;
+
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+  @keyframes shimmer {
+    0% { background-position: -400px 0; }
+    100% { background-position: 400px 0; }
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-app font-sans text-ink antialiased;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  h1,
+  h2 {
+    @apply font-display font-semibold tracking-[-0.01em];
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-action);
+    outline-offset: 2px;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

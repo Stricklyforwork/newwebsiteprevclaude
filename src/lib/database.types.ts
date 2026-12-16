@@ -1,0 +1,116 @@
+// Database types for the "New Website Preview" Supabase project.
+// Regenerate after schema changes (Supabase CLI: `supabase gen types typescript`).
+
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
+
+type Table<Row, Required extends keyof Row, Rel = []> = {
+  Row: Row
+  Insert: Pick<Row, Required> & Partial<Omit<Row, Required>>
+  Update: Partial<Row>
+  Relationships: Rel
+}
+
+export type WorkspaceRole = 'owner' | 'admin' | 'member'
+export type ProjectStatus = 'draft' | 'in_review' | 'sent' | 'negotiating' | 'won' | 'lost' | 'archived'
+export type PreviewStatus = 'draft' | 'published' | 'archived'
+
+export type ProfileRow = {
+  id: string
+  full_name: string | null
+  avatar_url: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type WorkspaceRow = {
+  id: string
+  name: string
+  owner_id: string
+  logo_url: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type WorkspaceMemberRow = {
+  workspace_id: string
+  user_id: string
+  role: WorkspaceRole
+  created_at: string
+}
+
+export type BrandRow = {
+  id: string
+  workspace_id: string
+  name: string
+  website_url: string | null
+  logo_url: string | null
+  primary_color: string | null
+  tags: string[]
+  is_favorite: boolean
+  notes: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type ProjectRow = {
+  id: string
+  workspace_id: string
+  brand_id: string
+  name: string
+  status: ProjectStatus
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type PreviewRow = {
+  id: string
+  workspace_id: string
+  project_id: string
+  label: string
+  website_url: string
+  page_title: string | null
+  favicon_url: string | null
+  embed_compatible: boolean | null
+  status: PreviewStatus
+  share_slug: string | null
+  settings: Json
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type Database = {
+  __InternalSupabase: { PostgrestVersion: '17.1' }
+  public: {
+    Tables: {
+      profiles: Table<ProfileRow, 'id'>
+      workspaces: Table<WorkspaceRow, 'name' | 'owner_id'>
+      workspace_members: Table<
+        WorkspaceMemberRow,
+        'workspace_id' | 'user_id',
+        [
+          {
+            foreignKeyName: 'workspace_members_workspace_id_fkey'
+            columns: ['workspace_id']
+            isOneToOne: false
+            referencedRelation: 'workspaces'
+            referencedColumns: ['id']
+          },
+        ]
+      >
+      brands: Table<BrandRow, 'name' | 'workspace_id'>
+      projects: Table<ProjectRow, 'name' | 'workspace_id' | 'brand_id'>
+      previews: Table<PreviewRow, 'workspace_id' | 'project_id' | 'website_url'>
+    }
+    Views: { [_ in never]: never }
+    Functions: { [_ in never]: never }
+    Enums: {
+      workspace_role: WorkspaceRole
+      project_status: ProjectStatus
+      preview_status: PreviewStatus
+    }
+    CompositeTypes: { [_ in never]: never }
+  }
+}
