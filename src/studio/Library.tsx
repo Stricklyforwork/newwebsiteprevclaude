@@ -1,5 +1,8 @@
-import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, Lock, Monitor, Smartphone, Tablet, Trash2, Unlock } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowDown, ArrowUp, BookmarkPlus, Copy, Eye, EyeOff, Lock, Monitor, Smartphone, Tablet, Trash2, Unlock } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { deleteSaved, listSaved, saveSaved, type Saved } from '../data/api'
+import { savedKindOf } from '../pages/SavedLibrary'
 import { Tooltip } from '../components/ui/Tooltip'
 import { cn } from '../lib/cn'
 import { categories } from './componentCatalog'
@@ -11,10 +14,11 @@ type Props = {
   api: StudioApi
   onAdd: (item: CatalogItem) => void
   onDragState: (dragging: boolean) => void
+  workspaceId: string
 }
 
 /** Left panel: icon rail with component categories, Layers and Theme. */
-export function Library({ api, onAdd, onDragState }: Props) {
+export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
   const [active, setActive] = useState(categories[0].id)
   const cat = categories.find((c) => c.id === active)!
   const count = api.doc.components.length
@@ -38,7 +42,9 @@ export function Library({ api, onAdd, onDragState }: Props) {
       </nav>
       <div className="min-w-0 flex-1 overflow-y-auto p-3">
         <h2 className="px-1 font-sans text-sm font-semibold tracking-normal">{cat.label}</h2>
-        {active === 'layers' ? (
+        {active === 'saved' ? (
+          <SavedPanel api={api} onAdd={onAdd} workspaceId={workspaceId} />
+        ) : active === 'layers' ? (
           <Layers api={api} />
         ) : active === 'theme' ? (
           <ThemePanel api={api} />
@@ -72,6 +78,64 @@ export function Library({ api, onAdd, onDragState }: Props) {
         )}
       </div>
     </aside>
+  )
+}
+
+/** Reusable forms and offers saved for the whole workspace. */
+function SavedPanel({ api, onAdd, workspaceId }: { api: StudioApi; onAdd: (item: CatalogItem) => void; workspaceId: string }) {
+  const [items, setItems] = useState<Saved[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const load = () => listSaved(workspaceId).then(setItems, () => setItems([]))
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceId])
+  const sel = api.selected
+
+  async function saveSelected() {
+    if (!sel) return
+    setBusy(true)
+    await saveSaved(workspaceId, { kind: savedKindOf(sel), name: sel.name, component: sel }).catch(() => {})
+    await load()
+    setBusy(false)
+  }
+
+  return (
+    <>
+      <p className="mt-0.5 px-1 text-xs text-ink-2">Your reusable forms and offers. Click one to add a copy to this preview.</p>
+      <button
+        onClick={saveSelected}
+        disabled={!sel || busy}
+        className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-sm border border-dashed border-line-strong px-2 py-2 text-[13px] font-medium text-action hover:bg-selected/40 disabled:text-ink-3 disabled:hover:bg-transparent"
+      >
+        <BookmarkPlus size={14} /> {sel ? `Save "${sel.name}"` : 'Select a component to save it'}
+      </button>
+      {items === null ? (
+        <div className="mt-3 h-16 animate-pulse rounded-sm bg-app" />
+      ) : items.length === 0 ? (
+        <p className="mt-4 px-1 text-xs text-ink-2">
+          Nothing saved yet. Build them in <Link to="/forms" className="font-medium text-action hover:underline">Forms & Embeds</Link> or <Link to="/offers" className="font-medium text-action hover:underline">Offers</Link>.
+        </p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {items.map((s) => {
+            const c = s.component
+            const item: CatalogItem = { type: c.type, label: s.name, archetype: c.archetype, container: c.container, anchor: c.anchor, trigger: c.trigger, delay: c.delay, content: c.content, design: c.design }
+            return (
+              <li key={s.id} className="group flex items-center gap-1 rounded-sm border border-line hover:border-action hover:bg-selected/40">
+                <button onClick={() => onAdd(item)} className="min-w-0 flex-1 px-2.5 py-2 text-left">
+                  <div className="truncate text-[13px] font-medium text-ink">{s.name}</div>
+                  <div className="truncate text-[11px] text-ink-2">{s.kind === 'offer' ? 'Offer' : 'Form or embed'} · {summary(c)}</div>
+                </button>
+                <button onClick={() => deleteSaved(s.id).then(load, () => {})} aria-label={`Delete saved ${s.name}`} className="mr-1 grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-hover hover:text-red-ink focus:opacity-100">
+                  <Trash2 size={14} />
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </>
   )
 }
 

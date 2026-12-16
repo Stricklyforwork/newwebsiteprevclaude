@@ -8,7 +8,7 @@ import { WidgetBody, look, type Emitted, type Runtime } from './render/Widgets'
 export type StageMode = 'browse' | 'design' | 'feedback' | 'test' | 'customer'
 export type Device = 'desktop' | 'tablet' | 'mobile'
 
-export type StageResponse = { kind: Emitted; componentId: string; componentName: string; data: Record<string, string | number>; name?: string; email?: string }
+export type StageResponse = { kind: Emitted; componentId: string; componentName: string; data: Record<string, string | number>; name?: string; email?: string; files?: File[] }
 
 export const DRAG_TYPE = 'application/x-nwp-component'
 
@@ -133,7 +133,7 @@ export function Stage(props: Props) {
           mode={mode}
           selected={c.id === selectedId}
           dimmed={!!drag?.moved && drag.id === c.id}
-          rt={{ live, open, close: () => close(c.id), emit: (kind, data, who) => props.onResponse?.({ kind, componentId: c.id, componentName: c.name, data, ...who }) }}
+          rt={{ live, open, close: () => close(c.id), emit: (kind, data, who, files) => props.onResponse?.({ kind, componentId: c.id, componentName: c.name, data, ...who, files }) }}
           onPointerDown={(e) => {
             if (mode !== 'design') return
             e.stopPropagation()

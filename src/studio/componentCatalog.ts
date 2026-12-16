@@ -1,5 +1,6 @@
 import {
   BadgePercent,
+  Bookmark,
   Calculator,
   FileCheck2,
   FormInput,
@@ -32,6 +33,7 @@ export const categories: Category[] = [
   { id: 'media', label: 'Media', icon: Image, items: ['Video introduction', 'Images', 'Documents'] },
   { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus, items: ['Comments', 'Screenshots', 'Approvals'] },
   { id: 'embeds', label: 'Embeds', icon: Puzzle, items: ['External forms', 'Widgets', 'Integrations'] },
+  { id: 'saved', label: 'Saved', icon: Bookmark, items: [] },
   { id: 'layers', label: 'Layers', icon: Layers, items: [] },
   { id: 'theme', label: 'Theme', icon: Palette, items: [] },
 ]

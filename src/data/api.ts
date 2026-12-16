@@ -2,8 +2,10 @@
  * Data access for the app. Uses Supabase when configured, otherwise an
  * in-memory demo store so the click-through demo behaves like the real app.
  */
-import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow } from '../lib/database.types'
+import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow, SavedComponentRow, SavedKind } from '../lib/database.types'
+import { SUPABASE_KEY, SUPABASE_URL } from '../lib/env'
 import { supabase } from '../lib/supabase'
+import type { StudioComponent } from '../studio/model'
 import { hostOf } from '../lib/url'
 import { demoBrands, demoContacts, demoEmails, demoPreviews, demoProducts, demoProjects, demoProposals, demoResponses } from './demo'
 
@@ -16,6 +18,8 @@ const demo = {
   emails: [...demoEmails],
   products: [...demoProducts],
   proposals: [...demoProposals],
+  saved: [] as SavedComponentRow[],
+  images: new Map<string, string>(),
 }
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms))
 const nowIso = () => new Date().toISOString()
@@ -607,5 +611,93 @@ export async function deleteProposal(id: string) {
     return
   }
   const { error } = await supabase.from('proposals').delete().eq('id', id)
+  fail(error)
+}
+
+/* ---------- Feedback images ---------- */
+
+/** Shrinks a photo in the browser so uploads stay small and fast. */
+async function shrink(file: File, max = 1600): Promise<Blob> {
+  try {
+    const bmp = await createImageBitmap(file)
+    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height))
+    const cv = document.createElement('canvas')
+    cv.width = Math.round(bmp.width * scale)
+    cv.height = Math.round(bmp.height * scale)
+    cv.getContext('2d')!.drawImage(bmp, 0, 0, cv.width, cv.height)
+    const blob = await new Promise<Blob | null>((res) => cv.toBlob(res, 'image/jpeg', 0.82))
+    return blob ?? file
+  } catch {
+    return file
+  }
+}
+
+/** Uploads up to 3 images from a customer. Returns storage paths, or [] when the upload fails. */
+export async function uploadFeedbackImages(shareSlug: string, files: File[]): Promise<string[]> {
+  try {
+    const blobs = await Promise.all(files.slice(0, 3).map((f) => shrink(f)))
+    if (!supabase) {
+      return blobs.map((b) => {
+        const path = `demo/${crypto.randomUUID()}.jpg`
+        demo.images.set(path, URL.createObjectURL(b))
+        return path
+      })
+    }
+    const form = new FormData()
+    form.set('slug', shareSlug)
+    blobs.forEach((b, i) => form.append('file', b, `image-${i + 1}.jpg`))
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/upload-feedback-image`, { method: 'POST', headers: { apikey: SUPABASE_KEY }, body: form })
+    if (!res.ok) return []
+    const body = (await res.json()) as { paths?: string[] }
+    return body.paths ?? []
+  } catch {
+    return []
+  }
+}
+
+/** Short-lived links so a signed-in member sees stored feedback images. */
+export async function feedbackImageUrls(paths: string[]): Promise<string[]> {
+  if (!paths.length) return []
+  if (!supabase) return paths.map((p) => demo.images.get(p) ?? '').filter(Boolean)
+  const { data } = await supabase.storage.from('feedback-uploads').createSignedUrls(paths, 3600)
+  return (data ?? []).map((d) => d.signedUrl).filter((u): u is string => !!u)
+}
+
+/* ---------- Saved forms and offers ---------- */
+
+export type Saved = Omit<SavedComponentRow, 'component'> & { component: StudioComponent }
+
+export async function listSaved(workspaceId: string, kind?: SavedKind): Promise<Saved[]> {
+  if (!supabase) {
+    await wait(200)
+    return demo.saved.filter((s) => s.workspace_id === workspaceId && (!kind || s.kind === kind)).map((s) => ({ ...s, component: s.component as unknown as StudioComponent }))
+  }
+  let q = supabase.from('saved_components').select('*').eq('workspace_id', workspaceId).order('updated_at', { ascending: false })
+  if (kind) q = q.eq('kind', kind)
+  const { data, error } = await q
+  fail(error)
+  return (data ?? []) as unknown as Saved[]
+}
+
+export async function saveSaved(workspaceId: string, input: { kind: SavedKind; name: string; component: StudioComponent }, id?: string): Promise<void> {
+  const row = { kind: input.kind, name: input.name.trim() || 'Untitled', component: input.component as unknown as Json }
+  if (!supabase) {
+    const existing = id && demo.saved.find((s) => s.id === id)
+    if (existing) Object.assign(existing, row, { updated_at: nowIso() })
+    else demo.saved.unshift({ ...row, id: crypto.randomUUID(), workspace_id: workspaceId, created_by: 'demo-user', created_at: nowIso(), updated_at: nowIso() })
+    return
+  }
+  const { error } = id
+    ? await supabase.from('saved_components').update(row).eq('id', id)
+    : await supabase.from('saved_components').insert({ ...row, workspace_id: workspaceId, created_by: await userId() })
+  fail(error)
+}
+
+export async function deleteSaved(id: string) {
+  if (!supabase) {
+    demo.saved = demo.saved.filter((s) => s.id !== id)
+    return
+  }
+  const { error } = await supabase.from('saved_components').delete().eq('id', id)
   fail(error)
 }

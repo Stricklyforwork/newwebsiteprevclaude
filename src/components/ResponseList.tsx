@@ -1,6 +1,7 @@
 import { Check, CheckCheck, Eye, FileSignature, FormInput, Gift, Image, type LucideIcon, Mail, MessageCircle, MessageSquareText, Package, PencilLine, Calculator, RotateCcw, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { deleteResponse, setResponseStatus, type ResponseWithPreview } from '../data/api'
+import { useEffect, useState } from 'react'
+import { deleteResponse, feedbackImageUrls, setResponseStatus, type ResponseWithPreview } from '../data/api'
 import type { ResponseKind } from '../lib/database.types'
 import { timeAgo } from '../lib/time'
 
@@ -43,10 +44,13 @@ function Details({ r }: { r: ResponseWithPreview }) {
   const entries = Object.entries((r.data ?? {}) as Record<string, unknown>).filter(([, v]) => v !== '' && v != null)
   if (!entries.length) return null
   const message = entries.find(([k]) => k === 'message')
-  const rest = entries.filter(([k]) => k !== 'message')
+  const images = entries.find(([k]) => k === 'images')
+  const hasImages = Array.isArray(images?.[1]) && (images![1] as unknown[]).length > 0
+  const rest = entries.filter(([k]) => k !== 'message' && k !== 'images' && !(k === 'files' && hasImages))
   return (
     <div className="mt-1.5 space-y-1.5">
       {message && <p className="rounded-sm bg-app px-3 py-2 text-sm whitespace-pre-wrap text-ink">{String(message[1])}</p>}
+      {hasImages && <Images paths={(images![1] as unknown[]).map(String)} />}
       {rest.length > 0 && (
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[13px]">
           {rest.map(([k, v]) => (
@@ -57,6 +61,30 @@ function Details({ r }: { r: ResponseWithPreview }) {
           ))}
         </dl>
       )}
+    </div>
+  )
+}
+
+function Images({ paths }: { paths: string[] }) {
+  const [urls, setUrls] = useState<string[] | null>(null)
+  const key = paths.join('|')
+  useEffect(() => {
+    let live = true
+    feedbackImageUrls(paths).then((u) => live && setUrls(u), () => live && setUrls([]))
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  if (urls === null) return <div className="h-20 w-28 animate-pulse rounded-md bg-app" />
+  if (urls.length === 0) return <p className="text-xs text-ink-2">{paths.length} image{paths.length === 1 ? '' : 's'} attached. Could not load right now.</p>
+  return (
+    <div className="flex flex-wrap gap-2">
+      {urls.map((u, i) => (
+        <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-md border border-line hover:border-action">
+          <img src={u} alt={`Customer image ${i + 1}`} className="h-24 w-32 object-cover" />
+        </a>
+      ))}
     </div>
   )
 }

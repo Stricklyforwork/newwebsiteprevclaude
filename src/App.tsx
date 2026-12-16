@@ -1,3 +1,4 @@
+import { BadgePercent, FormInput } from 'lucide-react'
 import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { LogoMark } from './components/ui/Logo'
@@ -14,6 +15,7 @@ import { Orders } from './pages/Orders'
 import { PreviewManager } from './pages/PreviewManager'
 import { Products } from './pages/Products'
 import { Proposals } from './pages/Proposals'
+import { SavedLibrary } from './pages/SavedLibrary'
 import { SharedPreview } from './pages/SharedPreview'
 import { NewPreview } from './pages/NewPreview'
 import { NotFound } from './pages/NotFound'
@@ -24,7 +26,18 @@ import { SignIn } from './pages/SignIn'
 import { StudioLayout } from './studio/StudioLayout'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider'
 
-const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/orders'])
+const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/orders', '/forms', '/offers'])
+
+const formsConfig = {
+  kind: 'form' as const, title: 'Forms & Embeds', summary: 'Forms and external widgets for your previews.', noun: 'form', icon: FormInput, tone: '#4285F4',
+  categories: ['forms', 'embeds', 'feedback', 'communication'],
+  emptyBody: 'Build a contact form, a multi-step form, a calendar or an embed once. Then drop it into any preview from the Studio.',
+}
+const offersConfig = {
+  kind: 'offer' as const, title: 'Offers', summary: 'Discounts, countdowns and games.', noun: 'offer', icon: BadgePercent, tone: '#FF6D00',
+  categories: ['promotions', 'games'],
+  emptyBody: 'Set up a spin wheel, scratch card, countdown or discount once. Then drop it into any preview from the Studio.',
+}
 
 function RequireAuth() {
   const { user, loading } = useAuth()
@@ -67,6 +80,8 @@ export default function App() {
               <Route path="/products" element={<Products />} />
               <Route path="/proposals" element={<Proposals />} />
               <Route path="/orders" element={<Orders />} />
+              <Route path="/forms" element={<SavedLibrary key="form" config={formsConfig} />} />
+              <Route path="/offers" element={<SavedLibrary key="offer" config={offersConfig} />} />
               <Route path="/analytics" element={<Analytics />} />
               <Route path="/contacts" element={<Contacts />} />
               <Route path="/settings" element={<Settings />} />

@@ -8,7 +8,7 @@ export type Runtime = {
   open: (id: string) => void
   close: () => void
   /** Reports something the visitor did (form entry, prize, approval). Stored on shared previews. */
-  emit?: (kind: Emitted, data: Record<string, string | number>, who?: { name?: string; email?: string }) => void
+  emit?: (kind: Emitted, data: Record<string, string | number>, who?: { name?: string; email?: string }, files?: File[]) => void
 }
 
 export type Emitted = 'form' | 'feedback' | 'approval' | 'changes' | 'prize' | 'package' | 'quote' | 'chat' | 'screenshot'
@@ -846,7 +846,7 @@ function FeedbackW({ c, L, rt, kind = 'feedback' }: P & { kind?: 'feedback' | 'c
 
 function ScreenshotW({ c, L, rt }: P) {
   const [files, setFiles] = useState<string[]>([])
-  const [names, setNames] = useState<string[]>([])
+  const [picked, setPicked] = useState<File[]>([])
   const [note, setNote] = useState('')
   const [done, setDone] = useState(false)
   if (done) return <Success text={c.content.successText} L={L} />
@@ -866,7 +866,7 @@ function ScreenshotW({ c, L, rt }: P) {
           onChange={(e) => {
             const list = Array.from(e.target.files ?? [])
             setFiles(list.map((f) => URL.createObjectURL(f)))
-            setNames(list.map((f) => f.name))
+            setPicked(list)
           }}
         />
       </label>
@@ -881,7 +881,7 @@ function ScreenshotW({ c, L, rt }: P) {
       <div className="mt-3">
         <Btn L={L} full onClick={() => {
           if (!rt.live) return
-          rt.emit?.('screenshot', { message: note.trim(), files: names.join(', ') })
+          rt.emit?.('screenshot', { message: note.trim(), files: picked.map((f) => f.name).join(', ') }, undefined, picked)
           setDone(true)
         }}>{c.content.buttonText || 'Send'}</Btn>
       </div>
