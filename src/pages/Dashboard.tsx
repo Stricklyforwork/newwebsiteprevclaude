@@ -9,6 +9,8 @@ import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
 import { EmailList } from '../components/EmailList'
+import { LiveVisitors } from '../components/LiveVisitors'
+import { TaskList } from '../components/TaskList'
 import { describe, kindInfo } from '../components/ResponseList'
 import { ShareDialog, type ShareTarget } from '../components/ShareDialog'
 import { getStats, listEmails, listProjects, listResponses, type PreviewStats } from '../data/api'
@@ -16,7 +18,7 @@ import type { ProjectStatus } from '../lib/database.types'
 import { timeAgo } from '../lib/time'
 import { hostOf } from '../lib/url'
 import { useAsync } from '../lib/useAsync'
-import { Page, PageHeader } from '../layout/PageHeader'
+import { Page } from '../layout/PageHeader'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 
 const pipeline: [ProjectStatus, string][] = [
@@ -62,19 +64,27 @@ export function Dashboard() {
 
   return (
     <Page>
-      <PageHeader title="Dashboard" summary={first ? `Good to see you, ${first}. Here is where things stand.` : undefined} />
+      <div className="rounded-xl bg-gradient-to-br from-[#174EA6] via-[#1967D2] to-[#4285F4] p-6 text-white shadow-card sm:p-8">
+        <p className="text-sm font-medium text-white/80">{current?.name ?? 'Dashboard'}</p>
+        <h1 className="mt-1 font-display text-2xl font-semibold sm:text-[32px] sm:leading-10">{first ? `Good to see you, ${first}.` : 'Dashboard'}</h1>
+        <p className="mt-1 text-sm text-white/85">
+          {openCount ? `${openCount} customer ${openCount === 1 ? 'reply needs' : 'replies need'} your answer.` : 'No customer replies waiting.'} {liveCount ?? 0} live {liveCount === 1 ? 'link' : 'links'}.
+        </p>
+        <div className="mt-5 rounded-lg bg-white p-1 text-ink">
+          <CreatePreviewBox />
+        </div>
+      </div>
 
-      <div className="mt-6">
-        <CreatePreviewBox />
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <LiveVisitors workspaceId={wsId} slugs={Object.fromEntries((projects.data ?? []).flatMap((p) => p.previews.map((v) => [v.id, v.status === 'published' ? v.share_slug : null])))} />
+        <TaskList workspaceId={wsId} />
       </div>
 
       <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {metrics.map((m) => (
-          <Link key={m.label} to={m.to} className="rounded-md border border-line bg-surface p-4 transition-colors hover:border-line-strong">
-            <div className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
-              <span className="size-2 rounded-full" style={{ backgroundColor: m.color }} />
-              {m.label}
-            </div>
+          <Link key={m.label} to={m.to} className="relative overflow-hidden rounded-lg border border-line bg-surface p-4 shadow-card transition-shadow hover:shadow-pop">
+            <span className="absolute inset-y-0 left-0 w-1" style={{ backgroundColor: m.color }} />
+            <div className="text-[13px] font-medium text-ink-2">{m.label}</div>
             <div className="mt-2 font-display text-[28px] leading-8 font-semibold">
               {m.value === undefined ? <Skeleton className="h-8 w-12" /> : m.value}
             </div>

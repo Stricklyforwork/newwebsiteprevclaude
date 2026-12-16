@@ -2,7 +2,7 @@
  * Data access for the app. Uses Supabase when configured, otherwise an
  * in-memory demo store so the click-through demo behaves like the real app.
  */
-import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow, SavedComponentRow, SavedKind, WorkspaceRow } from '../lib/database.types'
+import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow, PresenceRow, SavedComponentRow, SavedKind, TaskRow, WorkspaceRow } from '../lib/database.types'
 import { SUPABASE_KEY, SUPABASE_URL } from '../lib/env'
 import { supabase } from '../lib/supabase'
 import type { StudioComponent } from '../studio/model'
@@ -19,6 +19,11 @@ const demo = {
   products: [...demoProducts],
   proposals: [...demoProposals],
   saved: [] as SavedComponentRow[],
+  presence: [] as PresenceRow[],
+  tasks: [
+    { id: 't-1', workspace_id: 'ws-1', title: 'Reply to Maria about the logo size', due_date: new Date().toISOString().slice(0, 10), done_at: null, brand_id: 'b-1', created_by: 'demo-user', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+    { id: 't-2', workspace_id: 'ws-1', title: 'Send Oasis Cryo the care plan proposal', due_date: null, done_at: null, brand_id: 'b-3', created_by: 'demo-user', created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+  ] as TaskRow[],
   images: new Map<string, string>(),
 }
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms))
@@ -753,5 +758,92 @@ export async function deleteSaved(id: string) {
     return
   }
   const { error } = await supabase.from('saved_components').delete().eq('id', id)
+  fail(error)
+}
+
+/* ---------- Live visitors ---------- */
+
+/** Heartbeat from the customer page. Never throws. */
+export async function touchPresence(shareSlug: string, v: { visitorId: string; name?: string | null; screen?: string | null; device?: string | null }): Promise<void> {
+  try {
+    if (!supabase) {
+      const pv = demo.previews.find((x) => x.share_slug === shareSlug && x.status === 'published')
+      if (!pv) return
+      const row = demo.presence.find((x) => x.preview_id === pv.id && x.visitor_id === v.visitorId)
+      if (row) Object.assign(row, { last_seen: nowIso(), visitor_name: v.name || row.visitor_name, screen: v.screen ?? null, device: v.device ?? null })
+      else demo.presence.push({ preview_id: pv.id, workspace_id: pv.workspace_id, visitor_id: v.visitorId, visitor_name: v.name || null, screen: v.screen ?? null, device: v.device ?? null, first_seen: nowIso(), last_seen: nowIso() })
+      return
+    }
+    await supabase.rpc('touch_preview_presence', { p_slug: shareSlug, p_visitor_id: v.visitorId, p_visitor_name: v.name ?? null, p_screen: v.screen ?? null, p_device: v.device ?? null })
+  } catch {
+    /* ignore */
+  }
+}
+
+export type LiveVisitor = PresenceRow & { preview: { id: string; website_url: string; project: { name: string; brand: { id: string; name: string; primary_color: string | null } | null } | null } | null }
+
+/** Visitors seen in the last 75 seconds. */
+export async function listLive(workspaceId: string): Promise<LiveVisitor[]> {
+  const since = new Date(Date.now() - 75_000).toISOString()
+  if (!supabase) {
+    return demo.presence
+      .filter((r) => r.workspace_id === workspaceId && r.last_seen >= since)
+      .map((r) => {
+        const v = demo.previews.find((x) => x.id === r.preview_id)
+        const p = v && demo.projects.find((x) => x.id === v.project_id)
+        const b = p && demo.brands.find((x) => x.id === p.brand_id)
+        return { ...r, preview: v ? { id: v.id, website_url: v.website_url, project: p ? { name: p.name, brand: b ? { id: b.id, name: b.name, primary_color: b.primary_color } : null } : null } : null }
+      })
+  }
+  const { data, error } = await supabase
+    .from('preview_presence')
+    .select('*, preview:previews(id, website_url, project:projects(name, brand:brands(id, name, primary_color)))')
+    .eq('workspace_id', workspaceId)
+    .gte('last_seen', since)
+    .order('last_seen', { ascending: false })
+    .limit(50)
+  fail(error)
+  return (data ?? []) as unknown as LiveVisitor[]
+}
+
+/* ---------- Tasks ---------- */
+
+export async function listTasks(workspaceId: string): Promise<TaskRow[]> {
+  if (!supabase) {
+    await wait(150)
+    return demo.tasks.filter((t) => t.workspace_id === workspaceId).sort((a, b) => b.created_at.localeCompare(a.created_at))
+  }
+  const { data, error } = await supabase.from('tasks').select('*').eq('workspace_id', workspaceId).order('created_at', { ascending: false }).limit(200)
+  fail(error)
+  return data ?? []
+}
+
+export async function addTask(workspaceId: string, title: string, dueDate?: string | null, brandId?: string | null): Promise<void> {
+  const row = { workspace_id: workspaceId, title: title.trim().slice(0, 300), due_date: dueDate || null, brand_id: brandId || null }
+  if (!supabase) {
+    demo.tasks.unshift({ id: crypto.randomUUID(), ...row, done_at: null, created_by: 'demo-user', created_at: nowIso(), updated_at: nowIso() })
+    return
+  }
+  const { error } = await supabase.from('tasks').insert({ ...row, created_by: await userId() })
+  fail(error)
+}
+
+export async function setTaskDone(id: string, done: boolean): Promise<void> {
+  const done_at = done ? nowIso() : null
+  if (!supabase) {
+    const t = demo.tasks.find((x) => x.id === id)
+    if (t) t.done_at = done_at
+    return
+  }
+  const { error } = await supabase.from('tasks').update({ done_at }).eq('id', id)
+  fail(error)
+}
+
+export async function deleteTask(id: string): Promise<void> {
+  if (!supabase) {
+    demo.tasks = demo.tasks.filter((t) => t.id !== id)
+    return
+  }
+  const { error } = await supabase.from('tasks').delete().eq('id', id)
   fail(error)
 }

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { FolderKanban, PencilRuler, Plus } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { SiteIcon } from '../components/SiteIcon'
@@ -19,6 +20,21 @@ export function Projects() {
   const wsId = current?.id
   const { data, error } = useAsync(() => (wsId ? listProjects(wsId) : Promise.resolve([])), [wsId])
   const stats = useAsync(() => (wsId ? getStats(wsId) : Promise.resolve<Record<string, PreviewStats>>({})), [wsId])
+  const [q, setQ] = useState('')
+  const [status, setStatus] = useState('')
+  const [brand, setBrand] = useState('')
+  const [link, setLink] = useState('')
+  const brands = [...new Map((data ?? []).filter((p) => p.brand).map((p) => [p.brand!.id, p.brand!])).values()].sort((a, b) => a.name.localeCompare(b.name))
+  const needle = q.trim().toLowerCase()
+  const shown = (data ?? []).filter(
+    (p) =>
+      (!needle || `${p.name} ${p.brand?.name ?? ''} ${p.previews[0]?.website_url ?? ''}`.toLowerCase().includes(needle)) &&
+      (!status || p.status === status) &&
+      (!brand || p.brand?.id === brand) &&
+      (!link || (link === 'live') === p.previews.some((v) => v.status === 'published')),
+  )
+  const filtering = !!(needle || status || brand || link)
+  const sel = 'h-9 rounded-sm border border-line bg-surface px-2 text-[13px] text-ink focus:border-action focus:outline-none'
 
   return (
     <Page>
@@ -54,7 +70,41 @@ export function Projects() {
             }
           />
         ) : (
-          <ProjectTable projects={data} showBrand stats={stats.data ?? undefined} />
+          <>
+            <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects, brands, websites" aria-label="Search projects" className={`${sel} min-w-48 flex-1 px-3`} />
+              <select value={brand} onChange={(e) => setBrand(e.target.value)} aria-label="Filter by brand" className={sel}>
+                <option value="">All brands</option>
+                {brands.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status" className={sel}>
+                <option value="">All stages</option>
+                {['draft', 'in_review', 'sent', 'negotiating', 'won', 'lost'].map((s) => (
+                  <option key={s} value={s}>
+                    {s === 'in_review' ? 'In review' : s[0].toUpperCase() + s.slice(1)}
+                  </option>
+                ))}
+              </select>
+              <select value={link} onChange={(e) => setLink(e.target.value)} aria-label="Filter by link" className={sel}>
+                <option value="">Any link</option>
+                <option value="live">Link is live</option>
+                <option value="off">Link is off</option>
+              </select>
+              {filtering && (
+                <button onClick={() => { setQ(''); setStatus(''); setBrand(''); setLink('') }} className="text-[13px] font-medium text-action hover:underline">
+                  Clear
+                </button>
+              )}
+              <span className="ml-auto text-xs text-ink-2">
+                {shown.length} of {data.length}
+              </span>
+            </div>
+            {shown.length ? <ProjectTable projects={shown} showBrand stats={stats.data ?? undefined} /> : <p className="px-5 py-8 text-center text-sm text-ink-2">No projects match these filters.</p>}
+          </>
         )}
       </Card>
     </Page>

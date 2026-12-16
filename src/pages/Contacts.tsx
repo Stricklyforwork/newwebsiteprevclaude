@@ -7,7 +7,8 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
-import { listBrands, listContacts, type ContactWithBrand } from '../data/api'
+import { listBrands, listContacts, listResponses, type ContactWithBrand } from '../data/api'
+import { timeAgo } from '../lib/time'
 import { useAsync } from '../lib/useAsync'
 import { Page, PageHeader } from '../layout/PageHeader'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
@@ -18,6 +19,16 @@ export function Contacts() {
   const contacts = useAsync(() => (wsId ? listContacts(wsId) : Promise.resolve([])), [wsId])
   const brands = useAsync(() => (wsId ? listBrands(wsId) : Promise.resolve([])), [wsId])
   const [open, setOpen] = useState(false)
+  const responses = useAsync(() => (wsId ? listResponses(wsId, { withViews: true, limit: 500 }) : Promise.resolve([])), [wsId])
+  // Match customer activity to contacts by email address.
+  const activity: Record<string, { count: number; last: string }> = {}
+  for (const r of responses.data ?? []) {
+    const e = r.visitor_email?.trim().toLowerCase()
+    if (!e) continue
+    const a = (activity[e] ??= { count: 0, last: r.created_at })
+    a.count++
+    if (r.created_at > a.last) a.last = r.created_at
+  }
 
   return (
     <Page>
@@ -47,6 +58,7 @@ export function Contacts() {
             />
           }
           showBrand
+          activity={activity}
         />
       </Card>
       <ContactDialog
@@ -63,7 +75,7 @@ export function Contacts() {
   )
 }
 
-export function ContactList({ contacts, empty, showBrand }: { contacts: ContactWithBrand[] | null; empty: React.ReactNode; showBrand?: boolean }) {
+export function ContactList({ contacts, empty, showBrand, activity }: { contacts: ContactWithBrand[] | null; empty: React.ReactNode; showBrand?: boolean; activity?: Record<string, { count: number; last: string }> }) {
   if (contacts === null)
     return (
       <div className="space-y-4 p-5">
@@ -95,6 +107,17 @@ export function ContactList({ contacts, empty, showBrand }: { contacts: ContactW
               )}
             </div>
           </div>
+          {activity &&
+            (() => {
+              const a = c.email ? activity[c.email.trim().toLowerCase()] : undefined
+              return a ? (
+                <Link to={c.brand ? `/brands/${c.brand.id}` : '/feedback'} className="shrink-0 rounded-full bg-[#E6F4EA] px-2.5 py-1 text-[11px] font-semibold text-green-ink hover:underline">
+                  {a.count} {a.count === 1 ? 'reply' : 'replies'} · {timeAgo(a.last)}
+                </Link>
+              ) : (
+                <span className="hidden shrink-0 rounded-full bg-app px-2.5 py-1 text-[11px] font-medium text-ink-3 sm:inline">No activity yet</span>
+              )
+            })()}
           <div className="flex items-center gap-4 text-[13px] text-ink-2">
             {c.email && (
               <a href={`mailto:${c.email}`} className="flex items-center gap-1.5 hover:text-action">

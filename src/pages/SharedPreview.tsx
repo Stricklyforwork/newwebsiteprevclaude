@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { LogoMark } from '../components/ui/Logo'
-import { getSharedPreview, recordResponse, uploadFeedbackImages, type SharedPreview as Shared } from '../data/api'
+import { getSharedPreview, recordResponse, touchPresence, uploadFeedbackImages, type SharedPreview as Shared } from '../data/api'
 import { readPref, writePref } from '../lib/storage'
 import { parseDoc } from '../studio/model'
 import type { StageResponse } from '../studio/Stage'
@@ -22,6 +22,23 @@ export function SharedPreview() {
   const [preview, setPreview] = useState<Shared | null | undefined>(undefined)
   const who = useRef<Who>(readPref<Who>('who', { name: '', email: '' }))
   const viewed = useRef(false)
+  const screen = useRef('')
+
+  // Heartbeat so the agency sees who is on the preview right now.
+  useEffect(() => {
+    if (!preview) return
+    const beat = () => {
+      if (document.visibilityState !== 'visible') return
+      touchPresence(slug, { visitorId: visitorId(), name: who.current.name || null, screen: screen.current, device: window.innerWidth < 640 ? 'mobile' : window.innerWidth < 1024 ? 'tablet' : 'desktop' })
+    }
+    beat()
+    const t = window.setInterval(beat, 20_000)
+    document.addEventListener('visibilitychange', beat)
+    return () => {
+      window.clearInterval(t)
+      document.removeEventListener('visibilitychange', beat)
+    }
+  }, [preview, slug])
 
   useEffect(() => {
     getSharedPreview(slug).then(setPreview).catch(() => setPreview(null))
@@ -93,6 +110,10 @@ export function SharedPreview() {
       onResponse={onResponse}
       onComment={onComment}
       onChoice={(design) => send({ kind: 'choice', data: { design } })}
+      onScreen={(label) => {
+        screen.current = label
+        if (preview) touchPresence(slug, { visitorId: visitorId(), name: who.current.name || null, screen: label, device: window.innerWidth < 640 ? 'mobile' : window.innerWidth < 1024 ? 'tablet' : 'desktop' })
+      }}
     />
   )
 }
