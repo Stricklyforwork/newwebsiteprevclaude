@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, BookmarkPlus, Copy, Eye, EyeOff, Lock, Monitor, Smartphone, Tablet, Trash2, Unlock } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookmarkPlus, Copy, Eye, EyeOff, Layers as LayersIcon, Lock, Monitor, Palette, Plus, Smartphone, Tablet, Trash2, Unlock } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { deleteSaved, listSaved, saveSaved, type Saved } from '../data/api'
@@ -18,65 +18,99 @@ type Props = {
 }
 
 /** Left panel: icon rail with component categories, Layers and Theme. */
+const libraryTabs = [
+  { id: 'components', label: 'Components', icon: Plus },
+  { id: 'layers', label: 'Layers', icon: LayersIcon },
+  { id: 'theme', label: 'Theme', icon: Palette },
+] as const
+type LibraryTab = (typeof libraryTabs)[number]['id']
+const componentCategories = categories.filter((c) => c.id !== 'layers' && c.id !== 'theme')
+
+/** Left panel with three clear areas: Components to add, Layers already added, and the Theme. */
 export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
-  const [active, setActive] = useState(categories[0].id)
-  const cat = categories.find((c) => c.id === active)!
+  const [tab, setTab] = useState<LibraryTab>('components')
+  const [active, setActive] = useState(componentCategories[0].id)
+  const cat = componentCategories.find((c) => c.id === active)!
   const count = api.doc.components.length
 
   return (
-    <aside aria-label="Components" className="hidden w-[288px] shrink-0 border-r border-line bg-surface md:flex">
-      <nav className="flex w-14 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line py-2">
-        {categories.map((c) => (
-          <Tooltip key={c.id} label={c.label} side="right">
-            <button
-              onClick={() => setActive(c.id)}
-              aria-pressed={c.id === active}
-              aria-label={c.label}
-              className={cn('relative grid size-10 shrink-0 place-items-center rounded-sm', c.id === active ? 'bg-selected text-action' : 'text-ink-2 hover:bg-hover hover:text-ink')}
-            >
-              <c.icon size={18} strokeWidth={1.9} />
-              {c.id === 'layers' && count > 0 && <span className="absolute top-0.5 right-0.5 min-w-4 rounded-full bg-action px-1 text-[10px] leading-4 font-semibold text-white">{count}</span>}
-            </button>
-          </Tooltip>
+    <aside aria-label="Components" className="hidden w-[288px] shrink-0 flex-col border-r border-line bg-surface md:flex">
+      <div role="tablist" aria-label="Left panel" className="grid shrink-0 grid-cols-3 gap-1 border-b border-line p-2">
+        {libraryTabs.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            className={cn('relative flex flex-col items-center gap-1 rounded-md py-2 text-xs font-medium', tab === t.id ? 'bg-selected text-action' : 'text-ink-2 hover:bg-hover hover:text-ink')}
+          >
+            <t.icon size={17} strokeWidth={1.9} />
+            {t.label}
+            {t.id === 'layers' && count > 0 && <span className="absolute top-1 right-3 min-w-4 rounded-full bg-action px-1 text-[10px] leading-4 font-semibold text-white">{count}</span>}
+          </button>
         ))}
-      </nav>
-      <div className="min-w-0 flex-1 overflow-y-auto p-3">
-        <h2 className="px-1 font-sans text-sm font-semibold tracking-normal">{cat.label}</h2>
-        {active === 'saved' ? (
-          <SavedPanel api={api} onAdd={onAdd} workspaceId={workspaceId} />
-        ) : active === 'layers' ? (
-          <Layers api={api} />
-        ) : active === 'theme' ? (
-          <ThemePanel api={api} />
-        ) : (
-          <>
-            <p className="mt-0.5 px-1 text-xs text-ink-2">Click to add, or drag onto the website.</p>
-            <ul className="mt-3 space-y-2">
-              {(catalog[active] ?? []).map((item) => (
-                <li key={item.type}>
-                  <button
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData(DRAG_TYPE, item.type)
-                      e.dataTransfer.effectAllowed = 'copy'
-                      onDragState(true)
-                    }}
-                    onDragEnd={() => onDragState(false)}
-                    onClick={() => onAdd(item)}
-                    className="group w-full cursor-grab rounded-sm border border-line p-2 text-left transition-colors hover:border-action hover:bg-selected/40 active:cursor-grabbing"
-                  >
-                    <Thumb item={item} />
-                    <div className="mt-2 flex items-center justify-between text-[13px] font-medium text-ink">
-                      {item.label}
-                      <span className="text-xs font-normal text-action opacity-0 group-hover:opacity-100">Add</span>
-                    </div>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
       </div>
+      {tab === 'layers' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          <h2 className="px-1 font-sans text-sm font-semibold tracking-normal">Layers</h2>
+          <Layers api={api} />
+        </div>
+      ) : tab === 'theme' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          <h2 className="px-1 font-sans text-sm font-semibold tracking-normal">Theme</h2>
+          <ThemePanel api={api} />
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <nav aria-label="Component types" className="flex w-14 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line py-2">
+            {componentCategories.map((c) => (
+              <Tooltip key={c.id} label={c.label} side="right">
+                <button
+                  onClick={() => setActive(c.id)}
+                  aria-pressed={c.id === active}
+                  aria-label={c.label}
+                  className={cn('grid size-10 shrink-0 place-items-center rounded-sm', c.id === active ? 'bg-selected text-action' : 'text-ink-2 hover:bg-hover hover:text-ink')}
+                >
+                  <c.icon size={18} strokeWidth={1.9} />
+                </button>
+              </Tooltip>
+            ))}
+          </nav>
+          <div className="min-w-0 flex-1 overflow-y-auto p-3">
+            <h2 className="px-1 font-sans text-sm font-semibold tracking-normal">{cat.label}</h2>
+            {active === 'saved' ? (
+              <SavedPanel api={api} onAdd={onAdd} workspaceId={workspaceId} />
+            ) : (
+              <>
+                <p className="mt-0.5 px-1 text-xs text-ink-2">Click to add, or drag onto the website.</p>
+                <ul className="mt-3 space-y-2">
+                  {(catalog[active] ?? []).map((item) => (
+                    <li key={item.type}>
+                      <button
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(DRAG_TYPE, item.type)
+                          e.dataTransfer.effectAllowed = 'copy'
+                          onDragState(true)
+                        }}
+                        onDragEnd={() => onDragState(false)}
+                        onClick={() => onAdd(item)}
+                        className="group w-full cursor-grab rounded-sm border border-line p-2 text-left transition-colors hover:border-action hover:bg-selected/40 active:cursor-grabbing"
+                      >
+                        <Thumb item={item} />
+                        <div className="mt-2 flex items-center justify-between text-[13px] font-medium text-ink">
+                          {item.label}
+                          <span className="text-xs font-normal text-action opacity-0 group-hover:opacity-100">Add</span>
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </aside>
   )
 }

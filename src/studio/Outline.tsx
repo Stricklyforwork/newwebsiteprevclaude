@@ -1,0 +1,239 @@
+import { ChevronRight, Eye, EyeOff, Play, Sparkles, X } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { cn } from '../lib/cn'
+import { HUB_ID, anchorLabel, isStandalone, type Hub, type HubAction, type StudioComponent } from './model'
+import type { StudioApi } from './useStudioDoc'
+
+const containerLabel: Record<StudioComponent['container'], string> = { bar: 'Bar', floating: 'Floating button', modal: 'Popup', drawer: 'Side drawer', sheet: 'Bottom sheet', card: 'Floating card' }
+const inputCls = 'h-9 w-full rounded-sm border border-line bg-surface px-2.5 text-sm text-ink hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none'
+
+function actionSummary(a: HubAction, comps: StudioComponent[]): string {
+  if (a.kind === 'none') return 'No main action set'
+  if (a.kind === 'approve') return `${a.label}: customer signs to approve`
+  if (a.kind === 'url') return a.url ? `${a.label}: opens ${a.url.replace(/^https?:\/\//, '').slice(0, 40)}` : `${a.label}: add the link`
+  const t = comps.find((c) => c.id === a.targetId)
+  return t ? `${a.label}: opens ${t.name}` : `${a.label}: pick what it opens`
+}
+
+/**
+ * Everything on this preview in one place, grouped by when the customer sees it.
+ * Click a row to edit it.
+ */
+export function Outline({ api, onPick, onTry }: { api: StudioApi; onPick: (id: string) => void; onTry: (id: string) => void }) {
+  const { doc } = api
+  const comps = doc.components
+  const page = comps.filter(isStandalone)
+  const groups: [string, string, StudioComponent[]][] = [
+    ['Always on the page', 'Visible as soon as the site loads.', page.filter((c) => c.trigger === 'load')],
+    ['Shows after a delay', 'Appears by itself after a few seconds.', page.filter((c) => c.trigger === 'delay')],
+    ['Shows when they try to leave', 'Appears when the mouse heads for the close button.', page.filter((c) => c.trigger === 'exit')],
+    ['Opens from a button', 'Hidden until something opens it.', page.filter((c) => c.trigger === 'manual' && !c.inHub)],
+  ]
+  const inHub = comps.filter((c) => c.inHub)
+  const off = comps.filter((c) => !isStandalone(c) && !c.inHub)
+  const openers = (c: StudioComponent) => comps.filter((x) => x.content.action === 'open' && x.content.targetId === c.id).map((x) => x.name)
+
+  const row = (c: StudioComponent, note: string, warn?: boolean) => (
+    <li key={c.id} className="group flex items-center gap-1">
+      <button onClick={() => onPick(c.id)} className={cn('flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-hover', !c.enabled && 'opacity-50')}>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-medium text-ink">{c.name}</span>
+          <span className={cn('block truncate text-[11px]', warn ? 'text-yellow-ink' : 'text-ink-2')}>{note}</span>
+        </span>
+        <ChevronRight size={14} className="shrink-0 text-ink-3" />
+      </button>
+      <button onClick={() => onTry(c.id)} title="Try it" aria-label={`Try ${c.name}`} className="grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-action">
+        <Play size={13} />
+      </button>
+      <button
+        onClick={() => api.updateComponent(c.id, { enabled: !c.enabled })}
+        title={c.enabled ? 'Hide from customers' : 'Show to customers'}
+        aria-label={c.enabled ? `Hide ${c.name}` : `Show ${c.name}`}
+        className="grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-ink"
+      >
+        {c.enabled ? <Eye size={14} /> : <EyeOff size={14} />}
+      </button>
+    </li>
+  )
+  const where = (c: StudioComponent) => `${containerLabel[c.container]} · ${anchorLabel[c.anchor]}`
+
+  return (
+    <div className="p-4">
+      <h2 className="font-sans text-sm font-semibold tracking-normal">On this preview</h2>
+      <p className="mt-0.5 text-xs text-ink-2">Everything the customer gets, grouped by when they see it. Click a row to edit.</p>
+
+      <button
+        onClick={() => onPick(HUB_ID)}
+        className={cn('mt-3 flex w-full items-center gap-3 rounded-md border p-3 text-left transition-colors hover:border-action', doc.hub.enabled ? 'border-action/40 bg-selected/50' : 'border-line')}
+      >
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-action text-white">
+          <Sparkles size={16} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+            Next Step widget
+            <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-semibold', doc.hub.enabled ? 'bg-[#E6F4EA] text-green-ink' : 'bg-hover text-ink-2')}>{doc.hub.enabled ? 'On' : 'Off'}</span>
+          </span>
+          <span className={cn('block truncate text-[11px]', doc.hub.action.kind === 'none' ? 'text-yellow-ink' : 'text-ink-2')}>{actionSummary(doc.hub.action, comps)}</span>
+        </span>
+        <ChevronRight size={14} className="shrink-0 text-ink-3" />
+      </button>
+
+      {comps.length === 0 && <p className="mt-4 rounded-sm bg-app p-3 text-xs text-ink-2">Nothing else added yet. Pick a component on the left. It will show up in this list with a note on when the customer sees it.</p>}
+
+      {inHub.length > 0 && (
+        <Group title="Inside the Next Step widget" hint="The customer opens the widget and picks one.">
+          {inHub.map((c) => row(c, !isStandalone(c) ? 'Only in the widget' : c.trigger === 'manual' ? `Opens as a ${containerLabel[c.container].toLowerCase()}` : `Also on the page · ${where(c)}`, !doc.hub.enabled))}
+        </Group>
+      )}
+      {groups.map(
+        ([title, hint, list]) =>
+          list.length > 0 && (
+            <Group key={title} title={title} hint={hint}>
+              {list.map((c) => {
+                if (c.trigger === 'manual') {
+                  const o = openers(c)
+                  const ok = o.length > 0 || c.inHub || (doc.hub.action.kind === 'component' && doc.hub.action.targetId === c.id)
+                  return row(c, ok ? `${where(c)} · opened by ${[...o, ...(c.inHub ? ['Next Step widget'] : [])].join(', ') || 'the main action'}` : 'Nothing opens this yet. Add it to the widget or link a button.', !ok)
+                }
+                return row(c, c.trigger === 'delay' ? `${where(c)} · after ${c.delay}s` : where(c))
+              })}
+            </Group>
+          ),
+      )}
+      {off.length > 0 && (
+        <Group title="Turned off" hint="Not on the page and not in the widget.">
+          {off.map((c) => row(c, 'Customer never sees this', true))}
+        </Group>
+      )}
+    </div>
+  )
+}
+
+function Group({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+  return (
+    <section className="mt-4">
+      <h3 className="font-sans text-[11px] font-semibold tracking-wide text-ink-2 uppercase">{title}</h3>
+      <p className="text-[11px] text-ink-3">{hint}</p>
+      <ul className="mt-1 space-y-0.5">{children}</ul>
+    </section>
+  )
+}
+
+/** Settings for the Next Step widget and the main action. */
+export function HubSettings({ api, onTry }: { api: StudioApi; onTry: () => void }) {
+  const hub = api.doc.hub
+  const comps = api.doc.components
+  const set = (patch: Partial<Hub>) => api.update((d) => ({ ...d, hub: { ...d.hub, ...patch } }))
+  const setAction = (patch: Partial<HubAction>) => api.update((d) => ({ ...d, hub: { ...d.hub, action: { ...d.hub.action, ...patch } } }))
+  const inHub = comps.filter((c) => c.inHub)
+  const defaults: Record<HubAction['kind'], string> = { approve: 'Approve this design', url: 'Book a call', component: 'See pricing', none: '' }
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold">Next Step widget</div>
+          <div className="text-xs text-ink-2">One button that holds the main action</div>
+        </div>
+        <button onClick={onTry} className="flex h-7 items-center gap-1 rounded-sm border border-line px-2 text-xs font-medium text-action hover:bg-selected">
+          <Play size={12} /> Try it
+        </button>
+        <button onClick={() => api.select(null)} className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label="Close editor">
+          <X size={16} />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <label className="flex items-center justify-between text-[13px] font-medium">
+          Show the widget to customers
+          <input type="checkbox" checked={hub.enabled} onChange={(e) => set({ enabled: e.target.checked })} className="size-4 accent-[#1967D2]" />
+        </label>
+
+        <section className="space-y-3 rounded-md border border-line p-3">
+          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Main action</h3>
+          <p className="text-xs text-ink-2">What is the one thing you want this customer to do?</p>
+          <select
+            value={hub.action.kind}
+            onChange={(e) => {
+              const kind = e.target.value as HubAction['kind']
+              setAction({ kind, label: Object.values(defaults).includes(hub.action.label) || !hub.action.label ? defaults[kind] : hub.action.label })
+            }}
+            className={inputCls}
+            aria-label="Main action"
+          >
+            <option value="approve">Approve the design</option>
+            <option value="url">Open a link (book a call, buy now, sign up)</option>
+            <option value="component">Open one of my components</option>
+            <option value="none">No main action</option>
+          </select>
+          {hub.action.kind !== 'none' && (
+            <label className="block text-[13px] font-medium">
+              Button text
+              <input value={hub.action.label} onChange={(e) => setAction({ label: e.target.value })} className={cn(inputCls, 'mt-1')} />
+            </label>
+          )}
+          {hub.action.kind === 'url' && (
+            <label className="block text-[13px] font-medium">
+              Link
+              <input value={hub.action.url ?? ''} onChange={(e) => setAction({ url: e.target.value })} placeholder="https://calendly.com/you" className={cn(inputCls, 'mt-1')} />
+            </label>
+          )}
+          {hub.action.kind === 'component' && (
+            <label className="block text-[13px] font-medium">
+              Opens
+              <select value={hub.action.targetId ?? ''} onChange={(e) => setAction({ targetId: e.target.value })} className={cn(inputCls, 'mt-1')}>
+                <option value="">Pick a component</option>
+                {comps.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {hub.action.kind === 'approve' && <p className="text-xs text-ink-2">The customer types their name. You get it in Feedback as Approved.</p>}
+        </section>
+
+        <label className="block text-[13px] font-medium">
+          Button label
+          <input value={hub.label} onChange={(e) => set({ label: e.target.value })} className={cn(inputCls, 'mt-1')} />
+        </label>
+        <label className="block text-[13px] font-medium">
+          Heading inside
+          <input value={hub.title} onChange={(e) => set({ title: e.target.value })} className={cn(inputCls, 'mt-1')} />
+        </label>
+        <div>
+          <div className="text-[13px] font-medium">Corner</div>
+          <div className="mt-1 grid grid-cols-2 gap-1">
+            {(['bottom-left', 'bottom-right'] as const).map((p) => (
+              <button key={p} onClick={() => set({ position: p })} className={cn('rounded-sm border py-1.5 text-xs font-medium', hub.position === p ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')}>
+                {p === 'bottom-left' ? 'Bottom left' : 'Bottom right'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <section>
+          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">What is inside</h3>
+          <p className="mt-0.5 text-xs text-ink-2">Tick a component to list it in the widget. Set page placement in each component's Behavior tab.</p>
+          {comps.length === 0 ? (
+            <p className="mt-2 text-xs text-ink-3">Add components from the left first.</p>
+          ) : (
+            <ul className="mt-2 space-y-1">
+              {comps.map((c) => (
+                <li key={c.id}>
+                  <label className="flex items-center gap-2 rounded-sm px-1 py-1 text-[13px] hover:bg-hover">
+                    <input type="checkbox" checked={!!c.inHub} onChange={(e) => api.updateComponent(c.id, { inHub: e.target.checked })} className="size-4 accent-[#1967D2]" />
+                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                    <span className="shrink-0 text-[11px] text-ink-3">{isStandalone(c) ? 'also on page' : 'widget only'}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-xs text-ink-2">{inHub.length} inside. On the customer link the widget also holds Leave a comment.</p>
+        </section>
+      </div>
+    </div>
+  )
+}

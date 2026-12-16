@@ -78,6 +78,8 @@ export type Design = {
   width?: number
   shadow?: 'none' | 'soft' | 'strong'
   animation?: 'none' | 'fade' | 'slide' | 'pop'
+  /** Popup height: fit the content, or fill most of the screen. */
+  height?: 'auto' | 'tall' | 'full'
 }
 
 export type StudioComponent = {
@@ -96,6 +98,10 @@ export type StudioComponent = {
   showClose: boolean
   content: Content
   design: Design
+  /** Listed inside the Next Step widget. */
+  inHub?: boolean
+  /** Shown on the page by itself. Off means it only lives in the Next Step widget. Default on. */
+  standalone?: boolean
 }
 
 export type Comment = {
@@ -111,20 +117,41 @@ export type Comment = {
 
 export type Theme = { accent: string; font: string; radius: number; dark: boolean }
 
+/** The one thing you want the customer to do. */
+export type HubAction = { kind: 'approve' | 'url' | 'component' | 'none'; label: string; url?: string; targetId?: string }
+
+/** The Next Step widget: one floating button that holds the main action and any components you put in it. */
+export type Hub = { enabled: boolean; label: string; title: string; position: 'bottom-right' | 'bottom-left'; action: HubAction }
+
+export const HUB_ID = '__hub'
+export const defaultHub: Hub = { enabled: true, label: 'Next step', title: 'What would you like to do?', position: 'bottom-right', action: { kind: 'approve', label: 'Approve this design' } }
+
 export type StudioDoc = {
   version: 1
   components: StudioComponent[]
   theme: Theme
   comments: Comment[]
   compareUrl: string
+  hub: Hub
 }
+
+export const isStandalone = (c: StudioComponent) => c.standalone !== false
+
+/** Width presets per popup type. */
+export const sizePresets: Record<'card' | 'modal' | 'drawer' | 'sheet', [string, number][]> = {
+  card: [['Small', 280], ['Medium', 340], ['Large', 440]],
+  modal: [['Small', 380], ['Medium', 480], ['Large', 720], ['Extra large', 1000]],
+  drawer: [['Narrow', 320], ['Medium', 400], ['Wide', 560]],
+  sheet: [['Narrow', 520], ['Medium', 720], ['Wide', 1100]],
+}
+export const defaultWidth = (c: Container) => (c === 'card' ? 340 : c === 'drawer' ? 400 : c === 'sheet' ? 720 : 480)
 
 export const defaultTheme: Theme = { accent: '#1967D2', font: 'DM Sans', radius: 12, dark: false }
 
 export const fonts = ['DM Sans', 'Archivo', 'Georgia', 'Inter', 'Trebuchet MS', 'Verdana']
 
 export function emptyDoc(): StudioDoc {
-  return { version: 1, components: [], theme: { ...defaultTheme }, comments: [], compareUrl: '' }
+  return { version: 1, components: [], theme: { ...defaultTheme }, comments: [], compareUrl: '', hub: structuredClone(defaultHub) }
 }
 
 /** Read whatever is stored in previews.settings into a valid document. */
@@ -136,6 +163,7 @@ export function parseDoc(raw: unknown): StudioDoc {
     theme: { ...defaultTheme, ...(d.theme ?? {}) },
     comments: Array.isArray(d.comments) ? d.comments : [],
     compareUrl: typeof d.compareUrl === 'string' ? d.compareUrl : '',
+    hub: { ...defaultHub, ...(d.hub ?? {}), action: { ...defaultHub.action, ...(d.hub?.action ?? {}) } },
   }
 }
 
@@ -232,6 +260,15 @@ export const catalog: Record<string, CatalogItem[]> = {
 
 export const allCatalogItems = Object.values(catalog).flat()
 
+const hubArchetypes = new Set<Archetype>(['chat', 'video', 'calendar', 'sms', 'feedback', 'screenshot', 'approval'])
+
+/** Communication tools and anything "opened by a button" start inside the Next Step widget so the customer always finds them. */
+function hubDefaults(item: CatalogItem): Pick<StudioComponent, 'inHub' | 'standalone'> {
+  const comm = hubArchetypes.has(item.archetype)
+  if (!comm && item.trigger !== 'manual') return {}
+  return { inHub: true, standalone: !(comm && (item.container === 'floating' || item.trigger === 'manual')) }
+}
+
 export function createComponent(item: CatalogItem, existing: StudioComponent[]): StudioComponent {
   const same = existing.filter((c) => c.type === item.type).length
   return {
@@ -250,6 +287,7 @@ export function createComponent(item: CatalogItem, existing: StudioComponent[]):
     showClose: item.container !== 'bar' && item.container !== 'floating',
     content: structuredClone(item.content),
     design: { ...(item.design ?? {}) },
+    ...hubDefaults(item),
   }
 }
 
@@ -312,6 +350,7 @@ export function nearestAnchor(container: Container, x: number, y: number): Ancho
 }
 
 export function summary(c: StudioComponent): string {
+  if (!isStandalone(c)) return c.inHub ? 'In the Next Step widget' : 'Not shown anywhere'
   if (c.trigger === 'manual') return 'Opened by a button'
   if (c.trigger === 'exit') return 'Exit intent'
   if (c.trigger === 'delay') return `After ${c.delay} seconds`

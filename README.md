@@ -4,6 +4,13 @@ A website presentation and sales platform for agencies. Paste a client's website
 
 ## What is in this build
 
+### Phase 7
+
+- Next Step widget: one floating button on every preview (on by default) with a main action (approve, open a link, or open a component) and any components placed in it. Each component lives in the widget, on the page, or both.
+- Studio left panel has three tabs: Components, Layers, Theme. The right panel lists everything on the preview grouped by when the customer sees it.
+- Try it runs any component or the widget right away. Popups have size presets and a height option.
+- Compare has a drag line between the current website and the new design, plus side by side.
+
 ### Phase 6
 
 - Forms & Embeds and Offers: build a form, embed, spin wheel, countdown or discount once, with a live editor and a Try it mode. Stored in `saved_components`.

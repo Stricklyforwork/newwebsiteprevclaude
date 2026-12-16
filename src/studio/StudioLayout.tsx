@@ -35,10 +35,11 @@ import { readPref, writePref } from '../lib/storage'
 import { hostOf, normalizeUrl, suggestBrandName } from '../lib/url'
 import { StepIndicator } from '../pages/NewPreview'
 import { Inspector } from './Inspector'
+import { HubSettings, Outline } from './Outline'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
-import { allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
-import { BlockedNotice, Canvas, InlineName, PropertiesPanel, StudioSkeleton, type CheckState } from './parts'
+import { HUB_ID, allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
+import { BlockedNotice, Canvas, CompareSlider, InlineName, PropertiesPanel, StudioSkeleton, type CheckState } from './parts'
 import { Stage, type Device } from './Stage'
 import { ShareDialog } from '../components/ShareDialog'
 import { useStudioDoc, type StudioApi } from './useStudioDoc'
@@ -113,6 +114,8 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   const [events, setEvents] = useState<string[]>([])
   const [metaSaving, setMetaSaving] = useState(false)
   const [share, setShare] = useState(false)
+  const [compareView, setCompareView] = useState<'slider' | 'side'>('slider')
+  const [openSignal, setOpenSignal] = useState({ id: '', n: 0 })
 
   const setMode = (m: Mode) => {
     setModeState(m)
@@ -214,6 +217,16 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   const host = hostOf(preview.website_url)
   const blocked = preview.embed_compatible === false && !forceLoad
   const activeMode = modes.find((m) => m.id === mode)!
+  const oldUrl = normalizeUrl(api.doc.compareUrl)
+
+  /** Run one component (or the widget) right now, the way a customer gets it. */
+  function tryIt(id: string) {
+    api.select(null)
+    setEvents([])
+    setModeState('test')
+    setRunKey((k) => k + 1)
+    window.setTimeout(() => setOpenSignal((s) => ({ id, n: s.n + 1 })), 80)
+  }
   const saving = api.save === 'saving' || metaSaving
   const onComments = (fn: (c: Comment[]) => Comment[]) => api.update((d) => ({ ...d, comments: fn(d.comments) }))
 
@@ -358,7 +371,16 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                 <span className="text-ink-2">{events.length ? events[events.length - 1] : 'Timers are running as a new visitor would see them.'}</span>
               </div>
             ) : mode === 'compare' ? (
-              <CompareBar api={api} />
+              <div className="flex flex-wrap items-center gap-2">
+                <CompareBar api={api} />
+                <div className="flex rounded-sm border border-line bg-surface p-0.5 text-xs font-medium">
+                  {(['slider', 'side'] as const).map((v) => (
+                    <button key={v} onClick={() => setCompareView(v)} aria-pressed={compareView === v} className={cn('rounded-[5px] px-2 py-1', compareView === v ? 'bg-selected text-action' : 'text-ink-2 hover:bg-hover')}>
+                      {v === 'slider' ? 'Drag line' : 'Side by side'}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ) : (
               <span className="text-xs text-ink-2">
                 <span className="font-medium text-ink">{activeMode.label} mode.</span> {activeMode.hint}
@@ -368,22 +390,40 @@ function Studio({ initial }: { initial: PreviewDetail }) {
 
           {/* Canvas */}
           {mode === 'compare' ? (
-            <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 sm:grid-cols-2 sm:p-4">
-              {[
-                { label: 'Current website', url: normalizeUrl(api.doc.compareUrl) },
-                { label: 'New design', url: preview.website_url },
-              ].map((side, i) => (
-                <div key={i} className="flex min-h-0 flex-col overflow-hidden rounded-md border border-line bg-surface shadow-card">
-                  <div className="flex items-center justify-between gap-2 border-b border-line bg-app px-3 py-1.5 text-xs">
-                    <span className={cn('rounded-full px-2 py-0.5 font-semibold', i ? 'bg-selected text-action' : 'bg-hover text-ink-2')}>{side.label}</span>
-                    <span className="truncate text-ink-2">{side.url ? hostOf(side.url) : ''}</span>
-                  </div>
-                  <div className="min-h-0 flex-1">
-                    {side.url ? site(side.url, `${i}-${frameKey}`, side.label) : <div className="grid size-full place-items-center p-6 text-center text-sm text-ink-2">Paste the customer’s current website above to compare.</div>}
-                  </div>
+            !oldUrl && !DEMO_MODE ? (
+              <div className="grid min-h-0 flex-1 place-items-center p-6 text-center">
+                <div>
+                  <p className="text-sm font-semibold text-ink">Add the customer's current website</p>
+                  <p className="mt-1 max-w-sm text-sm text-ink-2">Paste their old site in the box above. Then drag the line left and right to show the old site against the new one.</p>
                 </div>
-              ))}
-            </div>
+              </div>
+            ) : compareView === 'slider' ? (
+              <div className="min-h-0 flex-1 p-3 sm:p-4">
+                <div className="size-full overflow-hidden rounded-md border border-line bg-surface shadow-card">
+                  <CompareSlider
+                    beforeLabel="Current website"
+                    afterLabel="New design"
+                    before={<div className={cn('size-full bg-white', DEMO_MODE && 'grayscale')}>{site(oldUrl || preview.website_url, `old-${frameKey}`, 'Current website')}</div>}
+                    after={site(preview.website_url, `new-${frameKey}`, 'New design')}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 sm:grid-cols-2 sm:p-4">
+                {[
+                  { label: 'Current website', url: oldUrl || preview.website_url },
+                  { label: 'New design', url: preview.website_url },
+                ].map((side, i) => (
+                  <div key={i} className="flex min-h-0 flex-col overflow-hidden rounded-md border border-line bg-surface shadow-card">
+                    <div className="flex items-center justify-between gap-2 border-b border-line bg-app px-3 py-1.5 text-xs">
+                      <span className={cn('rounded-full px-2 py-0.5 font-semibold', i ? 'bg-selected text-action' : 'bg-hover text-ink-2')}>{side.label}</span>
+                      <span className="truncate text-ink-2">{hostOf(side.url)}</span>
+                    </div>
+                    <div className={cn('min-h-0 flex-1', DEMO_MODE && !i && 'grayscale')}>{site(side.url, `${i}-${frameKey}`, side.label)}</div>
+                  </div>
+                ))}
+              </div>
+            )
           ) : (
             <Canvas device={device}>
               <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-app px-3">
@@ -423,6 +463,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   author={user?.name ?? 'You'}
                   runKey={runKey}
                   exitSignal={exitSignal}
+                  openSignal={openSignal}
                   libraryDragging={libDrag}
                   onEvent={(t) => setEvents((ev) => [...ev.slice(-9), t])}
                 >
@@ -444,19 +485,25 @@ function Studio({ initial }: { initial: PreviewDetail }) {
         {right && mode !== 'test' && (
           <aside aria-label="Properties" className="hidden w-[320px] shrink-0 overflow-hidden border-l border-line bg-surface lg:block">
             {api.selected ? (
-              <Inspector key={api.selected.id} api={api} c={api.selected} />
+              <Inspector key={api.selected.id} api={api} c={api.selected} onTry={() => tryIt(api.selected!.id)} />
+            ) : api.selectedId === HUB_ID ? (
+              <HubSettings api={api} onTry={() => tryIt(HUB_ID)} />
             ) : mode === 'feedback' ? (
               <CommentsPanel api={api} />
             ) : (
               <div className="h-full overflow-y-auto">
-                <PropertiesPanel preview={preview} check={check} reason={checkReason} onRecheck={() => runCheck(preview)} onChangeUrl={changeUrl} />
-                <ComponentsSummary
+                <Outline
                   api={api}
                   onPick={(id) => {
                     setModeState('design')
                     api.select(id)
                   }}
+                  onTry={tryIt}
                 />
+                <details className="border-t border-line">
+                  <summary className="cursor-pointer px-4 py-3 text-[13px] font-semibold text-ink hover:bg-hover">Website details</summary>
+                  <PropertiesPanel preview={preview} check={check} reason={checkReason} onRecheck={() => runCheck(preview)} onChangeUrl={changeUrl} />
+                </details>
               </div>
             )}
           </aside>
@@ -515,29 +562,6 @@ function CommentsPanel({ api }: { api: StudioApi }) {
                   <Trash2 size={12} /> Delete
                 </button>
               </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
-function ComponentsSummary({ api, onPick }: { api: StudioApi; onPick: (id: string) => void }) {
-  const comps = api.doc.components
-  return (
-    <div className="border-t border-line p-4">
-      <h2 className="font-sans text-sm font-semibold tracking-normal">On this preview</h2>
-      {comps.length === 0 ? (
-        <p className="mt-1 text-xs text-ink-2">No components yet. Add buttons, popups, offers or pricing from the left panel.</p>
-      ) : (
-        <ul className="mt-2 space-y-1">
-          {comps.map((c) => (
-            <li key={c.id}>
-              <button onClick={() => onPick(c.id)} className={cn('flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left text-[13px] hover:bg-hover', !c.enabled && 'opacity-50')}>
-                <span className="truncate font-medium">{c.name}</span>
-                <span className="shrink-0 text-xs text-ink-2">Edit</span>
-              </button>
             </li>
           ))}
         </ul>
