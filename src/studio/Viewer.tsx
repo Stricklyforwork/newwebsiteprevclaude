@@ -1,0 +1,327 @@
+import { Check, Columns2, Layers, MessageSquarePlus, MessageSquareText, MousePointer2, X } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { DEMO_MODE } from '../lib/env'
+import { cn } from '../lib/cn'
+import { normalizeUrl } from '../lib/url'
+import { MockSite } from './MockSite'
+import type { StudioDoc } from './model'
+import { CompareSlider } from './parts'
+import { Stage, type Device, type StageResponse } from './Stage'
+
+export type Who = { name: string; email: string }
+export type Pin = { x: number; y: number; design: string; device: Device }
+type Target = { key: string; label: string; url: string; tint?: string }
+type Mode = 'browse' | 'comment' | 'compare'
+
+function deviceFor(w: number): Device {
+  return w < 640 ? 'mobile' : w < 1024 ? 'tablet' : 'desktop'
+}
+
+type Props = {
+  doc: StudioDoc
+  brandName: string
+  websiteUrl: string
+  who: Who
+  onResponse: (r: StageResponse) => void
+  /** Stores a comment. pin is set when the customer clicked a spot on the screen. */
+  onComment: (who: Who, message: string, pin?: Pin) => Promise<void>
+  onChoice: (design: string) => void
+}
+
+/**
+ * What the customer sees: the website with your components, plus a bar to switch
+ * between design options, compare them, and pin comments on the screen.
+ */
+export function Viewer({ doc, brandName, websiteUrl, who, onResponse, onComment, onChoice }: Props) {
+  const [device, setDevice] = useState<Device>(() => deviceFor(window.innerWidth))
+  const [mode, setMode] = useState<Mode>('browse')
+  const [current, setCurrent] = useState('A')
+  const [picked, setPicked] = useState<string | null>(null)
+  const [pins, setPins] = useState<Array<Pin & { text: string }>>([])
+  const [draft, setDraft] = useState<{ x: number; y: number } | null>(null)
+
+  useEffect(() => {
+    const onResize = () => setDevice(deviceFor(window.innerWidth))
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  const designs: Target[] = [
+    { key: 'A', label: doc.bar.mainLabel || 'Design A', url: websiteUrl },
+    ...doc.variants
+      .map((v, i) => ({ key: 'BC'[i], label: v.label || `Design ${'BC'[i]}`, url: normalizeUrl(v.url) ?? '', tint: ['hue-rotate(140deg)', 'hue-rotate(250deg)'][i] }))
+      .filter((v) => v.url),
+  ]
+  const oldUrl = normalizeUrl(doc.compareUrl)
+  const old: Target | null = oldUrl ? { key: 'old', label: 'Current website', url: oldUrl, tint: 'grayscale(1)' } : null
+  const all = old ? [old, ...designs] : designs
+  const [left, setLeft] = useState(old ? 'old' : 'A')
+  const [right, setRight] = useState(old ? 'A' : 'B')
+  const byKey = (k: string) => all.find((t) => t.key === k) ?? designs[0]
+  const design = byKey(current)
+
+  const bar = doc.bar
+  const canCompare = bar.compare && all.length > 1
+  const hasBar = bar.enabled && (designs.length > 1 || canCompare || bar.comments)
+  const inWidget = bar.position === 'widget' && doc.hub.enabled
+  const vertical = bar.position === 'left' || bar.position === 'right'
+
+  const site = (t: Target) =>
+    DEMO_MODE ? (
+      <div className="@container size-full overflow-y-auto bg-white" style={{ filter: t.tint }}>
+        <MockSite name={brandName} />
+      </div>
+    ) : (
+      <iframe key={t.key} src={t.url} title={t.label} className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" />
+    )
+
+  function pick() {
+    setPicked(current)
+    onChoice(design.label)
+  }
+
+  /** Buttons shared by the bar and the widget section. */
+  const controls = (stack: boolean, done?: () => void) => {
+    const btn = (on: boolean) => cn('flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors', stack && 'w-full justify-start rounded-lg', on ? 'bg-white text-[#202124]' : 'text-white/85 hover:bg-white/10 hover:text-white')
+    const lightBtn = (on: boolean) => cn('flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium', on ? 'bg-black/10' : 'hover:bg-black/5')
+    const cls = inWidget ? lightBtn : btn
+    return (
+      <>
+        {designs.length > 1 &&
+          designs.map((d) => (
+            <button
+              key={d.key}
+              onClick={() => {
+                setCurrent(d.key)
+                setMode('browse')
+                done?.()
+              }}
+              aria-pressed={mode !== 'compare' && current === d.key}
+              className={cls(mode !== 'compare' && current === d.key)}
+              title={d.label}
+            >
+              <Layers size={14} className="shrink-0" />
+              <span className={cn('truncate', vertical && !inWidget && 'hidden')}>{d.label}</span>
+              {vertical && !inWidget && <span>{d.key}</span>}
+              {picked === d.key && <Check size={13} className="shrink-0 text-[#34A853]" />}
+            </button>
+          ))}
+        {canCompare && (
+          <button
+            onClick={() => {
+              setMode(mode === 'compare' ? 'browse' : 'compare')
+              done?.()
+            }}
+            aria-pressed={mode === 'compare'}
+            className={cls(mode === 'compare')}
+            title="Compare"
+          >
+            <Columns2 size={14} className="shrink-0" /> <span className={cn(vertical && !inWidget && 'hidden')}>Compare</span>
+          </button>
+        )}
+        {bar.comments && (
+          <button
+            onClick={() => {
+              setMode(mode === 'comment' ? 'browse' : 'comment')
+              setDraft(null)
+              done?.()
+            }}
+            aria-pressed={mode === 'comment'}
+            className={cls(mode === 'comment')}
+            title="Comment on the screen"
+          >
+            <MessageSquarePlus size={14} className="shrink-0" /> <span className={cn(vertical && !inWidget && 'hidden')}>Comment</span>
+          </button>
+        )}
+      </>
+    )
+  }
+
+  const pickBtn = designs.length > 1 && mode !== 'compare' && (
+    <button onClick={pick} disabled={picked === current} className={cn('flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold', picked === current ? 'bg-[#34A853] text-white' : 'bg-white text-[#202124] hover:bg-white/90')} title="Tell us this is your favorite">
+      <Check size={14} /> <span className={cn(vertical && 'hidden')}>{picked === current ? 'Your pick' : 'Pick this design'}</span>
+    </button>
+  )
+
+  const barEl = hasBar && !inWidget && (
+    <div className={cn('z-[70] flex shrink-0 items-center gap-1.5 bg-[#202124] text-white', vertical ? 'w-14 flex-col px-1.5 py-3' : 'min-h-12 flex-wrap px-3 py-1.5')}>
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-white/15 text-sm font-bold" title={brandName}>
+        {brandName.charAt(0).toUpperCase()}
+      </span>
+      {!vertical && <span className="mr-2 hidden max-w-40 truncate text-sm font-semibold md:inline">{brandName}</span>}
+      {controls(false)}
+      <span className="flex-1" />
+      {pickBtn}
+    </div>
+  )
+
+  const extras = [
+    ...(hasBar && inWidget
+      ? [
+          {
+            id: 'view',
+            label: designs.length > 1 ? 'Designs and compare' : 'Compare and comment',
+            icon: Layers,
+            render: (done: () => void) => (
+              <div className="space-y-1 p-1">
+                {controls(true, done)}
+                {designs.length > 1 && (
+                  <button onClick={pick} disabled={picked === current} className="mt-2 w-full rounded-lg bg-[#202124] px-3 py-2 text-sm font-semibold text-white disabled:bg-[#34A853]">
+                    {picked === current ? `Your pick: ${design.label}` : `Pick ${design.label}`}
+                  </button>
+                )}
+              </div>
+            ),
+          },
+        ]
+      : []),
+    { id: 'comment', label: 'Leave a comment', icon: MessageSquareText, render: () => <CommentForm initial={who} onSend={(w, m) => onComment(w, m)} /> },
+  ]
+
+  const shownPins = pins.filter((p) => p.design === design.label && p.device === device)
+
+  return (
+    <div className={cn('flex h-full', vertical ? (bar.position === 'right' ? 'flex-row-reverse' : 'flex-row') : bar.position === 'bottom' ? 'flex-col-reverse' : 'flex-col')}>
+      {barEl}
+      <div className="relative min-h-0 min-w-0 flex-1">
+        {mode === 'compare' ? (
+          <>
+            <CompareSlider beforeLabel={byKey(left).label} afterLabel={byKey(right).label} before={site(byKey(left))} after={site(byKey(right))} />
+            <div className="absolute bottom-4 left-1/2 z-40 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-full bg-[#202124] py-1.5 pr-1.5 pl-3 text-xs text-white shadow-pop">
+              <Pick value={left} onChange={setLeft} options={all} label="Left side" />
+              <span className="opacity-60">vs</span>
+              <Pick value={right} onChange={setRight} options={all} label="Right side" />
+              <button onClick={() => setMode('browse')} aria-label="Close compare" className="grid size-7 shrink-0 place-items-center rounded-full hover:bg-white/15">
+                <X size={14} />
+              </button>
+            </div>
+          </>
+        ) : (
+          <Stage doc={doc} device={device} mode="customer" onResponse={onResponse} hubExtras={extras}>
+            {site(design)}
+          </Stage>
+        )}
+
+        {mode === 'comment' && (
+          <>
+            <div
+              className="absolute inset-0 z-[60] cursor-crosshair bg-[#1967D2]/[0.06]"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect()
+                setDraft({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height })
+              }}
+            />
+            <div className="pointer-events-none absolute top-3 left-1/2 z-[65] flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#202124] py-1.5 pr-1.5 pl-3 text-xs whitespace-nowrap text-white shadow-pop">
+              <MousePointer2 size={13} /> Click the spot you want to comment on
+              <button onClick={() => setMode('browse')} className="pointer-events-auto rounded-full bg-white/15 px-2.5 py-1 font-semibold hover:bg-white/25">
+                Done
+              </button>
+            </div>
+            {shownPins.map((p, i) => (
+              <span key={i} className="absolute z-[62] grid size-7 -translate-x-1/2 -translate-y-full place-items-center rounded-full rounded-bl-none bg-[#FF6D00] text-xs font-bold text-white shadow-pop" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} title={p.text}>
+                {i + 1}
+              </span>
+            ))}
+            {draft && (
+              <PinDraft
+                at={draft}
+                who={who}
+                onCancel={() => setDraft(null)}
+                onSend={async (w, text) => {
+                  const pin: Pin = { ...draft, design: design.label, device }
+                  await onComment(w, text, pin)
+                  setPins((list) => [...list, { ...pin, text }])
+                  setDraft(null)
+                }}
+              />
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Pick({ value, onChange, options, label }: { value: string; onChange: (v: string) => void; options: Target[]; label: string }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className="max-w-36 truncate rounded-full bg-white/15 px-2 py-1 text-xs font-semibold text-white outline-none [&>option]:text-[#202124]">
+      {options.map((o) => (
+        <option key={o.key} value={o.key}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+const input = 'block w-full rounded-md border border-[#DADCE0] bg-white px-3 text-sm text-[#202124] outline-none focus:border-[#1A73E8]'
+
+function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number }; who: Who; onCancel: () => void; onSend: (who: Who, text: string) => Promise<void> }) {
+  const [name, setName] = useState(who.name)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!text.trim()) return
+    setBusy(true)
+    await onSend({ name: name.trim(), email: who.email }, text.trim())
+  }
+  return (
+    <>
+      <span className="absolute z-[63] size-7 -translate-x-1/2 -translate-y-full rounded-full rounded-bl-none bg-[#FF6D00] shadow-pop" style={{ left: `${at.x * 100}%`, top: `${at.y * 100}%` }} />
+      <form
+        onSubmit={submit}
+        className="nwp-anim-pop absolute z-[64] w-64 space-y-2 rounded-xl bg-white p-3 shadow-pop"
+        style={{ left: `clamp(8px, calc(${at.x * 100}% - 128px), calc(100% - 264px))`, top: at.y > 0.6 ? undefined : `calc(${at.y * 100}% + 8px)`, bottom: at.y > 0.6 ? `calc(${(1 - at.y) * 100}% + 36px)` : undefined }}
+      >
+        {!who.name && <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Your name" className={`${input} h-9`} />}
+        <textarea autoFocus required value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="What should change here?" aria-label="Comment for this spot" className={`${input} py-2`} />
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onCancel} className="rounded-md px-3 py-1.5 text-[13px] font-medium text-[#5F6368] hover:bg-[#F1F3F4]">
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} className="rounded-md bg-[#1A73E8] px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-60">
+            {busy ? 'Sending…' : 'Send'}
+          </button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+export function CommentForm({ initial, onSend }: { initial: Who; onSend: (who: Who, message: string) => Promise<void> }) {
+  const [name, setName] = useState(initial.name)
+  const [email, setEmail] = useState(initial.email)
+  const [message, setMessage] = useState('')
+  const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!message.trim()) return
+    setState('sending')
+    await onSend({ name: name.trim(), email: email.trim() }, message.trim())
+    setMessage('')
+    setState('sent')
+  }
+
+  if (state === 'sent')
+    return (
+      <div className="py-4 text-center">
+        <p className="text-sm font-semibold text-[#137333]">Thanks. Your comment was sent.</p>
+        <button onClick={() => setState('idle')} className="mt-2 text-[13px] font-medium text-[#1967D2] hover:underline">
+          Add another
+        </button>
+      </div>
+    )
+  return (
+    <form onSubmit={submit} className="space-y-2 p-1">
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Your name" className={`${input} h-9`} />
+      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email (optional)" aria-label="Email" className={`${input} h-9`} />
+      <textarea required value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder="What do you think? What should change?" aria-label="Comment" className={`${input} py-2`} />
+      <button type="submit" disabled={state === 'sending'} className="h-9 w-full rounded-md bg-[#1A73E8] text-sm font-semibold text-white hover:bg-[#1967D2] disabled:opacity-60">
+        {state === 'sending' ? 'Sending…' : 'Send comment'}
+      </button>
+    </form>
+  )
+}
+

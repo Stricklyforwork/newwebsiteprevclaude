@@ -3,31 +3,18 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { LogoMark } from '../components/ui/Logo'
 import { getPreview, type PreviewDetail } from '../data/api'
-import { DEMO_MODE } from '../lib/env'
-import { MockSite } from '../studio/MockSite'
 import { parseDoc } from '../studio/model'
-import { Stage, type Device } from '../studio/Stage'
+import { Viewer } from '../studio/Viewer'
 
-function deviceFor(w: number): Device {
-  return w < 640 ? 'mobile' : w < 1024 ? 'tablet' : 'desktop'
-}
-
-/** Full-screen view of a preview exactly as the customer will experience it. */
+/** Full-screen view of a preview exactly as the customer will experience it. Nothing is stored from here. */
 export function CustomerPreview() {
   const { previewId = '' } = useParams()
   const [preview, setPreview] = useState<PreviewDetail | null | undefined>(undefined)
-  const [device, setDevice] = useState<Device>(() => deviceFor(window.innerWidth))
   const [banner, setBanner] = useState(true)
 
   useEffect(() => {
     getPreview(previewId).then(setPreview).catch(() => setPreview(null))
   }, [previewId])
-
-  useEffect(() => {
-    const onResize = () => setDevice(deviceFor(window.innerWidth))
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
 
   if (preview === undefined)
     return (
@@ -41,16 +28,10 @@ export function CustomerPreview() {
 
   return (
     <div className="relative h-full">
-      <Stage doc={parseDoc(preview.settings)} device={device} mode="customer">
-        {DEMO_MODE ? (
-          <MockSite name={preview.project.brand.name} />
-        ) : (
-          <iframe src={preview.website_url} title={preview.project.brand.name} className="size-full border-0" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" />
-        )}
-      </Stage>
+      <Viewer doc={parseDoc(preview.settings)} brandName={preview.project.brand.name} websiteUrl={preview.website_url} who={{ name: '', email: '' }} onResponse={() => {}} onComment={async () => {}} onChoice={() => {}} />
       {banner && (
-        <div className="absolute top-3 left-1/2 z-[100] flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#202124]/90 py-1.5 pr-1.5 pl-3 text-xs text-white shadow-pop">
-          <Eye size={14} /> Customer view. This is what your client sees.
+        <div className="absolute bottom-3 left-3 z-[100] flex items-center gap-2 rounded-full bg-[#202124]/90 py-1.5 pr-1.5 pl-3 text-xs text-white shadow-pop">
+          <Eye size={14} /> Test view. Nothing you do here is saved.
           <button onClick={() => setBanner(false)} className="grid size-6 place-items-center rounded-full hover:bg-white/15" aria-label="Hide notice">
             <X size={14} />
           </button>

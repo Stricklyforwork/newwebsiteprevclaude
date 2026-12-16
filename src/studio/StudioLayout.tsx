@@ -28,17 +28,17 @@ import { SiteIcon } from '../components/SiteIcon'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Tooltip } from '../components/ui/Tooltip'
-import { getPreview, inspectUrl, updateBrand, updatePreview, updateProject, type PreviewDetail } from '../data/api'
+import { getPreview, inspectUrl, listResponses, updateBrand, updatePreview, updateProject, type PreviewDetail } from '../data/api'
 import { cn } from '../lib/cn'
 import { DEMO_MODE } from '../lib/env'
 import { readPref, writePref } from '../lib/storage'
 import { hostOf, normalizeUrl, suggestBrandName } from '../lib/url'
 import { StepIndicator } from '../pages/NewPreview'
 import { Inspector } from './Inspector'
-import { HubSettings, Outline } from './Outline'
+import { HubSettings, Outline, ViewSettings } from './Outline'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
-import { HUB_ID, allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
+import { HUB_ID, VIEW_ID, allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
 import { BlockedNotice, Canvas, CompareSlider, InlineName, PropertiesPanel, StudioSkeleton, type CheckState } from './parts'
 import { Stage, type Device } from './Stage'
 import { ShareDialog } from '../components/ShareDialog'
@@ -115,7 +115,24 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   const [metaSaving, setMetaSaving] = useState(false)
   const [share, setShare] = useState(false)
   const [compareView, setCompareView] = useState<'slider' | 'side'>('slider')
+  const [design, setDesign] = useState('A')
+  const [pins, setPins] = useState<Array<{ id: string; x: number; y: number; design: string; text: string; name: string }>>([])
   const [openSignal, setOpenSignal] = useState({ id: '', n: 0 })
+
+  useEffect(() => {
+    if (mode !== 'feedback') return
+    listResponses(preview.workspace_id, { previewId: preview.id })
+      .then((rows) =>
+        setPins(
+          rows.flatMap((r) => {
+            const d = (r.data ?? {}) as Record<string, unknown>
+            if (r.kind !== 'comment' || typeof d.x !== 'number' || typeof d.y !== 'number') return []
+            return [{ id: r.id, x: d.x, y: d.y, design: String(d.design ?? ''), text: String(d.message ?? ''), name: r.visitor_name || 'Customer' }]
+          }),
+        ),
+      )
+      .catch(() => {})
+  }, [mode, preview.id, preview.workspace_id])
 
   const setMode = (m: Mode) => {
     setModeState(m)
@@ -214,10 +231,11 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   }
 
   const brand = preview.project.brand
-  const host = hostOf(preview.website_url)
   const blocked = preview.embed_compatible === false && !forceLoad
   const activeMode = modes.find((m) => m.id === mode)!
   const oldUrl = normalizeUrl(api.doc.compareUrl)
+  const designs = [{ key: 'A', label: api.doc.bar.mainLabel || 'Design A', url: preview.website_url }, ...api.doc.variants.map((v, i) => ({ key: 'BC'[i], label: v.label || `Design ${'BC'[i]}`, url: normalizeUrl(v.url) ?? '' })).filter((v) => v.url)]
+  const shown = designs.find((d) => d.key === design) ?? designs[0]
 
   /** Run one component (or the widget) right now, the way a customer gets it. */
   function tryIt(id: string) {
@@ -432,8 +450,17 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   <span className="size-2.5 rounded-full bg-[#E2E6EA]" />
                   <span className="size-2.5 rounded-full bg-[#E2E6EA]" />
                 </span>
+                {designs.length > 1 && (
+                  <span className="flex shrink-0 gap-0.5 rounded-full bg-surface p-0.5" role="radiogroup" aria-label="Design option">
+                    {designs.map((d) => (
+                      <button key={d.key} role="radio" aria-checked={shown.key === d.key} onClick={() => setDesign(d.key)} title={d.label} className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', shown.key === d.key ? 'bg-action text-white' : 'text-ink-2 hover:bg-hover')}>
+                        {d.key}
+                      </button>
+                    ))}
+                  </span>
+                )}
                 <span className="mx-auto flex min-w-0 items-center gap-1.5 rounded-full bg-surface px-3 py-0.5 text-xs text-ink-2">
-                  <Globe size={12} className="shrink-0" /> <span className="truncate">{host}</span>
+                  <Globe size={12} className="shrink-0" /> <span className="truncate">{hostOf(shown.url)}</span>
                 </span>
                 <Tooltip label="Reload">
                   <button onClick={() => setFrameKey((k) => k + 1)} className="grid size-6 place-items-center rounded-[4px] text-ink-2 hover:bg-hover" aria-label="Reload website">
@@ -467,8 +494,16 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   libraryDragging={libDrag}
                   onEvent={(t) => setEvents((ev) => [...ev.slice(-9), t])}
                 >
-                  {blocked && !DEMO_MODE ? <BlockedNotice reason={checkReason} url={preview.website_url} onForce={() => setForceLoad(true)} /> : site(preview.website_url, frameKey, `Website preview: ${host}`)}
+                  {blocked && !DEMO_MODE ? <BlockedNotice reason={checkReason} url={preview.website_url} onForce={() => setForceLoad(true)} /> : site(shown.url, `${shown.key}-${frameKey}`, `Website preview: ${hostOf(shown.url)}`)}
                 </Stage>
+                {mode === 'feedback' &&
+                  pins
+                    .filter((p) => p.design === shown.label)
+                    .map((p, i) => (
+                      <span key={p.id} title={`${p.name}: ${p.text}`} className="absolute z-40 grid size-7 -translate-x-1/2 -translate-y-full place-items-center rounded-full rounded-bl-none bg-[#FF6D00] text-xs font-bold text-white shadow-pop" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}>
+                        {i + 1}
+                      </span>
+                    ))}
                 {check === 'checking' && (
                   <div className="absolute top-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#3c4043] px-3 py-1.5 text-xs text-white shadow-pop">
                     <Loader2 size={13} className="animate-spin" /> Checking the website…
@@ -488,8 +523,28 @@ function Studio({ initial }: { initial: PreviewDetail }) {
               <Inspector key={api.selected.id} api={api} c={api.selected} onTry={() => tryIt(api.selected!.id)} />
             ) : api.selectedId === HUB_ID ? (
               <HubSettings api={api} onTry={() => tryIt(HUB_ID)} />
+            ) : api.selectedId === VIEW_ID ? (
+              <ViewSettings api={api} mainUrl={preview.website_url} />
             ) : mode === 'feedback' ? (
-              <CommentsPanel api={api} />
+              <div className="flex h-full flex-col">
+                {pins.length > 0 && (
+                  <div className="max-h-[45%] shrink-0 overflow-y-auto border-b border-line p-4">
+                    <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Pinned by customers</h3>
+                    <p className="text-[11px] text-ink-3">Orange pins on the site. Switch design to see each set.</p>
+                    <ul className="mt-2 space-y-2">
+                      {pins.map((p) => (
+                        <li key={p.id} className="rounded-sm bg-app p-2 text-xs">
+                          <span className="font-semibold text-ink">{p.name}</span> <span className="text-ink-3">on {p.design}</span>
+                          <p className="mt-0.5 text-ink-2">{p.text}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div className="min-h-0 flex-1">
+                  <CommentsPanel api={api} />
+                </div>
+              </div>
             ) : (
               <div className="h-full overflow-y-auto">
                 <Outline

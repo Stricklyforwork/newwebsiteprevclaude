@@ -124,6 +124,14 @@ export type HubAction = { kind: 'approve' | 'url' | 'component' | 'none'; label:
 export type Hub = { enabled: boolean; label: string; title: string; position: 'bottom-right' | 'bottom-left'; action: HubAction }
 
 export const HUB_ID = '__hub'
+export const VIEW_ID = '__view'
+
+/** An extra design the customer can switch to. The preview's own website is always option A. */
+export type Variant = { label: string; url: string }
+
+/** The bar customers use to switch designs, compare and comment. */
+export type ViewerBar = { enabled: boolean; position: 'top' | 'bottom' | 'left' | 'right' | 'widget'; compare: boolean; comments: boolean; mainLabel: string }
+export const defaultBar: ViewerBar = { enabled: true, position: 'top', compare: true, comments: true, mainLabel: 'Design A' }
 export const defaultHub: Hub = { enabled: true, label: 'Next step', title: 'What would you like to do?', position: 'bottom-right', action: { kind: 'approve', label: 'Approve this design' } }
 
 export type StudioDoc = {
@@ -133,6 +141,8 @@ export type StudioDoc = {
   comments: Comment[]
   compareUrl: string
   hub: Hub
+  variants: Variant[]
+  bar: ViewerBar
 }
 
 export const isStandalone = (c: StudioComponent) => c.standalone !== false
@@ -151,7 +161,7 @@ export const defaultTheme: Theme = { accent: '#1967D2', font: 'DM Sans', radius:
 export const fonts = ['DM Sans', 'Archivo', 'Georgia', 'Inter', 'Trebuchet MS', 'Verdana']
 
 export function emptyDoc(): StudioDoc {
-  return { version: 1, components: [], theme: { ...defaultTheme }, comments: [], compareUrl: '', hub: structuredClone(defaultHub) }
+  return { version: 1, components: [], theme: { ...defaultTheme }, comments: [], compareUrl: '', hub: structuredClone(defaultHub), variants: [], bar: { ...defaultBar } }
 }
 
 /** Read whatever is stored in previews.settings into a valid document. */
@@ -164,6 +174,8 @@ export function parseDoc(raw: unknown): StudioDoc {
     comments: Array.isArray(d.comments) ? d.comments : [],
     compareUrl: typeof d.compareUrl === 'string' ? d.compareUrl : '',
     hub: { ...defaultHub, ...(d.hub ?? {}), action: { ...defaultHub.action, ...(d.hub?.action ?? {}) } },
+    variants: Array.isArray(d.variants) ? d.variants.slice(0, 2) : [],
+    bar: { ...defaultBar, ...(d.bar ?? {}) },
   }
 }
 
