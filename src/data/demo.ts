@@ -1,4 +1,4 @@
-import type { BrandRow, ContactRow, EmailRow, PreviewRow, ProjectRow, ResponseRow, WorkspaceRow } from '../lib/database.types'
+import type { BrandRow, ContactRow, EmailRow, PreviewRow, ProductRow, ProjectRow, ProposalRow, ResponseRow, WorkspaceRow } from '../lib/database.types'
 
 const now = Date.now()
 const ago = (h: number) => new Date(now - h * 3600_000).toISOString()
@@ -70,4 +70,28 @@ export const demoResponses: ResponseRow[] = [
 export const demoEmails: EmailRow[] = [
   { id: 'e-1', workspace_id: 'ws-1', preview_id: 'pv-1', contact_id: 'c-1', to_email: 'maria@diamondjewelrygallery.com', to_name: 'Maria Lopez', subject: 'Your new website preview is ready', message: 'Hi Maria,\n\nI put together a preview of your new website. Take a look and tell me what you think.', status: 'sent', error: null, send_count: 1, last_sent_at: ago(27), created_by: 'demo-user', created_at: ago(27) },
   { id: 'e-2', workspace_id: 'ws-1', preview_id: 'pv-3', contact_id: 'c-2', to_email: 'derek@oasiscryo.com', to_name: 'Derek Shaw', subject: 'Your new website preview is ready', message: 'Hi Derek,\n\nHere is the booking site concept we talked about.', status: 'sent', error: null, send_count: 2, last_sent_at: ago(31), created_by: 'demo-user', created_at: ago(76) },
+]
+
+function product(id: string, name: string, price: number, billing: ProductRow['billing'], category: string, description: string): ProductRow {
+  return { id, workspace_id: 'ws-1', name, description, category, price, billing, is_active: true, created_by: 'demo-user', created_at: ago(300), updated_at: ago(300) }
+}
+
+export const demoProducts: ProductRow[] = [
+  product('pr-1', 'Website design, 5 pages', 2400, 'one_time', 'Websites', 'Custom design, mobile friendly, contact form.'),
+  product('pr-2', 'Online booking setup', 600, 'one_time', 'Add-ons', 'Calendar and reminders connected to the site.'),
+  product('pr-3', 'Hosting and care plan', 79, 'monthly', 'Care plans', 'Hosting, backups, security and small edits.'),
+  product('pr-4', 'Local SEO', 350, 'monthly', 'Marketing', 'Google Business Profile, listings and monthly report.'),
+]
+
+export const demoProposals: ProposalRow[] = [
+  {
+    id: 'q-1', workspace_id: 'ws-1', brand_id: 'b-1', title: 'New website and care plan', discount: 200, total: 2279, notes: 'Half due at start, half at launch.',
+    items: [{ name: 'Website design, 5 pages', price: 2400, qty: 1, billing: 'one_time' }, { name: 'Hosting and care plan', price: 79, qty: 1, billing: 'monthly' }],
+    status: 'sent', sent_at: ago(26), created_by: 'demo-user', created_at: ago(27), updated_at: ago(26),
+  },
+  {
+    id: 'q-2', workspace_id: 'ws-1', brand_id: 'b-3', title: 'Booking site', discount: 0, total: 3000, notes: null,
+    items: [{ name: 'Website design, 5 pages', price: 2400, qty: 1, billing: 'one_time' }, { name: 'Online booking setup', price: 600, qty: 1, billing: 'one_time' }],
+    status: 'accepted', sent_at: ago(70), created_by: 'demo-user', created_at: ago(72), updated_at: ago(26),
+  },
 ]

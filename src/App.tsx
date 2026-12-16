@@ -10,7 +10,10 @@ import { CustomerPreview } from './pages/CustomerPreview'
 import { Analytics } from './pages/Analytics'
 import { Dashboard } from './pages/Dashboard'
 import { Feedback } from './pages/Feedback'
+import { Orders } from './pages/Orders'
 import { PreviewManager } from './pages/PreviewManager'
+import { Products } from './pages/Products'
+import { Proposals } from './pages/Proposals'
 import { SharedPreview } from './pages/SharedPreview'
 import { NewPreview } from './pages/NewPreview'
 import { NotFound } from './pages/NotFound'
@@ -21,7 +24,7 @@ import { SignIn } from './pages/SignIn'
 import { StudioLayout } from './studio/StudioLayout'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider'
 
-const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics'])
+const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/orders'])
 
 function RequireAuth() {
   const { user, loading } = useAuth()
@@ -61,6 +64,9 @@ export default function App() {
               <Route path="/projects" element={<Projects />} />
               <Route path="/previews/:previewId" element={<PreviewManager />} />
               <Route path="/feedback" element={<Feedback />} />
+              <Route path="/products" element={<Products />} />
+              <Route path="/proposals" element={<Proposals />} />
+              <Route path="/orders" element={<Orders />} />
               <Route path="/analytics" element={<Analytics />} />
               <Route path="/contacts" element={<Contacts />} />
               <Route path="/settings" element={<Settings />} />

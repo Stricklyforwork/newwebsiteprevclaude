@@ -2,10 +2,10 @@
  * Data access for the app. Uses Supabase when configured, otherwise an
  * in-memory demo store so the click-through demo behaves like the real app.
  */
-import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProjectRow, ResponseKind, ResponseRow } from '../lib/database.types'
+import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow } from '../lib/database.types'
 import { supabase } from '../lib/supabase'
 import { hostOf } from '../lib/url'
-import { demoBrands, demoContacts, demoEmails, demoPreviews, demoProjects, demoResponses } from './demo'
+import { demoBrands, demoContacts, demoEmails, demoPreviews, demoProducts, demoProjects, demoProposals, demoResponses } from './demo'
 
 const demo = {
   brands: [...demoBrands],
@@ -14,6 +14,8 @@ const demo = {
   contacts: [...demoContacts],
   responses: [...demoResponses],
   emails: [...demoEmails],
+  products: [...demoProducts],
+  proposals: [...demoProposals],
 }
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms))
 const nowIso = () => new Date().toISOString()
@@ -506,5 +508,104 @@ export async function deleteProject(id: string) {
     return
   }
   const { error } = await supabase.from('projects').delete().eq('id', id)
+  fail(error)
+}
+
+/* ---------- Products and services ---------- */
+
+export type ProductInput = Pick<ProductRow, 'name' | 'description' | 'category' | 'price' | 'billing' | 'is_active'>
+
+export async function listProducts(workspaceId: string): Promise<ProductRow[]> {
+  if (!supabase) {
+    await wait()
+    return demo.products.filter((p) => p.workspace_id === workspaceId).sort((a, b) => a.name.localeCompare(b.name))
+  }
+  const { data, error } = await supabase.from('products').select('*').eq('workspace_id', workspaceId).order('name')
+  fail(error)
+  return (data ?? []).map((p) => ({ ...p, price: Number(p.price) }))
+}
+
+export async function saveProduct(workspaceId: string, input: ProductInput, id?: string): Promise<void> {
+  const row = { ...input, name: input.name.trim(), description: input.description?.trim() || null, category: input.category?.trim() || null }
+  if (!supabase) {
+    const existing = id && demo.products.find((p) => p.id === id)
+    if (existing) Object.assign(existing, row, { updated_at: nowIso() })
+    else demo.products.push({ ...row, id: crypto.randomUUID(), workspace_id: workspaceId, created_by: 'demo-user', created_at: nowIso(), updated_at: nowIso() })
+    return
+  }
+  const { error } = id
+    ? await supabase.from('products').update(row).eq('id', id)
+    : await supabase.from('products').insert({ ...row, workspace_id: workspaceId, created_by: await userId() })
+  fail(error)
+}
+
+export async function deleteProduct(id: string) {
+  if (!supabase) {
+    demo.products = demo.products.filter((p) => p.id !== id)
+    return
+  }
+  const { error } = await supabase.from('products').delete().eq('id', id)
+  fail(error)
+}
+
+/* ---------- Proposals ---------- */
+
+export type Proposal = Omit<ProposalRow, 'items'> & { items: ProposalItem[]; brand: Pick<BrandRow, 'id' | 'name'> | null }
+export type ProposalInput = { brand_id: string; title: string; items: ProposalItem[]; discount: number; notes: string | null }
+
+export function proposalTotal(items: ProposalItem[], discount = 0): number {
+  return Math.max(0, items.reduce((n, i) => n + i.price * i.qty, 0) - discount)
+}
+
+export async function listProposals(workspaceId: string): Promise<Proposal[]> {
+  if (!supabase) {
+    await wait()
+    return demo.proposals
+      .filter((p) => p.workspace_id === workspaceId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((p) => {
+        const b = demo.brands.find((x) => x.id === p.brand_id)
+        return { ...p, items: p.items as unknown as ProposalItem[], brand: b ? { id: b.id, name: b.name } : null }
+      })
+  }
+  const { data, error } = await supabase.from('proposals').select('*, brand:brands(id, name)').eq('workspace_id', workspaceId).order('created_at', { ascending: false })
+  fail(error)
+  return ((data ?? []) as unknown as Proposal[]).map((p) => ({ ...p, total: Number(p.total), discount: Number(p.discount), items: Array.isArray(p.items) ? p.items : [] }))
+}
+
+export async function saveProposal(workspaceId: string, input: ProposalInput, id?: string): Promise<void> {
+  const row = {
+    brand_id: input.brand_id, title: input.title.trim(), items: input.items as unknown as Json, discount: input.discount,
+    total: proposalTotal(input.items, input.discount), notes: input.notes?.trim() || null,
+  }
+  if (!supabase) {
+    const existing = id && demo.proposals.find((p) => p.id === id)
+    if (existing) Object.assign(existing, row, { updated_at: nowIso() })
+    else demo.proposals.unshift({ ...row, id: crypto.randomUUID(), workspace_id: workspaceId, status: 'draft', sent_at: null, created_by: 'demo-user', created_at: nowIso(), updated_at: nowIso() })
+    return
+  }
+  const { error } = id
+    ? await supabase.from('proposals').update(row).eq('id', id)
+    : await supabase.from('proposals').insert({ ...row, workspace_id: workspaceId, created_by: await userId() })
+  fail(error)
+}
+
+export async function setProposalStatus(id: string, status: ProposalStatus) {
+  const patch = { status, ...(status === 'sent' ? { sent_at: nowIso() } : {}) }
+  if (!supabase) {
+    const p = demo.proposals.find((x) => x.id === id)
+    if (p) Object.assign(p, patch)
+    return
+  }
+  const { error } = await supabase.from('proposals').update(patch).eq('id', id)
+  fail(error)
+}
+
+export async function deleteProposal(id: string) {
+  if (!supabase) {
+    demo.proposals = demo.proposals.filter((p) => p.id !== id)
+    return
+  }
+  const { error } = await supabase.from('proposals').delete().eq('id', id)
   fail(error)
 }
