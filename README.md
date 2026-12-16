@@ -2,7 +2,17 @@
 
 A website presentation and sales platform for agencies. Paste a client's website URL, wrap it in an interactive sales experience, and send it.
 
-## What is in this build (Phase 1)
+## What is in this build
+
+### Phase 2
+
+- Dashboard opens with "What website are we presenting today?": paste a URL, click Create Preview, land in the Studio. The brand and project are created for you (`create_preview` database function).
+- New Preview form (`#/new`) for choosing a brand and project name, with a live website check
+- Preview Studio loads the real site in a browser frame, with desktop, tablet and mobile sizes, collapsible panels, mode bar, inline project rename and a website check that explains how to fix sites that block embedding
+- `inspect-url` edge function reads a site's title, icon and embedding rules, and renames auto-created brands to the real business name
+- Brands with detail pages, Contacts and Projects on real data
+
+### Phase 1
 
 - React + TypeScript + Vite + Tailwind CSS v4
 - Design system from the product spec: Archivo and DM Sans, the Google Workspace-style color tokens, 8px spacing, 8–16px radii, Lucide icons (`src/index.css`)
@@ -44,4 +54,5 @@ src/
   components/  shared UI: Button, Field, Dialog, Tooltip, EmptyState, Skeleton
   lib/         Supabase client, env, database types
 supabase/migrations/   database schema
+supabase/functions/    edge functions (inspect-url)
 ```

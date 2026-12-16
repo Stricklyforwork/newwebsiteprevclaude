@@ -1,13 +1,13 @@
 import { Building2, Globe, Plus, Search, Star } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Dialog } from '../components/ui/Dialog'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Field } from '../components/ui/Field'
 import { Skeleton } from '../components/ui/Skeleton'
-import { createBrand, listBrands } from '../data/brands'
+import { createBrand, listBrands } from '../data/api'
 import type { BrandRow } from '../lib/database.types'
 import { Page, PageHeader } from '../layout/PageHeader'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
@@ -123,7 +123,8 @@ export function Brands() {
 
 function BrandCard({ brand }: { brand: BrandRow }) {
   return (
-    <Card className="p-4 transition-shadow hover:shadow-card">
+    <Link to={`/brands/${brand.id}`} className="block rounded-md focus-visible:outline-offset-2">
+    <Card className="h-full p-4 transition-shadow hover:border-line-strong hover:shadow-card">
       <div className="flex items-start gap-3">
         <div className="grid size-10 shrink-0 place-items-center rounded-sm bg-selected font-display text-base font-semibold text-action">
           {brand.name[0]?.toUpperCase()}
@@ -143,10 +144,11 @@ function BrandCard({ brand }: { brand: BrandRow }) {
         </div>
       </div>
       <div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-xs text-ink-2">
-        <span>0 projects</span>
+        <span>Added {new Date(brand.created_at).toLocaleDateString()}</span>
         <span className="rounded-full bg-app px-2 py-0.5 font-medium text-ink-2">Prospect</span>
       </div>
     </Card>
+    </Link>
   )
 }
 
