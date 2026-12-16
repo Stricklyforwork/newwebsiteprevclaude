@@ -1,13 +1,16 @@
-import { ArrowLeft, FolderKanban, Globe, Mail, Plus, Users } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowLeft, Check, FolderKanban, Globe, Mail, MessageSquareText, Plus, Tag, Users } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ColorField, LogoField, fieldCls } from '../components/BrandingFields'
 import { ContactDialog } from '../components/ContactDialog'
+import { ResponseList } from '../components/ResponseList'
 import { SiteIcon } from '../components/SiteIcon'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
-import { getBrand, getStats, listContacts, listProjects, type PreviewStats } from '../data/api'
+import { getBrand, getStats, listContacts, listProjects, listResponses, updateBrand, type PreviewStats } from '../data/api'
+import type { BrandRow } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
 import { Page } from '../layout/PageHeader'
@@ -15,9 +18,8 @@ import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { ContactList } from './Contacts'
 import { ProjectTable } from './Projects'
 
-const tabs = ['Overview', 'Projects', 'Contacts', 'Assets', 'Feedback', 'Proposals', 'Orders', 'Activity', 'Settings'] as const
+const tabs = ['Overview', 'Projects', 'Contacts', 'Feedback', 'Activity', 'Brand kit'] as const
 type Tab = (typeof tabs)[number]
-const ready: Tab[] = ['Overview', 'Projects', 'Contacts']
 
 export function BrandDetail() {
   const { brandId = '' } = useParams()
@@ -28,6 +30,7 @@ export function BrandDetail() {
   const projects = useAsync(() => (wsId ? listProjects(wsId, brandId) : Promise.resolve([])), [wsId, brandId])
   const stats = useAsync(() => (wsId ? getStats(wsId) : Promise.resolve<Record<string, PreviewStats>>({})), [wsId])
   const contacts = useAsync(() => (wsId ? listContacts(wsId, brandId) : Promise.resolve([])), [wsId, brandId])
+  const responses = useAsync(() => (wsId ? listResponses(wsId, { withViews: true, limit: 500 }).then((l) => l.filter((r) => r.preview?.project?.brand?.id === brandId)) : Promise.resolve([])), [wsId, brandId])
   const [tab, setTab] = useState<Tab>('Overview')
   const [contactOpen, setContactOpen] = useState(false)
 
@@ -86,7 +89,11 @@ export function BrandDetail() {
       <div className="mt-3 flex flex-wrap items-center gap-4">
         <SiteIcon src={b.logo_url ?? favicon} name={b.name} size={56} />
         <div className="min-w-0 flex-1">
-          <h1 className="text-page">{b.name}</h1>
+          <h1 className="flex items-center gap-2 text-page">
+            {b.name}
+            {b.primary_color && <span className="size-3.5 rounded-full border border-line" style={{ background: b.primary_color }} title="Brand color" />}
+            {b.secondary_color && <span className="size-3.5 rounded-full border border-line" style={{ background: b.secondary_color }} title="Second color" />}
+          </h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-2">
             {b.website_url && (
               <a href={`https://${b.website_url}`} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 hover:text-action">
@@ -107,14 +114,11 @@ export function BrandDetail() {
 
       <div role="tablist" aria-label="Brand sections" className="mt-6 flex gap-1 overflow-x-auto border-b border-line">
         {tabs.map((t) => {
-          const isReady = ready.includes(t)
           return (
             <button
               key={t}
               role="tab"
               aria-selected={tab === t}
-              disabled={!isReady}
-              title={isReady ? undefined : 'Coming in a later build'}
               onClick={() => setTab(t)}
               className={cn(
                 '-mb-px shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium',
@@ -149,6 +153,30 @@ export function BrandDetail() {
         )}
       </div>
 
+      {tab === 'Feedback' && (
+        <Card className="overflow-hidden">
+          {responses.data === null ? (
+            <Skeleton className="m-5 h-24" />
+          ) : responses.data.filter((r) => r.kind !== 'view').length ? (
+            <ResponseList items={responses.data.filter((r) => r.kind !== 'view')} onChanged={responses.reload} showPreview />
+          ) : (
+            <EmptyState icon={MessageSquareText} tone="#FF6D00" title="No feedback yet" body={`Comments, picks, approvals and form entries from ${b.name} show here once you share a preview.`} />
+          )}
+        </Card>
+      )}
+      {tab === 'Activity' && (
+        <Card className="overflow-hidden">
+          {responses.data === null ? (
+            <Skeleton className="m-5 h-24" />
+          ) : responses.data.length ? (
+            <ResponseList items={responses.data} onChanged={responses.reload} showPreview />
+          ) : (
+            <EmptyState icon={Users} title="No activity yet" body="Every open, click and reply on this brand's previews shows here." />
+          )}
+        </Card>
+      )}
+      {tab === 'Brand kit' && <BrandKit brand={b} onSaved={brand.reload} />}
+
       <ContactDialog
         open={contactOpen}
         onClose={() => setContactOpen(false)}
@@ -172,5 +200,103 @@ function SectionHead({ title, count, action }: { title: string; count?: number; 
       </h2>
       {action}
     </div>
+  )
+}
+
+/** Logo, colors, contact email and a standing offer for this customer. Used on their previews. */
+function BrandKit({ brand, onSaved }: { brand: BrandRow; onSaved: () => void }) {
+  const init = () => ({
+    name: brand.name,
+    website_url: brand.website_url ?? '',
+    logo_url: brand.logo_url,
+    primary_color: brand.primary_color,
+    secondary_color: brand.secondary_color ?? null,
+    contact_email: brand.contact_email ?? '',
+    offer: brand.offer ?? '',
+    notes: brand.notes ?? '',
+    tags: brand.tags.join(', '),
+  })
+  const [f, setF] = useState(init)
+  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [error, setError] = useState<string | null>(null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setF(init()), [brand.id])
+  const set = (patch: Partial<ReturnType<typeof init>>) => {
+    setF((x) => ({ ...x, ...patch }))
+    setState('idle')
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    if (!f.name.trim()) return
+    setState('saving')
+    setError(null)
+    try {
+      await updateBrand(brand.id, {
+        name: f.name.trim(),
+        website_url: f.website_url.trim().replace(/^https?:\/\//, '').replace(/\/$/, '') || null,
+        logo_url: f.logo_url,
+        primary_color: f.primary_color,
+        secondary_color: f.secondary_color,
+        contact_email: f.contact_email.trim() || null,
+        offer: f.offer.trim() || null,
+        notes: f.notes.trim() || null,
+        tags: f.tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 12),
+      })
+      setState('saved')
+      onSaved()
+    } catch (err) {
+      setState('idle')
+      setError(err instanceof Error ? err.message : 'Could not save.')
+    }
+  }
+  const text = (label: string, key: 'name' | 'website_url' | 'contact_email' | 'tags', placeholder?: string, type = 'text') => (
+    <label className="block text-[13px] font-medium text-ink">
+      {label}
+      <input type={type} value={f[key]} onChange={(e) => set({ [key]: e.target.value })} placeholder={placeholder} className={cn(fieldCls, 'mt-1')} />
+    </label>
+  )
+
+  return (
+    <form onSubmit={save} className="grid gap-6 lg:grid-cols-2">
+      <Card className="space-y-4 p-5">
+        <h2 className="font-sans text-base font-semibold tracking-normal">Look</h2>
+        <LogoField value={f.logo_url} onChange={(v) => set({ logo_url: v })} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ColorField label="Main color" value={f.primary_color} onChange={(v) => set({ primary_color: v })} />
+          <ColorField label="Second color" value={f.secondary_color} onChange={(v) => set({ secondary_color: v })} />
+        </div>
+        <p className="text-xs text-ink-2">The logo shows on this customer's landing page. The main color tags their projects across the app.</p>
+      </Card>
+      <Card className="space-y-4 p-5">
+        <h2 className="font-sans text-base font-semibold tracking-normal">Details</h2>
+        {text('Business name', 'name')}
+        {text('Website', 'website_url', 'example.com')}
+        {text('Main contact email', 'contact_email', 'owner@example.com', 'email')}
+        <label className="block text-[13px] font-medium text-ink">
+          <span className="flex items-center gap-1.5">
+            <Tag size={13} /> Standing offer
+          </span>
+          <input value={f.offer} onChange={(e) => set({ offer: e.target.value })} maxLength={300} placeholder="10% off when you approve this week" className={cn(fieldCls, 'mt-1')} />
+          <span className="mt-1 block text-xs font-normal text-ink-2">Shows as a highlight at the top of their landing page.</span>
+        </label>
+        {text('Tags', 'tags', 'dental, redesign')}
+        <label className="block text-[13px] font-medium text-ink">
+          Private notes
+          <textarea value={f.notes} onChange={(e) => set({ notes: e.target.value })} rows={3} className={cn(fieldCls, 'mt-1 h-auto py-2')} />
+        </label>
+      </Card>
+      <div className="flex items-center gap-3 lg:col-span-2">
+        <Button type="submit" disabled={state === 'saving'}>
+          {state === 'saving' ? 'Saving…' : 'Save brand kit'}
+        </Button>
+        {state === 'saved' && (
+          <span className="flex items-center gap-1 text-sm font-medium text-green-ink">
+            <Check size={16} /> Saved
+          </span>
+        )}
+        {error && <span className="text-sm text-red-ink">{error}</span>}
+      </div>
+    </form>
   )
 }

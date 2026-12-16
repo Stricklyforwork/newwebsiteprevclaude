@@ -95,7 +95,8 @@ export function ProjectTable({ projects, showBrand, stats }: { projects: Project
                 {showBrand && (
                   <td className="hidden px-3 py-3 md:table-cell">
                     {p.brand ? (
-                      <Link to={`/brands/${p.brand.id}`} className="text-ink-2 hover:text-action">
+                      <Link to={`/brands/${p.brand.id}`} className="inline-flex items-center gap-1.5 text-ink-2 hover:text-action">
+                        <span className="size-2.5 shrink-0 rounded-full" style={{ background: p.brand.primary_color || '#DADCE0' }} />
                         {p.brand.name}
                       </Link>
                     ) : (

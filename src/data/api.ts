@@ -2,12 +2,12 @@
  * Data access for the app. Uses Supabase when configured, otherwise an
  * in-memory demo store so the click-through demo behaves like the real app.
  */
-import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow, SavedComponentRow, SavedKind } from '../lib/database.types'
+import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow, SavedComponentRow, SavedKind, WorkspaceRow } from '../lib/database.types'
 import { SUPABASE_KEY, SUPABASE_URL } from '../lib/env'
 import { supabase } from '../lib/supabase'
 import type { StudioComponent } from '../studio/model'
 import { hostOf } from '../lib/url'
-import { demoBrands, demoContacts, demoEmails, demoPreviews, demoProducts, demoProjects, demoProposals, demoResponses } from './demo'
+import { demoWorkspaces, demoBrands, demoContacts, demoEmails, demoPreviews, demoProducts, demoProjects, demoProposals, demoResponses } from './demo'
 
 const demo = {
   brands: [...demoBrands],
@@ -73,7 +73,7 @@ export async function createBrand(workspaceId: string, name: string, website?: s
   return data!
 }
 
-export async function updateBrand(id: string, patch: Partial<Pick<BrandRow, 'name' | 'website_url' | 'logo_url' | 'is_favorite'>>) {
+export async function updateBrand(id: string, patch: Partial<Pick<BrandRow, 'name' | 'website_url' | 'logo_url' | 'is_favorite' | 'primary_color' | 'secondary_color' | 'contact_email' | 'offer' | 'notes' | 'tags'>>) {
   if (!supabase) {
     const b = demo.brands.find((x) => x.id === id)
     if (b) Object.assign(b, patch, { updated_at: nowIso() })
@@ -83,9 +83,47 @@ export async function updateBrand(id: string, patch: Partial<Pick<BrandRow, 'nam
   fail(error)
 }
 
+/** Agency name, logo and color. Admins only (RLS). Demo mode edits the in-memory row. */
+export async function updateWorkspace(id: string, patch: Partial<Pick<WorkspaceRow, 'name' | 'logo_url' | 'brand_color' | 'show_splash'>>) {
+  if (!supabase) {
+    const w = demoWorkspaces.find((x) => x.id === id)
+    if (w) Object.assign(w, patch, { updated_at: nowIso() })
+    return
+  }
+  const { error } = await supabase.from('workspaces').update(patch).eq('id', id)
+  fail(error)
+}
+
+/** Shrinks a logo to a small image stored inline, so it shows on customer links without a file host. */
+export async function logoDataUrl(file: File, max = 256): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Pick an image file.')
+  if (file.size > 5 * 1024 * 1024) throw new Error('That image is over 5 MB. Pick a smaller one.')
+  const img = new Image()
+  const src = URL.createObjectURL(file)
+  try {
+    await new Promise<void>((res, rej) => {
+      img.onload = () => res()
+      img.onerror = () => rej(new Error('That image did not load. Try a PNG or JPG.'))
+      img.src = src
+    })
+    const w = img.naturalWidth || max
+    const h = img.naturalHeight || max
+    const scale = Math.min(1, max / Math.max(w, h))
+    const cv = document.createElement('canvas')
+    cv.width = Math.max(1, Math.round(w * scale))
+    cv.height = Math.max(1, Math.round(h * scale))
+    cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
+    const out = cv.toDataURL('image/png')
+    if (out.length > 190000) return cv.toDataURL('image/jpeg', 0.85)
+    return out
+  } finally {
+    URL.revokeObjectURL(src)
+  }
+}
+
 /* ---------- Projects and previews ---------- */
 
-export type ProjectSummary = ProjectRow & { brand: Pick<BrandRow, 'id' | 'name' | 'logo_url'> | null; previews: PreviewRow[] }
+export type ProjectSummary = ProjectRow & { brand: Pick<BrandRow, 'id' | 'name' | 'primary_color'> | null; previews: PreviewRow[] }
 
 export async function listProjects(workspaceId: string, brandId?: string): Promise<ProjectSummary[]> {
   if (!supabase) {
@@ -95,12 +133,12 @@ export async function listProjects(workspaceId: string, brandId?: string): Promi
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map((p) => {
         const b = demo.brands.find((x) => x.id === p.brand_id)
-        return { ...p, brand: b ? { id: b.id, name: b.name, logo_url: b.logo_url } : null, previews: demo.previews.filter((v) => v.project_id === p.id) }
+        return { ...p, brand: b ? { id: b.id, name: b.name, primary_color: b.primary_color } : null, previews: demo.previews.filter((v) => v.project_id === p.id) }
       })
   }
   let q = supabase
     .from('projects')
-    .select('*, brand:brands(id, name, logo_url), previews(*)')
+    .select('*, brand:brands(id, name, primary_color), previews(*)')
     .eq('workspace_id', workspaceId)
     .order('created_at', { ascending: false })
   if (brandId) q = q.eq('brand_id', brandId)
@@ -261,7 +299,20 @@ export async function setPublished(preview: Pick<PreviewRow, 'id' | 'share_slug'
   return share_slug
 }
 
-export type SharedPreview = { website_url: string; page_title: string | null; favicon_url: string | null; settings: Json; brand_name: string }
+export type SharedPreview = {
+  website_url: string
+  page_title: string | null
+  favicon_url: string | null
+  settings: Json
+  brand_name: string
+  brand_logo?: string | null
+  brand_color?: string | null
+  brand_offer?: string | null
+  agency_name?: string | null
+  agency_logo?: string | null
+  agency_color?: string | null
+  agency_splash?: boolean | null
+}
 
 export async function getSharedPreview(shareSlug: string): Promise<SharedPreview | null> {
   if (!supabase) {
@@ -269,7 +320,10 @@ export async function getSharedPreview(shareSlug: string): Promise<SharedPreview
     const v = demo.previews.find((x) => x.share_slug === shareSlug && x.status === 'published')
     const p = v && demo.projects.find((x) => x.id === v.project_id)
     const b = p && demo.brands.find((x) => x.id === p.brand_id)
-    return v && b ? { website_url: v.website_url, page_title: v.page_title, favicon_url: v.favicon_url, settings: v.settings, brand_name: b.name } : null
+    const w = v && demoWorkspaces.find((x) => x.id === v.workspace_id)
+    return v && b
+      ? { website_url: v.website_url, page_title: v.page_title, favicon_url: v.favicon_url, settings: v.settings, brand_name: b.name, brand_logo: b.logo_url, brand_color: b.primary_color, brand_offer: b.offer, agency_name: w?.name, agency_logo: w?.logo_url, agency_color: w?.brand_color, agency_splash: w?.show_splash ?? true }
+      : null
   }
   const { data, error } = await supabase.rpc('get_shared_preview', { p_slug: shareSlug })
   fail(error)
