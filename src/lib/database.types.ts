@@ -129,6 +129,19 @@ export type EmailRow = {
   created_at: string
 }
 
+export type SavedKind = 'form' | 'offer'
+
+export type SavedComponentRow = {
+  id: string
+  workspace_id: string
+  kind: SavedKind
+  name: string
+  component: Json
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
 export type Billing = 'one_time' | 'monthly' | 'yearly'
 
 export type ProductRow = {
@@ -188,6 +201,7 @@ export type Database = {
       previews: Table<PreviewRow, 'workspace_id' | 'project_id' | 'website_url'>
       contacts: Table<ContactRow, 'workspace_id' | 'full_name'>
       products: Table<ProductRow, 'workspace_id' | 'name'>
+      saved_components: Table<SavedComponentRow, 'workspace_id' | 'kind' | 'name' | 'component'>
       proposals: Table<ProposalRow, 'workspace_id' | 'brand_id' | 'title'>
       preview_responses: Table<ResponseRow, 'workspace_id' | 'preview_id' | 'kind'>
       preview_emails: Table<EmailRow, 'workspace_id' | 'preview_id' | 'to_email' | 'subject'>

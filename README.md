@@ -4,6 +4,12 @@ A website presentation and sales platform for agencies. Paste a client's website
 
 ## What is in this build
 
+### Phase 6
+
+- Forms & Embeds and Offers: build a form, embed, spin wheel, countdown or discount once, with a live editor and a Try it mode. Stored in `saved_components`.
+- Studio: a Saved section in the left rail adds a copy of any saved item to the preview, and saves the selected component back to the library.
+- Screenshot uploads: images a customer attaches are shrunk in the browser and stored in the private `feedback-uploads` bucket through the `upload-feedback-image` edge function (published link required, 3 images, 2 MB each, image bytes checked). Members see them in Feedback through signed links.
+
 ### Phase 5
 
 - Products & Services: catalog with price, billing (one time, monthly, yearly), category and hide.

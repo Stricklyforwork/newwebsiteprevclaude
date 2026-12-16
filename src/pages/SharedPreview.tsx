@@ -2,7 +2,7 @@ import { MessageSquareText, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { LogoMark } from '../components/ui/Logo'
-import { getSharedPreview, recordResponse, type SharedPreview as Shared } from '../data/api'
+import { getSharedPreview, recordResponse, uploadFeedbackImages, type SharedPreview as Shared } from '../data/api'
 import { DEMO_MODE } from '../lib/env'
 import { readPref, writePref } from '../lib/storage'
 import { MockSite } from '../studio/MockSite'
@@ -62,8 +62,9 @@ export function SharedPreview() {
     writePref('who', who.current)
   }
 
-  function onResponse(r: StageResponse) {
+  async function onResponse(r: StageResponse) {
     remember({ name: r.name, email: r.email })
+    const images = r.files?.length ? await uploadFeedbackImages(slug, r.files) : []
     recordResponse(slug, {
       kind: r.kind,
       componentId: r.componentId,
@@ -71,7 +72,7 @@ export function SharedPreview() {
       visitorId: visitorId(),
       name: who.current.name || null,
       email: who.current.email || null,
-      data: r.data,
+      data: images.length ? { ...r.data, images } : r.data,
     })
   }
 

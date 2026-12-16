@@ -329,7 +329,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
       </div>
 
       <div className="flex min-h-0 flex-1">
-        {left && mode !== 'test' && <Library api={api} onAdd={(item) => addComponent(item)} onDragState={setLibDrag} />}
+        {left && mode !== 'test' && <Library api={api} onAdd={(item) => addComponent(item)} onDragState={setLibDrag} workspaceId={preview.workspace_id} />}
 
         <section className="flex min-w-0 flex-1 flex-col bg-[#EEF0F2]">
           {/* Mode bar */}
