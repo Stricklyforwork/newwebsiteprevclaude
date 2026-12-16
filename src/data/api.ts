@@ -2,19 +2,22 @@
  * Data access for the app. Uses Supabase when configured, otherwise an
  * in-memory demo store so the click-through demo behaves like the real app.
  */
-import type { BrandRow, ContactRow, PreviewRow, ProjectRow } from '../lib/database.types'
+import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProjectRow, ResponseKind, ResponseRow } from '../lib/database.types'
 import { supabase } from '../lib/supabase'
 import { hostOf } from '../lib/url'
-import { demoBrands, demoContacts, demoPreviews, demoProjects } from './demo'
+import { demoBrands, demoContacts, demoEmails, demoPreviews, demoProjects, demoResponses } from './demo'
 
 const demo = {
   brands: [...demoBrands],
   projects: [...demoProjects],
   previews: [...demoPreviews],
   contacts: [...demoContacts],
+  responses: [...demoResponses],
+  emails: [...demoEmails],
 }
 const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms))
 const nowIso = () => new Date().toISOString()
+const slug = () => crypto.randomUUID().replace(/-/g, '').slice(0, 12)
 
 async function userId() {
   if (!supabase) return 'demo-user'
@@ -136,7 +139,7 @@ export async function createPreview(input: {
     demo.projects.unshift(project)
     const preview: PreviewRow = {
       id: crypto.randomUUID(), workspace_id: input.workspaceId, project_id: project.id, label: 'Main concept', website_url: input.url,
-      page_title: null, favicon_url: null, embed_compatible: null, status: 'draft', share_slug: null, settings: {},
+      page_title: null, favicon_url: null, embed_compatible: null, status: 'draft', share_slug: slug(), published_at: null, settings: {},
       created_by: 'demo-user', created_at: nowIso(), updated_at: nowIso(),
     }
     demo.previews.unshift(preview)
@@ -153,7 +156,7 @@ export async function createPreview(input: {
   return data as string
 }
 
-export async function updatePreview(id: string, patch: Partial<Pick<PreviewRow, 'website_url' | 'page_title' | 'favicon_url' | 'embed_compatible' | 'label' | 'status' | 'settings'>>) {
+export async function updatePreview(id: string, patch: Partial<Pick<PreviewRow, 'website_url' | 'page_title' | 'favicon_url' | 'embed_compatible' | 'label' | 'status' | 'settings' | 'share_slug' | 'published_at'>>) {
   if (!supabase) {
     const v = demo.previews.find((x) => x.id === id)
     if (v) Object.assign(v, patch, { updated_at: nowIso() })
@@ -235,5 +238,273 @@ export async function createContact(
     return
   }
   const { error } = await supabase.from('contacts').insert({ ...row, created_by: await userId() })
+  fail(error)
+}
+
+/* ---------- Publishing and share links ---------- */
+
+/** The link a customer opens. Works without signing in once the preview is published. */
+export function shareUrl(shareSlug: string): string {
+  return `${window.location.origin}${window.location.pathname}#/p/${shareSlug}`
+}
+
+/** Turns the share link on or off. Returns the slug. */
+export async function setPublished(preview: Pick<PreviewRow, 'id' | 'share_slug'>, on: boolean): Promise<string> {
+  const share_slug = preview.share_slug ?? slug()
+  await updatePreview(preview.id, { status: on ? 'published' : 'draft', share_slug, published_at: on ? nowIso() : null })
+  return share_slug
+}
+
+export type SharedPreview = { website_url: string; page_title: string | null; favicon_url: string | null; settings: Json; brand_name: string }
+
+export async function getSharedPreview(shareSlug: string): Promise<SharedPreview | null> {
+  if (!supabase) {
+    await wait(200)
+    const v = demo.previews.find((x) => x.share_slug === shareSlug && x.status === 'published')
+    const p = v && demo.projects.find((x) => x.id === v.project_id)
+    const b = p && demo.brands.find((x) => x.id === p.brand_id)
+    return v && b ? { website_url: v.website_url, page_title: v.page_title, favicon_url: v.favicon_url, settings: v.settings, brand_name: b.name } : null
+  }
+  const { data, error } = await supabase.rpc('get_shared_preview', { p_slug: shareSlug })
+  fail(error)
+  return (data as unknown as SharedPreview | null) ?? null
+}
+
+/* ---------- Customer responses ---------- */
+
+export type NewResponse = {
+  kind: ResponseKind
+  componentId?: string | null
+  componentName?: string | null
+  visitorId?: string | null
+  name?: string | null
+  email?: string | null
+  data?: Record<string, Json>
+}
+
+/** Stores something a customer did on a shared preview. Never throws: the customer should not see errors. */
+export async function recordResponse(shareSlug: string, r: NewResponse): Promise<void> {
+  try {
+    if (!supabase) {
+      const v = demo.previews.find((x) => x.share_slug === shareSlug)
+      if (!v) return
+      demo.responses.unshift({
+        id: crypto.randomUUID(), workspace_id: v.workspace_id, preview_id: v.id, kind: r.kind, component_id: r.componentId ?? null,
+        component_name: r.componentName ?? null, visitor_id: r.visitorId ?? null, visitor_name: r.name ?? null, visitor_email: r.email ?? null,
+        data: r.data ?? {}, status: 'new', created_at: nowIso(),
+      })
+      return
+    }
+    await supabase.rpc('record_preview_response', {
+      p_slug: shareSlug, p_kind: r.kind, p_component_id: r.componentId ?? null, p_component_name: r.componentName ?? null,
+      p_visitor_id: r.visitorId ?? null, p_visitor_name: r.name ?? null, p_visitor_email: r.email ?? null, p_data: r.data ?? {},
+    })
+  } catch {
+    /* ignore */
+  }
+}
+
+export type ResponseWithPreview = ResponseRow & { preview: { id: string; label: string; website_url: string; project: { name: string; brand: { id: string; name: string } | null } | null } | null }
+
+function demoJoin(r: ResponseRow): ResponseWithPreview {
+  const v = demo.previews.find((x) => x.id === r.preview_id)
+  const p = v && demo.projects.find((x) => x.id === v.project_id)
+  const b = p && demo.brands.find((x) => x.id === p.brand_id)
+  return { ...r, preview: v ? { id: v.id, label: v.label, website_url: v.website_url, project: p ? { name: p.name, brand: b ? { id: b.id, name: b.name } : null } : null } : null }
+}
+
+export async function listResponses(workspaceId: string, opts: { previewId?: string; limit?: number; withViews?: boolean } = {}): Promise<ResponseWithPreview[]> {
+  const limit = opts.limit ?? 200
+  if (!supabase) {
+    await wait()
+    return demo.responses
+      .filter((r) => r.workspace_id === workspaceId && (!opts.previewId || r.preview_id === opts.previewId) && (opts.withViews || r.kind !== 'view'))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, limit)
+      .map(demoJoin)
+  }
+  let q = supabase
+    .from('preview_responses')
+    .select('*, preview:previews(id, label, website_url, project:projects(name, brand:brands(id, name)))')
+    .eq('workspace_id', workspaceId)
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (opts.previewId) q = q.eq('preview_id', opts.previewId)
+  if (!opts.withViews) q = q.neq('kind', 'view')
+  const { data, error } = await q
+  fail(error)
+  return (data ?? []) as unknown as ResponseWithPreview[]
+}
+
+export type PreviewStats = { views: number; visitors: number; responses: number; open: number; lastViewed: string | null }
+
+/** Views and response counts per preview for the whole workspace. */
+export async function getStats(workspaceId: string): Promise<Record<string, PreviewStats>> {
+  let rows: Pick<ResponseRow, 'preview_id' | 'kind' | 'visitor_id' | 'status' | 'created_at'>[]
+  if (!supabase) {
+    await wait(150)
+    rows = demo.responses.filter((r) => r.workspace_id === workspaceId)
+  } else {
+    const { data, error } = await supabase
+      .from('preview_responses')
+      .select('preview_id, kind, visitor_id, status, created_at')
+      .eq('workspace_id', workspaceId)
+      .order('created_at', { ascending: false })
+      .limit(5000)
+    fail(error)
+    rows = data ?? []
+  }
+  const out: Record<string, PreviewStats> = {}
+  const seen: Record<string, Set<string>> = {}
+  for (const r of rows) {
+    const s = (out[r.preview_id] ??= { views: 0, visitors: 0, responses: 0, open: 0, lastViewed: null })
+    if (r.kind === 'view') {
+      s.views++
+      if (!s.lastViewed || r.created_at > s.lastViewed) s.lastViewed = r.created_at
+      const set = (seen[r.preview_id] ??= new Set())
+      if (r.visitor_id) set.add(r.visitor_id)
+      s.visitors = set.size
+    } else {
+      s.responses++
+      if (r.status === 'new') s.open++
+    }
+  }
+  return out
+}
+
+export async function setResponseStatus(id: string, status: ResponseRow['status']) {
+  if (!supabase) {
+    const r = demo.responses.find((x) => x.id === id)
+    if (r) r.status = status
+    return
+  }
+  const { error } = await supabase.from('preview_responses').update({ status }).eq('id', id)
+  fail(error)
+}
+
+export async function deleteResponse(id: string) {
+  if (!supabase) {
+    demo.responses = demo.responses.filter((x) => x.id !== id)
+    return
+  }
+  const { error } = await supabase.from('preview_responses').delete().eq('id', id)
+  fail(error)
+}
+
+/* ---------- Emails ---------- */
+
+export type EmailWithPreview = EmailRow & { preview: { id: string; label: string; share_slug: string | null; project: { name: string; brand: { id: string; name: string } | null } | null } | null }
+
+export async function listEmails(workspaceId: string, previewId?: string): Promise<EmailWithPreview[]> {
+  if (!supabase) {
+    await wait()
+    return demo.emails
+      .filter((e) => e.workspace_id === workspaceId && (!previewId || e.preview_id === previewId))
+      .sort((a, b) => (b.last_sent_at ?? b.created_at).localeCompare(a.last_sent_at ?? a.created_at))
+      .map((e) => {
+        const v = demo.previews.find((x) => x.id === e.preview_id)
+        const p = v && demo.projects.find((x) => x.id === v.project_id)
+        const b = p && demo.brands.find((x) => x.id === p.brand_id)
+        return { ...e, preview: v ? { id: v.id, label: v.label, share_slug: v.share_slug, project: p ? { name: p.name, brand: b ? { id: b.id, name: b.name } : null } : null } : null }
+      })
+  }
+  let q = supabase
+    .from('preview_emails')
+    .select('*, preview:previews(id, label, share_slug, project:projects(name, brand:brands(id, name)))')
+    .eq('workspace_id', workspaceId)
+    .order('created_at', { ascending: false })
+    .limit(200)
+  if (previewId) q = q.eq('preview_id', previewId)
+  const { data, error } = await q
+  fail(error)
+  return (data ?? []) as unknown as EmailWithPreview[]
+}
+
+export type SendResult = { how: 'sent' | 'manual'; mailto?: string }
+
+function mailtoLink(to: string, subject: string, message: string, link: string) {
+  return `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`${message}\n\n${link}`)}`
+}
+
+/**
+ * Delivers one stored email. Uses the email service when it is connected.
+ * Otherwise hands back a mailto link so the message goes out from the user's own mail app.
+ */
+async function deliver(email: Pick<EmailRow, 'id' | 'to_email' | 'subject' | 'message' | 'send_count'>, link: string): Promise<SendResult> {
+  if (!supabase) {
+    await wait(500)
+    const e = demo.emails.find((x) => x.id === email.id)
+    if (e) Object.assign(e, { status: 'sent', send_count: e.send_count + 1, last_sent_at: nowIso() })
+    return { how: 'sent' }
+  }
+  let res: { configured?: boolean; sent?: boolean; error?: string } | null = null
+  try {
+    const { data } = await supabase.functions.invoke<{ configured?: boolean; sent?: boolean; error?: string }>('send-preview-email', { body: { emailId: email.id, link } })
+    res = data
+  } catch {
+    res = null
+  }
+  if (res?.configured && res.sent) return { how: 'sent' }
+  if (res?.configured && !res.sent) throw new Error(res.error ?? 'The email did not send')
+  const { error } = await supabase
+    .from('preview_emails')
+    .update({ status: 'manual', send_count: email.send_count + 1, last_sent_at: nowIso() })
+    .eq('id', email.id)
+  fail(error)
+  return { how: 'manual', mailto: mailtoLink(email.to_email, email.subject, email.message, link) }
+}
+
+export async function sendPreviewEmail(input: {
+  workspaceId: string
+  preview: Pick<PreviewRow, 'id' | 'share_slug' | 'project_id'>
+  toEmail: string
+  toName?: string | null
+  contactId?: string | null
+  subject: string
+  message: string
+}): Promise<SendResult> {
+  const shareSlug = await setPublished(input.preview, true)
+  const row = {
+    workspace_id: input.workspaceId, preview_id: input.preview.id, contact_id: input.contactId ?? null, to_email: input.toEmail.trim().toLowerCase(),
+    to_name: input.toName?.trim() || null, subject: input.subject.trim(), message: input.message.trim(),
+  }
+  let stored: EmailRow
+  if (!supabase) {
+    stored = { ...row, id: crypto.randomUUID(), status: 'queued', error: null, send_count: 0, last_sent_at: null, created_by: 'demo-user', created_at: nowIso() }
+    demo.emails.unshift(stored)
+  } else {
+    const { data, error } = await supabase.from('preview_emails').insert({ ...row, created_by: await userId() }).select().single()
+    fail(error)
+    stored = data!
+  }
+  const result = await deliver(stored, shareUrl(shareSlug))
+  // A draft project becomes "sent" once the customer has the link.
+  const proj = supabase ? (await supabase.from('projects').select('status').eq('id', input.preview.project_id).maybeSingle()).data : demo.projects.find((p) => p.id === input.preview.project_id)
+  if (proj?.status === 'draft') await updateProject(input.preview.project_id, { status: 'sent' })
+  return result
+}
+
+export async function resendEmail(email: EmailWithPreview): Promise<SendResult> {
+  if (!email.preview) throw new Error('This preview no longer exists')
+  const shareSlug = await setPublished({ id: email.preview.id, share_slug: email.preview.share_slug }, true)
+  return deliver(email, shareUrl(shareSlug))
+}
+
+export async function deleteEmail(id: string) {
+  if (!supabase) {
+    demo.emails = demo.emails.filter((x) => x.id !== id)
+    return
+  }
+  const { error } = await supabase.from('preview_emails').delete().eq('id', id)
+  fail(error)
+}
+
+export async function deleteProject(id: string) {
+  if (!supabase) {
+    demo.projects = demo.projects.filter((x) => x.id !== id)
+    demo.previews = demo.previews.filter((x) => x.project_id !== id)
+    return
+  }
+  const { error } = await supabase.from('projects').delete().eq('id', id)
   fail(error)
 }

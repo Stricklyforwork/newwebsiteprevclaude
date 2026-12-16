@@ -7,7 +7,7 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
-import { getBrand, listContacts, listProjects } from '../data/api'
+import { getBrand, getStats, listContacts, listProjects, type PreviewStats } from '../data/api'
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
 import { Page } from '../layout/PageHeader'
@@ -26,6 +26,7 @@ export function BrandDetail() {
   const wsId = current?.id
   const brand = useAsync(() => getBrand(brandId), [brandId])
   const projects = useAsync(() => (wsId ? listProjects(wsId, brandId) : Promise.resolve([])), [wsId, brandId])
+  const stats = useAsync(() => (wsId ? getStats(wsId) : Promise.resolve<Record<string, PreviewStats>>({})), [wsId])
   const contacts = useAsync(() => (wsId ? listContacts(wsId, brandId) : Promise.resolve([])), [wsId, brandId])
   const [tab, setTab] = useState<Tab>('Overview')
   const [contactOpen, setContactOpen] = useState(false)
@@ -131,7 +132,7 @@ export function BrandDetail() {
           <div className="grid gap-6 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]">
             <Card className="overflow-hidden">
               <SectionHead title="Projects" count={projects.data?.length} />
-              {projects.data === null ? <Skeleton className="m-5 h-24" /> : projects.data.length ? <ProjectTable projects={projects.data} /> : projectEmpty}
+              {projects.data === null ? <Skeleton className="m-5 h-24" /> : projects.data.length ? <ProjectTable projects={projects.data} stats={stats.data ?? undefined} /> : projectEmpty}
             </Card>
             <Card className="overflow-hidden">
               <SectionHead title="Contacts" count={contacts.data?.length} action={<button onClick={() => setContactOpen(true)} className="text-sm font-medium text-action hover:underline">Add</button>} />
@@ -139,7 +140,7 @@ export function BrandDetail() {
             </Card>
           </div>
         )}
-        {tab === 'Projects' && <Card className="overflow-hidden">{projects.data === null ? <Skeleton className="m-5 h-24" /> : projects.data.length ? <ProjectTable projects={projects.data} /> : projectEmpty}</Card>}
+        {tab === 'Projects' && <Card className="overflow-hidden">{projects.data === null ? <Skeleton className="m-5 h-24" /> : projects.data.length ? <ProjectTable projects={projects.data} stats={stats.data ?? undefined} /> : projectEmpty}</Card>}
         {tab === 'Contacts' && (
           <Card className="overflow-hidden">
             <SectionHead title="Contacts" count={contacts.data?.length} action={<Button size="sm" variant="secondary" onClick={() => setContactOpen(true)}><Plus size={16} /> Add contact</Button>} />

@@ -75,6 +75,7 @@ export type PreviewRow = {
   embed_compatible: boolean | null
   status: PreviewStatus
   share_slug: string | null
+  published_at: string | null
   settings: Json
   created_by: string | null
   created_at: string
@@ -92,6 +93,40 @@ export type ContactRow = {
   created_by: string | null
   created_at: string
   updated_at: string
+}
+
+export type ResponseKind = 'view' | 'form' | 'feedback' | 'approval' | 'changes' | 'prize' | 'package' | 'quote' | 'chat' | 'screenshot' | 'comment'
+
+export type ResponseRow = {
+  id: string
+  workspace_id: string
+  preview_id: string
+  kind: ResponseKind
+  component_id: string | null
+  component_name: string | null
+  visitor_id: string | null
+  visitor_name: string | null
+  visitor_email: string | null
+  data: Json
+  status: 'new' | 'resolved'
+  created_at: string
+}
+
+export type EmailRow = {
+  id: string
+  workspace_id: string
+  preview_id: string
+  contact_id: string | null
+  to_email: string
+  to_name: string | null
+  subject: string
+  message: string
+  status: 'queued' | 'sent' | 'manual' | 'failed'
+  error: string | null
+  send_count: number
+  last_sent_at: string | null
+  created_by: string | null
+  created_at: string
 }
 
 export type Database = {
@@ -117,6 +152,8 @@ export type Database = {
       projects: Table<ProjectRow, 'name' | 'workspace_id' | 'brand_id'>
       previews: Table<PreviewRow, 'workspace_id' | 'project_id' | 'website_url'>
       contacts: Table<ContactRow, 'workspace_id' | 'full_name'>
+      preview_responses: Table<ResponseRow, 'workspace_id' | 'preview_id' | 'kind'>
+      preview_emails: Table<EmailRow, 'workspace_id' | 'preview_id' | 'to_email' | 'subject'>
     }
     Views: { [_ in never]: never }
     Functions: {
@@ -129,6 +166,20 @@ export type Database = {
           p_project_name?: string | null
         }
         Returns: string
+      }
+      get_shared_preview: { Args: { p_slug: string }; Returns: Json }
+      record_preview_response: {
+        Args: {
+          p_slug: string
+          p_kind: string
+          p_component_id?: string | null
+          p_component_name?: string | null
+          p_visitor_id?: string | null
+          p_visitor_name?: string | null
+          p_visitor_email?: string | null
+          p_data?: Json
+        }
+        Returns: undefined
       }
     }
     Enums: {

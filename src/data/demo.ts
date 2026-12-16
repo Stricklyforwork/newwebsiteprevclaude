@@ -1,4 +1,4 @@
-import type { BrandRow, ContactRow, PreviewRow, ProjectRow, WorkspaceRow } from '../lib/database.types'
+import type { BrandRow, ContactRow, EmailRow, PreviewRow, ProjectRow, ResponseRow, WorkspaceRow } from '../lib/database.types'
 
 const now = Date.now()
 const ago = (h: number) => new Date(now - h * 3600_000).toISOString()
@@ -31,21 +31,43 @@ export const demoProjects: ProjectRow[] = [
   project('p-3', 'b-3', 'Booking site', 'negotiating', 78),
 ]
 
-function preview(id: string, projectId: string, url: string, title: string, h: number): PreviewRow {
+function preview(id: string, projectId: string, url: string, title: string, h: number, published = false): PreviewRow {
   return {
     id, workspace_id: 'ws-1', project_id: projectId, label: 'Main concept', website_url: url, page_title: title,
-    favicon_url: null, embed_compatible: true, status: 'draft', share_slug: id, settings: {},
+    favicon_url: null, embed_compatible: true, status: published ? 'published' : 'draft', share_slug: `demo${id.replace('-', '')}link`, published_at: published ? ago(h - 1) : null, settings: {},
     created_by: 'demo-user', created_at: ago(h), updated_at: ago(h),
   }
 }
 
 export const demoPreviews: PreviewRow[] = [
-  preview('pv-1', 'p-1', 'https://diamondjewelrygallery.com', 'Diamond & Jewelry Gallery | Fine Jewelry', 28),
+  preview('pv-1', 'p-1', 'https://diamondjewelrygallery.com', 'Diamond & Jewelry Gallery | Fine Jewelry', 28, true),
   preview('pv-2', 'p-2', 'https://humbleabode.com', 'Humble Abode | Home Remodeling', 50),
-  preview('pv-3', 'p-3', 'https://oasiscryo.com', 'Oasis Cryo | Cryotherapy & Recovery', 78),
+  preview('pv-3', 'p-3', 'https://oasiscryo.com', 'Oasis Cryo | Cryotherapy & Recovery', 78, true),
 ]
 
 export const demoContacts: ContactRow[] = [
   { id: 'c-1', workspace_id: 'ws-1', brand_id: 'b-1', full_name: 'Maria Lopez', email: 'maria@diamondjewelrygallery.com', phone: '(555) 201-4410', role: 'Owner', created_by: 'demo-user', created_at: ago(29), updated_at: ago(29) },
   { id: 'c-2', workspace_id: 'ws-1', brand_id: 'b-3', full_name: 'Derek Shaw', email: 'derek@oasiscryo.com', phone: null, role: 'General manager', created_by: 'demo-user', created_at: ago(70), updated_at: ago(70) },
+]
+
+function response(id: string, previewId: string, kind: ResponseRow['kind'], h: number, extra: Partial<ResponseRow> = {}): ResponseRow {
+  return {
+    id, workspace_id: 'ws-1', preview_id: previewId, kind, component_id: null, component_name: null, visitor_id: 'v-1',
+    visitor_name: null, visitor_email: null, data: {}, status: 'new', created_at: ago(h), ...extra,
+  }
+}
+
+export const demoResponses: ResponseRow[] = [
+  response('r-1', 'pv-1', 'view', 20, { visitor_id: 'v-maria' }),
+  response('r-2', 'pv-1', 'view', 3, { visitor_id: 'v-maria' }),
+  response('r-3', 'pv-1', 'comment', 2.5, { visitor_name: 'Maria Lopez', visitor_email: 'maria@diamondjewelrygallery.com', data: { message: 'Love the new look. Can the logo be a little bigger?' } }),
+  response('r-4', 'pv-1', 'package', 2.4, { component_name: 'Packages', visitor_name: 'Maria Lopez', data: { choice: 'Growth', price: '$2,400' } }),
+  response('r-5', 'pv-3', 'view', 30, { visitor_id: 'v-derek' }),
+  response('r-6', 'pv-3', 'form', 29, { component_name: 'Contact form', visitor_name: 'Derek Shaw', visitor_email: 'derek@oasiscryo.com', data: { Name: 'Derek Shaw', Email: 'derek@oasiscryo.com', Message: 'Call me Thursday after 2.' }, status: 'resolved' }),
+  response('r-7', 'pv-3', 'approval', 26, { component_name: 'Approval', visitor_name: 'Derek Shaw', data: { signature: 'Derek Shaw' } }),
+]
+
+export const demoEmails: EmailRow[] = [
+  { id: 'e-1', workspace_id: 'ws-1', preview_id: 'pv-1', contact_id: 'c-1', to_email: 'maria@diamondjewelrygallery.com', to_name: 'Maria Lopez', subject: 'Your new website preview is ready', message: 'Hi Maria,\n\nI put together a preview of your new website. Take a look and tell me what you think.', status: 'sent', error: null, send_count: 1, last_sent_at: ago(27), created_by: 'demo-user', created_at: ago(27) },
+  { id: 'e-2', workspace_id: 'ws-1', preview_id: 'pv-3', contact_id: 'c-2', to_email: 'derek@oasiscryo.com', to_name: 'Derek Shaw', subject: 'Your new website preview is ready', message: 'Hi Derek,\n\nHere is the booking site concept we talked about.', status: 'sent', error: null, send_count: 2, last_sent_at: ago(31), created_by: 'demo-user', created_at: ago(76) },
 ]

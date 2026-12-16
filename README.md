@@ -4,6 +4,15 @@ A website presentation and sales platform for agencies. Paste a client's website
 
 ## What is in this build
 
+### Phase 4
+
+- Publish & Share: each preview gets a public link (`#/p/<slug>`) customers open without signing in. Turn the link on or off any time.
+- Everything a customer does on the link is stored in `preview_responses`: views, comments, form entries, feedback, approvals, change requests, prizes, package picks, quotes and chat messages.
+- Preview manager (`#/previews/<id>`): link, stage, views, visitors, responses, activity and the email log.
+- Feedback inbox and Analytics pages run on real data. The dashboard shows live activity, counts and sent emails with a Resend button.
+- Emails are logged in `preview_emails`. The `send-preview-email` edge function sends through Resend when the secrets `RESEND_API_KEY` and `EMAIL_FROM` are set on the Supabase project. Without them the app opens the user's own mail app with the message filled in.
+- Customers write only through two security definer functions, `get_shared_preview` and `record_preview_response`, which accept a published share slug. Tables stay locked to workspace members by row level security.
+
 ### Phase 3
 
 - Preview Studio components work. Click or drag any of 25 components (bars, buttons, popups, forms, spin wheel, scratch card, mystery boxes, pricing, calculator, proposals, chat, video, calendar, feedback and more) onto the site.

@@ -3,10 +3,12 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { cn } from '../lib/cn'
 import { readPref, writePref } from '../lib/storage'
 import { anchorsFor, nearestAnchor, uid, type Anchor, type Comment, type StudioComponent, type StudioDoc } from './model'
-import { WidgetBody, look, type Runtime } from './render/Widgets'
+import { WidgetBody, look, type Emitted, type Runtime } from './render/Widgets'
 
 export type StageMode = 'browse' | 'design' | 'feedback' | 'test' | 'customer'
 export type Device = 'desktop' | 'tablet' | 'mobile'
+
+export type StageResponse = { kind: Emitted; componentId: string; componentName: string; data: Record<string, string | number>; name?: string; email?: string }
 
 export const DRAG_TYPE = 'application/x-nwp-component'
 
@@ -26,6 +28,8 @@ type Props = {
   exitSignal?: number
   libraryDragging?: boolean
   onEvent?: (text: string) => void
+  /** Called when a visitor submits something in a live mode. */
+  onResponse?: (r: StageResponse) => void
   children: ReactNode
 }
 
@@ -129,7 +133,7 @@ export function Stage(props: Props) {
           mode={mode}
           selected={c.id === selectedId}
           dimmed={!!drag?.moved && drag.id === c.id}
-          rt={{ live, open, close: () => close(c.id) }}
+          rt={{ live, open, close: () => close(c.id), emit: (kind, data, who) => props.onResponse?.({ kind, componentId: c.id, componentName: c.name, data, ...who }) }}
           onPointerDown={(e) => {
             if (mode !== 'design') return
             e.stopPropagation()

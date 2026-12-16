@@ -7,7 +7,11 @@ import { BrandDetail } from './pages/BrandDetail'
 import { Brands } from './pages/Brands'
 import { Contacts } from './pages/Contacts'
 import { CustomerPreview } from './pages/CustomerPreview'
+import { Analytics } from './pages/Analytics'
 import { Dashboard } from './pages/Dashboard'
+import { Feedback } from './pages/Feedback'
+import { PreviewManager } from './pages/PreviewManager'
+import { SharedPreview } from './pages/SharedPreview'
 import { NewPreview } from './pages/NewPreview'
 import { NotFound } from './pages/NotFound'
 import { Projects } from './pages/Projects'
@@ -17,7 +21,7 @@ import { SignIn } from './pages/SignIn'
 import { StudioLayout } from './studio/StudioLayout'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider'
 
-const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings'])
+const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics'])
 
 function RequireAuth() {
   const { user, loading } = useAuth()
@@ -43,6 +47,8 @@ export default function App() {
       <HashRouter>
         <Routes>
           <Route path="/sign-in" element={<SignIn />} />
+          {/* Public customer link. No sign-in. */}
+          <Route path="/p/:slug" element={<SharedPreview />} />
           <Route element={<RequireAuth />}>
             {/* Preview Studio is full screen, outside the app navigation */}
             <Route path="/studio/:previewId" element={<StudioLayout />} />
@@ -53,6 +59,9 @@ export default function App() {
               <Route path="/brands" element={<Brands />} />
               <Route path="/brands/:brandId" element={<BrandDetail />} />
               <Route path="/projects" element={<Projects />} />
+              <Route path="/previews/:previewId" element={<PreviewManager />} />
+              <Route path="/feedback" element={<Feedback />} />
+              <Route path="/analytics" element={<Analytics />} />
               <Route path="/contacts" element={<Contacts />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/new" element={<NewPreview />} />

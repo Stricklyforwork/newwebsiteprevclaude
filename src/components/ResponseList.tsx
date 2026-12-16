@@ -1,0 +1,123 @@
+import { Check, CheckCheck, Eye, FileSignature, FormInput, Gift, Image, type LucideIcon, Mail, MessageCircle, MessageSquareText, Package, PencilLine, Calculator, RotateCcw, Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { deleteResponse, setResponseStatus, type ResponseWithPreview } from '../data/api'
+import type { ResponseKind } from '../lib/database.types'
+import { timeAgo } from '../lib/time'
+
+export const kindInfo: Record<ResponseKind, { label: string; icon: LucideIcon; color: string }> = {
+  view: { label: 'Viewed', icon: Eye, color: '#4285F4' },
+  form: { label: 'Form entry', icon: FormInput, color: '#4285F4' },
+  feedback: { label: 'Feedback', icon: MessageSquareText, color: '#FF6D00' },
+  comment: { label: 'Comment', icon: MessageSquareText, color: '#FF6D00' },
+  changes: { label: 'Change request', icon: PencilLine, color: '#EA4335' },
+  approval: { label: 'Approved', icon: FileSignature, color: '#34A853' },
+  prize: { label: 'Prize won', icon: Gift, color: '#9334E6' },
+  package: { label: 'Package picked', icon: Package, color: '#34A853' },
+  quote: { label: 'Quote built', icon: Calculator, color: '#34A853' },
+  chat: { label: 'Chat message', icon: MessageCircle, color: '#4285F4' },
+  screenshot: { label: 'Screenshot note', icon: Image, color: '#FF6D00' },
+}
+
+/** One short sentence for activity feeds. */
+export function describe(r: ResponseWithPreview): string {
+  const who = r.visitor_name || r.visitor_email || 'A visitor'
+  const d = (r.data ?? {}) as Record<string, unknown>
+  switch (r.kind) {
+    case 'view': return `${who} opened the preview`
+    case 'form': return `${who} filled in ${r.component_name ?? 'a form'}`
+    case 'feedback': return `${who} left feedback`
+    case 'comment': return `${who} left a comment`
+    case 'changes': return `${who} asked for changes`
+    case 'approval': return `${who} approved the design`
+    case 'prize': return `${who} won ${String(d.prize ?? 'a prize')}`
+    case 'package': return `${who} picked ${String(d.choice ?? 'a package')}`
+    case 'quote': return `${who} built a quote for ${String(d.total ?? '')}`.trim()
+    case 'chat': return `${who} sent a chat message`
+    case 'screenshot': return `${who} sent a screenshot note`
+  }
+}
+
+const ratingFace = ['', '🙁', '😐', '🙂', '😍']
+
+function Details({ r }: { r: ResponseWithPreview }) {
+  const entries = Object.entries((r.data ?? {}) as Record<string, unknown>).filter(([, v]) => v !== '' && v != null)
+  if (!entries.length) return null
+  const message = entries.find(([k]) => k === 'message')
+  const rest = entries.filter(([k]) => k !== 'message')
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      {message && <p className="rounded-sm bg-app px-3 py-2 text-sm whitespace-pre-wrap text-ink">{String(message[1])}</p>}
+      {rest.length > 0 && (
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[13px]">
+          {rest.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-ink-2 capitalize">{k}</dt>
+              <dd className="min-w-0 break-words text-ink">{k === 'rating' ? `${ratingFace[Number(v)] ?? ''} ${v} of 4` : String(v)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  )
+}
+
+/** Customer responses with resolve, reopen, reply and delete. */
+export function ResponseList({ items, onChanged, showPreview }: { items: ResponseWithPreview[]; onChanged: () => void; showPreview?: boolean }) {
+  async function act(fn: () => Promise<void>) {
+    await fn().catch(() => {})
+    onChanged()
+  }
+  return (
+    <ul className="divide-y divide-line">
+      {items.map((r) => {
+        const k = kindInfo[r.kind]
+        const done = r.status === 'resolved'
+        return (
+          <li key={r.id} className="flex gap-3 px-5 py-4">
+            <div className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full" style={{ backgroundColor: `${k.color}1A`, color: k.color }}>
+              <k.icon size={17} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-sm font-semibold text-ink">{r.visitor_name || r.visitor_email || 'Visitor'}</span>
+                <span className="rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ backgroundColor: `${k.color}1A`, color: k.color }}>{k.label}</span>
+                {done && (
+                  <span className="flex items-center gap-1 text-[11px] font-medium text-green-ink">
+                    <CheckCheck size={12} /> Resolved
+                  </span>
+                )}
+                <span className="text-xs text-ink-3">{timeAgo(r.created_at)}</span>
+              </div>
+              <div className="text-xs text-ink-2">
+                {r.visitor_name && r.visitor_email ? `${r.visitor_email} · ` : ''}
+                {r.component_name ? `${r.component_name}` : ''}
+                {showPreview && r.preview && (
+                  <>
+                    {r.component_name ? ' · ' : ''}
+                    <Link to={`/previews/${r.preview.id}`} className="font-medium text-action hover:underline">
+                      {r.preview.project?.brand?.name ?? r.preview.label}
+                    </Link>
+                  </>
+                )}
+              </div>
+              <Details r={r} />
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-medium">
+                <button onClick={() => act(() => setResponseStatus(r.id, done ? 'new' : 'resolved'))} className="flex items-center gap-1 text-action hover:underline">
+                  {done ? <RotateCcw size={13} /> : <Check size={13} />} {done ? 'Reopen' : 'Mark resolved'}
+                </button>
+                {r.visitor_email && (
+                  <a href={`mailto:${r.visitor_email}?subject=${encodeURIComponent('About your website preview')}`} className="flex items-center gap-1 text-action hover:underline">
+                    <Mail size={13} /> Reply
+                  </a>
+                )}
+                <button onClick={() => act(() => deleteResponse(r.id))} className="flex items-center gap-1 text-red-ink hover:underline">
+                  <Trash2 size={13} /> Delete
+                </button>
+              </div>
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}

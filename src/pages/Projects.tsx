@@ -1,4 +1,4 @@
-import { FolderKanban, Plus } from 'lucide-react'
+import { FolderKanban, PencilRuler, Plus } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { SiteIcon } from '../components/SiteIcon'
 import { StatusBadge } from '../components/StatusBadge'
@@ -6,7 +6,7 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
-import { listProjects, type ProjectSummary } from '../data/api'
+import { getStats, listProjects, type PreviewStats, type ProjectSummary } from '../data/api'
 import { timeAgo } from '../lib/time'
 import { hostOf } from '../lib/url'
 import { useAsync } from '../lib/useAsync'
@@ -18,6 +18,7 @@ export function Projects() {
   const navigate = useNavigate()
   const wsId = current?.id
   const { data, error } = useAsync(() => (wsId ? listProjects(wsId) : Promise.resolve([])), [wsId])
+  const stats = useAsync(() => (wsId ? getStats(wsId) : Promise.resolve<Record<string, PreviewStats>>({})), [wsId])
 
   return (
     <Page>
@@ -53,14 +54,14 @@ export function Projects() {
             }
           />
         ) : (
-          <ProjectTable projects={data} showBrand />
+          <ProjectTable projects={data} showBrand stats={stats.data ?? undefined} />
         )}
       </Card>
     </Page>
   )
 }
 
-export function ProjectTable({ projects, showBrand }: { projects: ProjectSummary[]; showBrand?: boolean }) {
+export function ProjectTable({ projects, showBrand, stats }: { projects: ProjectSummary[]; showBrand?: boolean; stats?: Record<string, PreviewStats> }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
@@ -70,13 +71,19 @@ export function ProjectTable({ projects, showBrand }: { projects: ProjectSummary
             {showBrand && <th className="hidden px-3 py-2.5 font-medium md:table-cell">Brand</th>}
             <th className="hidden px-3 py-2.5 font-medium sm:table-cell">Website</th>
             <th className="px-3 py-2.5 font-medium">Status</th>
-            <th className="hidden px-5 py-2.5 text-right font-medium lg:table-cell">Created</th>
+            <th className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">Views</th>
+            <th className="hidden px-3 py-2.5 text-right font-medium sm:table-cell">Responses</th>
+            <th className="hidden px-3 py-2.5 text-right font-medium lg:table-cell">Created</th>
+            <th className="px-5 py-2.5 text-right font-medium">
+              <span className="sr-only">Actions</span>
+            </th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
           {projects.map((p) => {
             const pv = p.previews[0]
-            const to = pv ? `/studio/${pv.id}` : '#'
+            const to = pv ? `/previews/${pv.id}` : '#'
+            const st = pv ? stats?.[pv.id] : undefined
             return (
               <tr key={p.id} className="hover:bg-hover">
                 <td className="px-5 py-3">
@@ -98,9 +105,24 @@ export function ProjectTable({ projects, showBrand }: { projects: ProjectSummary
                 )}
                 <td className="hidden max-w-[220px] truncate px-3 py-3 text-ink-2 sm:table-cell">{hostOf(pv?.website_url)}</td>
                 <td className="px-3 py-3">
-                  <StatusBadge status={p.status} />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge status={p.status} />
+                    {pv?.status === 'published' && <span className="rounded-full bg-[#E6F4EA] px-2 py-0.5 text-xs font-medium text-green-ink">Live</span>}
+                  </div>
                 </td>
-                <td className="hidden px-5 py-3 text-right text-ink-2 lg:table-cell">{timeAgo(p.created_at)}</td>
+                <td className="hidden px-3 py-3 text-right tabular-nums sm:table-cell">{st?.views ?? 0}</td>
+                <td className="hidden px-3 py-3 text-right tabular-nums sm:table-cell">
+                  {st?.responses ?? 0}
+                  {!!st?.open && <span className="ml-1.5 rounded-full bg-[#FEEFE3] px-1.5 py-0.5 text-[11px] font-semibold text-[#B45309]">{st.open} new</span>}
+                </td>
+                <td className="hidden px-3 py-3 text-right text-ink-2 lg:table-cell">{timeAgo(p.created_at)}</td>
+                <td className="px-5 py-3 text-right">
+                  {pv && (
+                    <Link to={`/studio/${pv.id}`} className="inline-flex items-center gap-1.5 rounded-sm px-2 py-1 text-[13px] font-medium text-action hover:bg-selected" aria-label={`Edit ${p.name} in Studio`}>
+                      <PencilRuler size={14} /> <span className="hidden md:inline">Studio</span>
+                    </Link>
+                  )}
+                </td>
               </tr>
             )
           })}

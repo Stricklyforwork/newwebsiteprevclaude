@@ -1,4 +1,5 @@
-import { Activity, ArrowRight, Building2, Eye, FileSignature, Globe, MessageSquareText, Package, Plus, Send } from 'lucide-react'
+import { Activity, ArrowRight, Building2, ChartColumn, Globe, Mail, MessageSquareText, Plus, Share2, Users } from 'lucide-react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { CreatePreviewBox } from '../components/CreatePreviewBox'
@@ -7,22 +8,33 @@ import { StatusBadge } from '../components/StatusBadge'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
-import { listBrands, listProjects } from '../data/api'
+import { EmailList } from '../components/EmailList'
+import { describe, kindInfo } from '../components/ResponseList'
+import { ShareDialog, type ShareTarget } from '../components/ShareDialog'
+import { getStats, listEmails, listProjects, listResponses, type PreviewStats } from '../data/api'
+import type { ProjectStatus } from '../lib/database.types'
 import { timeAgo } from '../lib/time'
 import { hostOf } from '../lib/url'
 import { useAsync } from '../lib/useAsync'
 import { Page, PageHeader } from '../layout/PageHeader'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 
-const pipeline = ['Draft', 'Sent', 'Viewed', 'Negotiating', 'Accepted', 'Paid']
+const pipeline: [ProjectStatus, string][] = [
+  ['draft', 'Draft'],
+  ['in_review', 'In review'],
+  ['sent', 'Sent'],
+  ['negotiating', 'Negotiating'],
+  ['won', 'Won'],
+  ['lost', 'Lost'],
+]
 
 const quickActions = [
   { label: 'Create preview', icon: Plus, to: '/new' },
   { label: 'Add brand', icon: Building2, to: '/brands?new=1' },
-  { label: 'Send proposal', icon: Send, to: '/proposals' },
   { label: 'Review feedback', icon: MessageSquareText, to: '/feedback' },
-  { label: 'Create product', icon: Package, to: '/products' },
-  { label: 'View active visitors', icon: Eye, to: '/analytics' },
+  { label: 'Add contact', icon: Users, to: '/contacts' },
+  { label: 'All projects', icon: Globe, to: '/projects' },
+  { label: 'View analytics', icon: ChartColumn, to: '/analytics' },
 ]
 
 export function Dashboard() {
@@ -31,16 +43,20 @@ export function Dashboard() {
   const first = user?.name.split(' ')[0]
   const wsId = current?.id
   const projects = useAsync(() => (wsId ? listProjects(wsId) : Promise.resolve([])), [wsId])
-  const brands = useAsync(() => (wsId ? listBrands(wsId) : Promise.resolve([])), [wsId])
+  const stats = useAsync(() => (wsId ? getStats(wsId) : Promise.resolve<Record<string, PreviewStats>>({})), [wsId])
+  const activity = useAsync(() => (wsId ? listResponses(wsId, { withViews: true, limit: 8 }) : Promise.resolve([])), [wsId])
+  const emails = useAsync(() => (wsId ? listEmails(wsId) : Promise.resolve([])), [wsId])
+  const [share, setShare] = useState<ShareTarget | null>(null)
 
+  const all = Object.values(stats.data ?? {})
+  const liveCount = projects.data?.reduce((n, p) => n + p.previews.filter((v) => v.status === 'published').length, 0)
   const previewCount = projects.data?.reduce((n, p) => n + p.previews.length, 0)
-  const weekAgo = Date.now() - 7 * 86400_000
-  const addedThisWeek = projects.data?.filter((p) => new Date(p.created_at).getTime() > weekAgo).length ?? 0
+  const openCount = stats.data ? all.reduce((n, s) => n + s.open, 0) : undefined
   const metrics = [
-    { label: 'Active previews', value: previewCount, note: `${addedThisWeek} added this week`, color: '#4285F4' },
-    { label: 'Brands', value: brands.data?.length, note: 'Customers and prospects', color: '#34A853' },
-    { label: 'Open proposals', value: '$0', note: 'Proposals arrive next', color: '#9334E6' },
-    { label: 'Won revenue', value: '$0', note: '0 sales', color: '#FF6D00' },
+    { label: 'Previews', value: previewCount, note: `${liveCount ?? 0} with a live link`, color: '#4285F4', to: '/projects' },
+    { label: 'Views', value: stats.data ? all.reduce((n, s) => n + s.views, 0) : undefined, note: 'Times customers opened a link', color: '#34A853', to: '/analytics' },
+    { label: 'Needs reply', value: openCount, note: 'Open customer responses', color: '#FF6D00', to: '/feedback' },
+    { label: 'Emails sent', value: emails.data?.reduce((n, e) => n + e.send_count, 0), note: `${emails.data?.length ?? 0} recipients`, color: '#9334E6', to: '/projects' },
   ]
   const recent = projects.data?.slice(0, 5)
 
@@ -54,7 +70,7 @@ export function Dashboard() {
 
       <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {metrics.map((m) => (
-          <Card key={m.label} className="p-4">
+          <Link key={m.label} to={m.to} className="rounded-md border border-line bg-surface p-4 transition-colors hover:border-line-strong">
             <div className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
               <span className="size-2 rounded-full" style={{ backgroundColor: m.color }} />
               {m.label}
@@ -63,7 +79,7 @@ export function Dashboard() {
               {m.value === undefined ? <Skeleton className="h-8 w-12" /> : m.value}
             </div>
             <div className="mt-1 text-xs text-ink-2">{m.note}</div>
-          </Card>
+          </Link>
         ))}
       </div>
 
@@ -98,25 +114,51 @@ export function Dashboard() {
               <ul className="divide-y divide-line">
                 {recent.map((p) => {
                   const pv = p.previews[0]
+                  const st = pv ? stats.data?.[pv.id] : undefined
                   return (
-                    <li key={p.id}>
-                      <Link to={pv ? `/studio/${pv.id}` : '/projects'} className="flex items-center gap-3 px-5 py-3 hover:bg-hover">
+                    <li key={p.id} className="flex items-center gap-2 px-5 py-3 hover:bg-hover">
+                      <Link to={pv ? `/previews/${pv.id}` : '/projects'} className="flex min-w-0 flex-1 items-center gap-3">
                         <SiteIcon src={pv?.favicon_url} name={p.brand?.name ?? p.name} />
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-semibold text-ink">{p.brand?.name ?? 'No brand'}</div>
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-semibold text-ink">{p.brand?.name ?? 'No brand'}</span>
+                            <StatusBadge status={p.status} />
+                          </div>
                           <div className="truncate text-[13px] text-ink-2">
-                            {p.name} · {hostOf(pv?.website_url)}
+                            {hostOf(pv?.website_url)} · {st?.views ?? 0} views · {st?.responses ?? 0} responses · {timeAgo(p.created_at)}
                           </div>
                         </div>
-                        <div className="hidden text-right sm:block">
-                          <StatusBadge status={p.status} />
-                          <div className="mt-1 text-xs text-ink-3">{timeAgo(p.created_at)}</div>
-                        </div>
                       </Link>
+                      {!!st?.open && <span className="hidden shrink-0 rounded-full bg-[#FEEFE3] px-2 py-0.5 text-[11px] font-semibold text-[#B45309] sm:inline">{st.open} new</span>}
+                      {pv && (
+                        <button
+                          onClick={() => setShare({ id: pv.id, share_slug: pv.share_slug, status: pv.status, project_id: p.id, workspace_id: p.workspace_id, brandId: p.brand?.id, brandName: p.brand?.name ?? p.name })}
+                          className="flex shrink-0 items-center gap-1.5 rounded-sm px-2.5 py-1.5 text-[13px] font-medium text-action hover:bg-selected"
+                          aria-label={`Share ${p.brand?.name ?? p.name}`}
+                        >
+                          <Share2 size={14} /> <span className="hidden sm:inline">{pv.status === 'published' ? 'Share' : 'Publish'}</span>
+                        </button>
+                      )}
                     </li>
                   )
                 })}
               </ul>
+            )}
+          </Card>
+
+          <Card className="overflow-hidden">
+            <div className="flex items-center gap-2 border-b border-line px-5 py-3.5">
+              <Mail size={16} className="text-ink-2" />
+              <h2 className="font-sans text-base font-semibold tracking-normal">Sent emails</h2>
+            </div>
+            {emails.data === null ? (
+              <div className="p-5">
+                <Skeleton className="h-10 w-full" />
+              </div>
+            ) : emails.data.length === 0 ? (
+              <p className="px-5 py-6 text-sm text-ink-2">No emails yet. Press Publish or Share on a project above to email the link. Each email shows here with a Resend button.</p>
+            ) : (
+              <EmailList items={emails.data.slice(0, 5)} onChanged={emails.reload} showPreview />
             )}
           </Card>
 
@@ -145,34 +187,74 @@ export function Dashboard() {
             </span>
             <h2 className="font-sans text-base font-semibold tracking-normal">Live activity</h2>
           </div>
-          <EmptyState
-            icon={Activity}
-            tone="#34A853"
-            title="Quiet for now"
-            body="When customers open a preview, comment or accept a proposal, you will see it here in real time. Each item links to the record."
-          />
+          {activity.data === null ? (
+            <div className="space-y-3 p-5">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} className="h-8 w-full" />
+              ))}
+            </div>
+          ) : activity.data.length === 0 ? (
+            <EmptyState
+              icon={Activity}
+              tone="#34A853"
+              title="Quiet for now"
+              body="When customers open a preview, comment, fill in a form or approve a design, you will see it here. Each item links to the preview."
+            />
+          ) : (
+            <ul className="divide-y divide-line">
+              {activity.data.map((r) => {
+                const k = kindInfo[r.kind]
+                return (
+                  <li key={r.id}>
+                    <Link to={r.preview ? `/previews/${r.preview.id}` : '/feedback'} className="flex gap-3 px-5 py-3 hover:bg-hover">
+                      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full" style={{ backgroundColor: `${k.color}1A`, color: k.color }}>
+                        <k.icon size={14} />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm text-ink">{describe(r)}</span>
+                        <span className="block truncate text-xs text-ink-2">
+                          {r.preview?.project?.brand?.name ?? 'Preview'} · {timeAgo(r.created_at)}
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </Card>
       </div>
 
       <Card className="mt-6 p-5">
         <div className="flex items-center justify-between">
           <h2 className="font-sans text-base font-semibold tracking-normal">Sales pipeline</h2>
-          <Link to="/proposals" className="flex items-center gap-1 text-sm font-medium text-action hover:underline">
-            Proposals <ArrowRight size={14} />
+          <Link to="/projects" className="flex items-center gap-1 text-sm font-medium text-action hover:underline">
+            Projects <ArrowRight size={14} />
           </Link>
         </div>
         <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-6">
-          {pipeline.map((stage) => (
-            <div key={stage} className="rounded-sm bg-app px-3 py-3">
-              <div className="text-xs font-medium text-ink-2">{stage}</div>
-              <div className="mt-1 font-display text-xl font-semibold">0</div>
+          {pipeline.map(([id, label]) => (
+            <div key={id} className="rounded-sm bg-app px-3 py-3">
+              <div className="text-xs font-medium text-ink-2">{label}</div>
+              <div className="mt-1 font-display text-xl font-semibold">{projects.data?.filter((p) => p.status === id).length ?? 0}</div>
             </div>
           ))}
         </div>
-        <p className="mt-3 flex items-center gap-1.5 text-xs text-ink-2">
-          <FileSignature size={14} /> Proposals move through these stages as customers view, negotiate and pay.
-        </p>
+        <p className="mt-3 text-xs text-ink-2">A project moves to Sent when you email the link. Change the stage any time from the preview manager.</p>
       </Card>
+
+      {share && (
+        <ShareDialog
+          open
+          onClose={() => {
+            setShare(null)
+            projects.reload()
+            emails.reload()
+          }}
+          preview={share}
+          onChanged={() => {}}
+        />
+      )}
     </Page>
   )
 }

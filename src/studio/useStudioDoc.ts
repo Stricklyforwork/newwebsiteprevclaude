@@ -46,6 +46,17 @@ export function useStudioDoc(previewId: string, initial: StudioDoc) {
     [previewId],
   )
 
+  /** Save right now, for example just before publishing. */
+  const flush = useCallback(async () => {
+    window.clearTimeout(timer.current)
+    try {
+      await updatePreview(previewId, { settings: latest.current as unknown as Json })
+      setSave('saved')
+    } catch {
+      setSave('error')
+    }
+  }, [previewId])
+
   const commit = useCallback(
     (next: StudioDoc, opts: { history?: boolean } = {}) => {
       if (opts.history !== false) {
@@ -99,6 +110,7 @@ export function useStudioDoc(previewId: string, initial: StudioDoc) {
     canUndo: past.current.length > 0,
     canRedo: future.current.length > 0,
     save,
+    flush,
   }
 }
 

@@ -1,0 +1,202 @@
+import { Check, Copy, ExternalLink, Link2, Mail, Send } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { listContacts, sendPreviewEmail, setPublished, shareUrl, type ContactWithBrand } from '../data/api'
+import type { PreviewRow } from '../lib/database.types'
+import { useAuth } from '../auth/AuthProvider'
+import { Button } from './ui/Button'
+import { Dialog } from './ui/Dialog'
+import { Field } from './ui/Field'
+
+export type ShareTarget = Pick<PreviewRow, 'id' | 'share_slug' | 'status' | 'project_id' | 'workspace_id'> & { brandId?: string | null; brandName: string }
+
+/** Publish a preview, copy its link and email it to a customer. */
+export function ShareDialog({
+  open,
+  onClose,
+  preview,
+  onChanged,
+}: {
+  open: boolean
+  onClose: () => void
+  preview: ShareTarget
+  /** Called after publish state or the email log changes. */
+  onChanged: (patch: { status: PreviewRow['status']; share_slug: string }) => void
+}) {
+  const { user } = useAuth()
+  const [status, setStatus] = useState(preview.status)
+  const [slug, setSlug] = useState(preview.share_slug)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [contacts, setContacts] = useState<ContactWithBrand[]>([])
+  const [contactId, setContactId] = useState<string | null>(null)
+  const [to, setTo] = useState('')
+  const [name, setName] = useState('')
+  const [subject, setSubject] = useState('')
+  const [message, setMessage] = useState('')
+  const [sending, setSending] = useState(false)
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const live = status === 'published'
+  const link = slug ? shareUrl(slug) : ''
+
+  useEffect(() => {
+    if (!open) return
+    setStatus(preview.status)
+    setSlug(preview.share_slug)
+    setNotice(null)
+    setCopied(false)
+    setTo('')
+    setName('')
+    setContactId(null)
+    setSubject(`Your new website preview is ready`)
+    setMessage(`Hi,\n\nI put together a preview of the new ${preview.brandName} website. Click the link to look around. You can leave comments right on the page.\n\nThanks,\n${user?.name ?? ''}`.trim())
+    listContacts(preview.workspace_id)
+      .then((all) => setContacts(all.filter((c) => c.email).sort((a, b) => Number(b.brand_id === preview.brandId) - Number(a.brand_id === preview.brandId))))
+      .catch(() => setContacts([]))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, preview.id])
+
+  async function publish(on: boolean) {
+    setBusy(true)
+    setNotice(null)
+    try {
+      const s = await setPublished({ id: preview.id, share_slug: slug }, on)
+      setSlug(s)
+      setStatus(on ? 'published' : 'draft')
+      onChanged({ status: on ? 'published' : 'draft', share_slug: s })
+    } catch (e) {
+      setNotice({ ok: false, text: e instanceof Error ? e.message : 'Could not update the link' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function copy() {
+    navigator.clipboard?.writeText(link).then(
+      () => {
+        setCopied(true)
+        window.setTimeout(() => setCopied(false), 2000)
+      },
+      () => setNotice({ ok: false, text: 'Copy did not work. Select the link and copy by hand.' }),
+    )
+  }
+
+  function pick(c: ContactWithBrand) {
+    setContactId(c.id)
+    setTo(c.email ?? '')
+    setName(c.full_name)
+    const first = c.full_name.split(' ')[0]
+    setMessage((m) => m.replace(/^Hi[^,\n]*,/, `Hi ${first},`))
+  }
+
+  async function send(e: FormEvent) {
+    e.preventDefault()
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to.trim())) {
+      setNotice({ ok: false, text: 'Enter a valid email address.' })
+      return
+    }
+    setSending(true)
+    setNotice(null)
+    try {
+      const res = await sendPreviewEmail({
+        workspaceId: preview.workspace_id,
+        preview: { id: preview.id, share_slug: slug, project_id: preview.project_id },
+        toEmail: to,
+        toName: name,
+        contactId,
+        subject,
+        message,
+      })
+      setStatus('published')
+      onChanged({ status: 'published', share_slug: slug ?? '' })
+      if (res.how === 'manual' && res.mailto) {
+        window.location.href = res.mailto
+        setNotice({ ok: true, text: `Your mail app opened with the message to ${to.trim()}. Press send there. The email is logged in the preview manager.` })
+      } else {
+        setNotice({ ok: true, text: `Sent to ${to.trim()}.` })
+      }
+    } catch (err) {
+      setNotice({ ok: false, text: err instanceof Error ? err.message : 'The email did not send' })
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Publish & Share" description={`${preview.brandName} preview`}>
+      <div className="space-y-5">
+        <section className="rounded-md border border-line p-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2 text-sm">
+              <span className={`size-2 shrink-0 rounded-full ${live ? 'bg-green' : 'bg-ink-3'}`} />
+              <span className="font-semibold text-ink">{live ? 'Link is live' : 'Not published'}</span>
+            </div>
+            <Button size="sm" variant={live ? 'secondary' : 'primary'} disabled={busy} onClick={() => publish(!live)}>
+              {live ? 'Turn link off' : 'Publish'}
+            </Button>
+          </div>
+          <p className="mt-1 text-xs text-ink-2">
+            {live ? 'Anyone with this link sees the preview. No login needed.' : 'Publish to get a link your customer opens without logging in.'}
+          </p>
+          {live && link && (
+            <div className="mt-3 flex items-center gap-2">
+              <div className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-sm border border-line bg-app px-2.5 text-[13px] text-ink">
+                <Link2 size={14} className="shrink-0 text-ink-3" />
+                <input readOnly value={link} aria-label="Share link" className="min-w-0 flex-1 bg-transparent outline-none" onFocus={(e) => e.currentTarget.select()} />
+              </div>
+              <Button size="sm" variant="secondary" onClick={copy}>
+                {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy'}
+              </Button>
+              <a href={link} target="_blank" rel="noreferrer" aria-label="Open link" className="grid size-8 shrink-0 place-items-center rounded-sm text-ink-2 hover:bg-hover">
+                <ExternalLink size={15} />
+              </a>
+            </div>
+          )}
+        </section>
+
+        <form onSubmit={send} className="space-y-3">
+          <h3 className="flex items-center gap-2 font-sans text-sm font-semibold tracking-normal text-ink">
+            <Mail size={15} /> Email the link
+          </h3>
+          {contacts.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {contacts.slice(0, 6).map((c) => (
+                <button
+                  type="button"
+                  key={c.id}
+                  onClick={() => pick(c)}
+                  className={`rounded-full border px-2.5 py-1 text-xs font-medium ${contactId === c.id ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover'}`}
+                >
+                  {c.full_name}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="To" type="email" required placeholder="customer@business.com" value={to} onChange={(e) => { setTo(e.target.value); setContactId(null) }} />
+            <Field label="Name" placeholder="Optional" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <Field label="Subject" required value={subject} onChange={(e) => setSubject(e.target.value)} />
+          <div>
+            <label htmlFor="share-message" className="mb-1.5 block text-[13px] font-medium text-ink">Message</label>
+            <textarea
+              id="share-message"
+              rows={5}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              className="w-full rounded-sm border border-line bg-surface px-3 py-2 text-sm text-ink hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none"
+            />
+            <p className="mt-1 text-xs text-ink-2">The preview link is added under your message.</p>
+          </div>
+          {notice && <p className={`rounded-sm px-3 py-2 text-sm ${notice.ok ? 'bg-[#E6F4EA] text-green-ink' : 'bg-[#FCE8E6] text-red-ink'}`} role="status">{notice.text}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose}>Close</Button>
+            <Button type="submit" disabled={sending}>
+              <Send size={15} /> {sending ? 'Sending…' : live ? 'Send email' : 'Publish and send'}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </Dialog>
+  )
+}
