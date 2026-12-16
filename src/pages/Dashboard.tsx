@@ -1,17 +1,18 @@
-import { Activity, ArrowRight, Building2, Eye, FileSignature, Globe, MessageSquareText, Package, Plus, Search, Send } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Activity, ArrowRight, Building2, Eye, FileSignature, Globe, MessageSquareText, Package, Plus, Send } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
-import { Button } from '../components/ui/Button'
+import { CreatePreviewBox } from '../components/CreatePreviewBox'
+import { SiteIcon } from '../components/SiteIcon'
+import { StatusBadge } from '../components/StatusBadge'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
+import { Skeleton } from '../components/ui/Skeleton'
+import { listBrands, listProjects } from '../data/api'
+import { timeAgo } from '../lib/time'
+import { hostOf } from '../lib/url'
+import { useAsync } from '../lib/useAsync'
 import { Page, PageHeader } from '../layout/PageHeader'
-
-const metrics = [
-  { label: 'Active previews', value: '0', note: 'Create one to start', color: '#4285F4' },
-  { label: 'Engaged prospects', value: '0', note: 'Views from customers', color: '#34A853' },
-  { label: 'Open proposals', value: '$0', note: '0 proposals', color: '#9334E6' },
-  { label: 'Won revenue', value: '$0', note: '0 sales', color: '#FF6D00' },
-]
+import { useWorkspace } from '../workspace/WorkspaceProvider'
 
 const pipeline = ['Draft', 'Sent', 'Viewed', 'Negotiating', 'Accepted', 'Paid']
 
@@ -26,39 +27,30 @@ const quickActions = [
 
 export function Dashboard() {
   const { user } = useAuth()
-  const navigate = useNavigate()
+  const { current } = useWorkspace()
   const first = user?.name.split(' ')[0]
+  const wsId = current?.id
+  const projects = useAsync(() => (wsId ? listProjects(wsId) : Promise.resolve([])), [wsId])
+  const brands = useAsync(() => (wsId ? listBrands(wsId) : Promise.resolve([])), [wsId])
+
+  const previewCount = projects.data?.reduce((n, p) => n + p.previews.length, 0)
+  const weekAgo = Date.now() - 7 * 86400_000
+  const addedThisWeek = projects.data?.filter((p) => new Date(p.created_at).getTime() > weekAgo).length ?? 0
+  const metrics = [
+    { label: 'Active previews', value: previewCount, note: `${addedThisWeek} added this week`, color: '#4285F4' },
+    { label: 'Brands', value: brands.data?.length, note: 'Customers and prospects', color: '#34A853' },
+    { label: 'Open proposals', value: '$0', note: 'Proposals arrive next', color: '#9334E6' },
+    { label: 'Won revenue', value: '$0', note: '0 sales', color: '#FF6D00' },
+  ]
+  const recent = projects.data?.slice(0, 5)
 
   return (
     <Page>
-      <PageHeader
-        title="Dashboard"
-        summary={first ? `Good to see you, ${first}. Here is where things stand.` : undefined}
-        actions={
-          <>
-            <label className="relative hidden sm:block">
-              <span className="sr-only">Search</span>
-              <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" />
-              <input
-                placeholder="Search brands and projects"
-                className="h-10 w-64 rounded-sm border border-line bg-surface pr-3 pl-9 text-sm placeholder:text-ink-3 focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none"
-              />
-            </label>
-            <select
-              aria-label="Date range"
-              className="h-10 rounded-sm border border-line bg-surface px-3 text-sm text-ink focus:border-action focus:outline-none"
-              defaultValue="30"
-            >
-              <option value="7">Last 7 days</option>
-              <option value="30">Last 30 days</option>
-              <option value="90">Last 90 days</option>
-            </select>
-            <Button onClick={() => navigate('/new')}>
-              <Plus size={18} /> New Preview
-            </Button>
-          </>
-        }
-      />
+      <PageHeader title="Dashboard" summary={first ? `Good to see you, ${first}. Here is where things stand.` : undefined} />
+
+      <div className="mt-6">
+        <CreatePreviewBox />
+      </div>
 
       <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {metrics.map((m) => (
@@ -67,7 +59,9 @@ export function Dashboard() {
               <span className="size-2 rounded-full" style={{ backgroundColor: m.color }} />
               {m.label}
             </div>
-            <div className="mt-2 font-display text-[28px] leading-8 font-semibold">{m.value}</div>
+            <div className="mt-2 font-display text-[28px] leading-8 font-semibold">
+              {m.value === undefined ? <Skeleton className="h-8 w-12" /> : m.value}
+            </div>
             <div className="mt-1 text-xs text-ink-2">{m.note}</div>
           </Card>
         ))}
@@ -82,16 +76,48 @@ export function Dashboard() {
                 View all
               </Link>
             </div>
-            <EmptyState
-              icon={Globe}
-              title="Create your first website preview"
-              body="Paste the URL of a website you built. You will see it inside the Preview Studio right away, then add pricing, offers and forms around it."
-              actions={
-                <Button onClick={() => navigate('/new')}>
-                  <Plus size={18} /> New Preview
-                </Button>
-              }
-            />
+            {recent === undefined || recent === null ? (
+              <div className="space-y-3 p-5">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="flex items-center gap-3">
+                    <Skeleton className="size-10" />
+                    <div className="flex-1 space-y-2">
+                      <Skeleton className="h-4 w-1/3" />
+                      <Skeleton className="h-3 w-1/4" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : recent.length === 0 ? (
+              <EmptyState
+                icon={Globe}
+                title="No previews yet"
+                body="Paste a website link in the box above. You will see it inside the Preview Studio right away, then add pricing, offers and forms around it."
+              />
+            ) : (
+              <ul className="divide-y divide-line">
+                {recent.map((p) => {
+                  const pv = p.previews[0]
+                  return (
+                    <li key={p.id}>
+                      <Link to={pv ? `/studio/${pv.id}` : '/projects'} className="flex items-center gap-3 px-5 py-3 hover:bg-hover">
+                        <SiteIcon src={pv?.favicon_url} name={p.brand?.name ?? p.name} />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-semibold text-ink">{p.brand?.name ?? 'No brand'}</div>
+                          <div className="truncate text-[13px] text-ink-2">
+                            {p.name} · {hostOf(pv?.website_url)}
+                          </div>
+                        </div>
+                        <div className="hidden text-right sm:block">
+                          <StatusBadge status={p.status} />
+                          <div className="mt-1 text-xs text-ink-3">{timeAgo(p.created_at)}</div>
+                        </div>
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </Card>
 
           <Card className="p-5">

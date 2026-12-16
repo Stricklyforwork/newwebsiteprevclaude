@@ -1,14 +1,20 @@
-import { ArrowRight, Check, Globe } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, Globe, Loader2 } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
+import { Field } from '../components/ui/Field'
+import { createPreview, inspectUrl, listBrands, type SiteInfo } from '../data/api'
 import { cn } from '../lib/cn'
+import { hostOf, normalizeUrl, suggestBrandName } from '../lib/url'
+import { useAsync } from '../lib/useAsync'
+import { useWorkspace } from '../workspace/WorkspaceProvider'
 
 export const creationSteps = ['Website', 'Customize', 'Sales & Pitch', 'Review & Share']
 
 /** Persistent progress indicator for preview creation (spec section 07). */
-export function StepIndicator({ active, compact }: { active: number; compact?: boolean }) {
+export function StepIndicator({ active, compact, nowrap }: { active: number; compact?: boolean; nowrap?: boolean }) {
   return (
-    <ol className={cn('flex flex-wrap items-center', compact ? 'gap-2' : 'gap-3')}>
+    <ol className={cn('flex items-center', nowrap ? 'flex-nowrap whitespace-nowrap' : 'flex-wrap', compact ? 'gap-2' : 'gap-3')}>
       {creationSteps.map((label, i) => {
         const done = i < active
         const current = i === active
@@ -32,40 +38,184 @@ export function StepIndicator({ active, compact }: { active: number; compact?: b
   )
 }
 
+const NEW_BRAND = '__new__'
+
 export function NewPreview() {
+  const { current } = useWorkspace()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const wsId = current?.id
+  const brands = useAsync(() => (wsId ? listBrands(wsId) : Promise.resolve([])), [wsId])
+
+  const [url, setUrl] = useState(params.get('url') ?? '')
+  const [brandId, setBrandId] = useState(params.get('brand') ?? NEW_BRAND)
+  const [brandName, setBrandName] = useState('')
+  const [brandTouched, setBrandTouched] = useState(false)
+  const [projectName, setProjectName] = useState('Website redesign')
+  const [site, setSite] = useState<SiteInfo | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const lastChecked = useRef('')
+
+  // Pre-select an existing brand whose website matches the URL
+  useEffect(() => {
+    const host = hostOf(normalizeUrl(url) ?? '')
+    if (!host || !brands.data || params.get('brand')) return
+    const match = brands.data.find((b) => hostOf(b.website_url) === host)
+    if (match) setBrandId(match.id)
+  }, [url, brands.data, params])
+
+  async function check() {
+    const normalized = normalizeUrl(url)
+    if (!normalized || normalized === lastChecked.current) return
+    lastChecked.current = normalized
+    setChecking(true)
+    setSite(null)
+    const host = hostOf(normalized)
+    if (!brandTouched) setBrandName(suggestBrandName({ host }))
+    try {
+      const info = await inspectUrl(normalized)
+      setSite(info)
+      if (!brandTouched) setBrandName(suggestBrandName({ siteName: info.siteName, title: info.title, host }))
+    } catch {
+      setSite(null)
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  useEffect(() => {
+    if (params.get('url')) check()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    const normalized = normalizeUrl(url)
+    if (!normalized) {
+      setError('Enter a website address, like yourclientsite.com')
+      return
+    }
+    if (!wsId) return
+    setBusy(true)
+    setError(null)
+    try {
+      const id = await createPreview({
+        workspaceId: wsId,
+        url: site?.finalUrl ?? normalized,
+        brandId: brandId === NEW_BRAND ? null : brandId,
+        brandName: brandId === NEW_BRAND ? brandName || suggestBrandName({ host: hostOf(normalized) }) : null,
+        projectName,
+      })
+      navigate(`/studio/${id}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create the preview')
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="mx-auto flex min-h-full max-w-2xl flex-col px-4 py-10">
       <StepIndicator active={0} />
-      <div className="mt-10 rounded-lg border border-line bg-surface p-8 shadow-card">
+      <form onSubmit={submit} className="mt-8 rounded-lg border border-line bg-surface p-6 shadow-card sm:p-8">
         <h1 className="text-page">Create a new website preview</h1>
         <p className="mt-2 text-[15px] text-ink-2">Enter the website you would like to present to your customer.</p>
+
         <label className="mt-6 block text-[13px] font-medium" htmlFor="url">
           Website URL
         </label>
         <div className="relative mt-1.5">
-          <Globe size={18} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" />
+          <Globe size={18} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-3" />
           <input
             id="url"
-            disabled
-            placeholder="https://yourclientsite.com"
-            className="h-12 w-full rounded-sm border border-line bg-app pr-3 pl-10 text-[15px] placeholder:text-ink-3"
+            value={url}
+            onChange={(e) => {
+              setUrl(e.target.value)
+              setError(null)
+            }}
+            onBlur={check}
+            autoFocus
+            inputMode="url"
+            placeholder="yourclientsite.com"
+            required
+            className="h-12 w-full rounded-sm border border-line bg-surface pr-3 pl-11 text-[15px] placeholder:text-ink-3 hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none"
           />
         </div>
-        <p className="mt-2 text-xs text-ink-2">
-          Preview creation arrives in the next build. You will paste a URL, click Continue and land in the Preview Studio.{' '}
-          <Link to="/studio/sample" className="font-medium text-action hover:underline">
-            See the Studio layout
-          </Link>
-        </p>
+        <SiteCheck checking={checking} site={site} />
+
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="brand" className="mb-1.5 block text-[13px] font-medium">
+              Brand
+            </label>
+            <select
+              id="brand"
+              value={brandId}
+              onChange={(e) => setBrandId(e.target.value)}
+              className="h-10 w-full rounded-sm border border-line bg-surface px-3 text-[15px] hover:border-line-strong focus:border-action focus:outline-none"
+            >
+              <option value={NEW_BRAND}>+ New brand</option>
+              {brands.data?.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {brandId === NEW_BRAND ? (
+            <Field
+              label="Brand name"
+              value={brandName}
+              onChange={(e) => {
+                setBrandName(e.target.value)
+                setBrandTouched(true)
+              }}
+              placeholder="Filled in from the website"
+            />
+          ) : (
+            <div className="hidden sm:block" />
+          )}
+          <Field label="Project name" value={projectName} onChange={(e) => setProjectName(e.target.value)} className="sm:col-span-2" />
+        </div>
+
+        {error && <p role="alert" className="mt-4 rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
+
         <div className="mt-6 flex items-center justify-between gap-3">
           <Link to="/dashboard" className="text-sm font-medium text-ink-2 hover:text-ink">
             Cancel
           </Link>
-          <Button disabled>
+          <Button type="submit" disabled={busy || !url.trim()}>
+            {busy && <Loader2 size={16} className="animate-spin" />}
             Continue to Preview <ArrowRight size={16} />
           </Button>
         </div>
-      </div>
+      </form>
+      <p className="mt-4 text-center text-xs text-ink-2">Pricing, forms, offers and contacts are all optional. Add them in the Studio when you are ready.</p>
     </div>
+  )
+}
+
+function SiteCheck({ checking, site }: { checking: boolean; site: SiteInfo | null }) {
+  if (checking)
+    return (
+      <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-2">
+        <Loader2 size={14} className="animate-spin" /> Checking the website…
+      </p>
+    )
+  if (!site) return <p className="mt-2 text-xs text-ink-2">We check the site and suggest names for you.</p>
+  if (site.embeddable === false)
+    return (
+      <p className="mt-2 flex items-start gap-1.5 text-xs text-yellow-ink">
+        <AlertTriangle size={14} className="mt-px shrink-0" />
+        <span>
+          {site.reason} You can still create the preview. The Studio shows how to fix this.
+        </span>
+      </p>
+    )
+  return (
+    <p className="mt-2 flex items-center gap-1.5 text-xs text-green-ink">
+      <CheckCircle2 size={14} /> {site.embeddable ? 'Ready to preview.' : site.reason ?? 'Looks reachable.'} {site.title ? `“${site.title}”` : ''}
+    </p>
   )
 }

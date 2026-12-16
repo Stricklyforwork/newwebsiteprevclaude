@@ -3,17 +3,20 @@ import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { LogoMark } from './components/ui/Logo'
 import { AppShell } from './layout/AppShell'
 import { allNavItems } from './layout/nav'
+import { BrandDetail } from './pages/BrandDetail'
 import { Brands } from './pages/Brands'
+import { Contacts } from './pages/Contacts'
 import { Dashboard } from './pages/Dashboard'
 import { NewPreview } from './pages/NewPreview'
 import { NotFound } from './pages/NotFound'
+import { Projects } from './pages/Projects'
 import { SectionPage } from './pages/SectionPage'
 import { Settings } from './pages/Settings'
 import { SignIn } from './pages/SignIn'
 import { StudioLayout } from './studio/StudioLayout'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider'
 
-const custom = new Set(['/dashboard', '/brands', '/settings'])
+const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings'])
 
 function RequireAuth() {
   const { user, loading } = useAuth()
@@ -46,6 +49,9 @@ export default function App() {
               <Route index element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/brands" element={<Brands />} />
+              <Route path="/brands/:brandId" element={<BrandDetail />} />
+              <Route path="/projects" element={<Projects />} />
+              <Route path="/contacts" element={<Contacts />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/new" element={<NewPreview />} />
               {allNavItems

@@ -81,6 +81,19 @@ export type PreviewRow = {
   updated_at: string
 }
 
+export type ContactRow = {
+  id: string
+  workspace_id: string
+  brand_id: string | null
+  full_name: string
+  email: string | null
+  phone: string | null
+  role: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
 export type Database = {
   __InternalSupabase: { PostgrestVersion: '17.1' }
   public: {
@@ -103,9 +116,21 @@ export type Database = {
       brands: Table<BrandRow, 'name' | 'workspace_id'>
       projects: Table<ProjectRow, 'name' | 'workspace_id' | 'brand_id'>
       previews: Table<PreviewRow, 'workspace_id' | 'project_id' | 'website_url'>
+      contacts: Table<ContactRow, 'workspace_id' | 'full_name'>
     }
     Views: { [_ in never]: never }
-    Functions: { [_ in never]: never }
+    Functions: {
+      create_preview: {
+        Args: {
+          p_workspace_id: string
+          p_website_url: string
+          p_brand_id?: string | null
+          p_brand_name?: string | null
+          p_project_name?: string | null
+        }
+        Returns: string
+      }
+    }
     Enums: {
       workspace_role: WorkspaceRole
       project_status: ProjectStatus
