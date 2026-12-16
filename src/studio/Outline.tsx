@@ -1,7 +1,10 @@
-import { ChevronRight, Eye, EyeOff, MonitorSmartphone, Play, Sparkles, X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { ChevronRight, Eye, EyeOff, LayoutTemplate, MonitorSmartphone, Play, Sparkles, Trash2, X } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { listProducts } from '../data/api'
+import type { ProductRow } from '../lib/database.types'
+import { billingSuffix, money } from '../lib/money'
 import { cn } from '../lib/cn'
-import { HUB_ID, VIEW_ID, anchorLabel, isStandalone, type Hub, type HubAction, type StudioComponent, type ViewerBar } from './model'
+import { HUB_ID, LANDING_ID, VIEW_ID, anchorLabel, embedVideoUrl, isStandalone, uid, type Addon, type Hub, type Landing, type HubAction, type StudioComponent, type ViewerBar } from './model'
 import type { StudioApi } from './useStudioDoc'
 
 const containerLabel: Record<StudioComponent['container'], string> = { bar: 'Bar', floating: 'Floating button', modal: 'Popup', drawer: 'Side drawer', sheet: 'Bottom sheet', card: 'Floating card' }
@@ -89,6 +92,20 @@ export function Outline({ api, onPick, onTry }: { api: StudioApi; onPick: (id: s
             {1 + doc.variants.filter((v) => v.url.trim()).length} design{doc.variants.some((v) => v.url.trim()) ? 's' : ''}
             {doc.compareUrl.trim() ? ' + current website' : ''} · bar {doc.bar.enabled ? (doc.bar.position === 'widget' ? 'inside the widget' : `on the ${doc.bar.position}`) : 'off'}
           </span>
+        </span>
+        <ChevronRight size={14} className="shrink-0 text-ink-3" />
+      </button>
+
+      <button onClick={() => onPick(LANDING_ID)} className="mt-2 flex w-full items-center gap-3 rounded-md border border-line p-3 text-left transition-colors hover:border-action">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#34A853] text-white">
+          <LayoutTemplate size={16} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+            Landing page
+            <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-semibold', doc.landing.enabled ? 'bg-[#E6F4EA] text-green-ink' : 'bg-hover text-ink-2')}>{doc.landing.enabled ? 'On' : 'Off'}</span>
+          </span>
+          <span className="block truncate text-[11px] text-ink-2">{doc.landing.enabled ? `Customer starts here · ${doc.landing.addons.length} add-on${doc.landing.addons.length === 1 ? '' : 's'}` : 'Customer goes straight to the website'}</span>
         </span>
         <ChevronRight size={14} className="shrink-0 text-ink-3" />
       </button>
@@ -336,6 +353,114 @@ export function ViewSettings({ api, mainUrl }: { api: StudioApi; mainUrl: string
           {check('Comment on the screen', bar.comments, (v) => setBar({ comments: v }))}
           <p className="text-xs text-ink-2">Use Customer view at the top of the Studio to see the bar the way the customer gets it.</p>
         </section>
+      </div>
+    </div>
+  )
+}
+
+/** The welcome page the customer gets before the website. */
+export function LandingSettings({ api, workspaceId }: { api: StudioApi; workspaceId: string }) {
+  const l = api.doc.landing
+  const set = (patch: Partial<Landing>) => api.update((d) => ({ ...d, landing: { ...d.landing, ...patch } }))
+  const setAddon = (id: string, patch: Partial<Addon>) => set({ addons: l.addons.map((a) => (a.id === id ? { ...a, ...patch } : a)) })
+  const [products, setProducts] = useState<ProductRow[]>([])
+  useEffect(() => {
+    listProducts(workspaceId)
+      .then((p) => setProducts(p.filter((x) => x.is_active)))
+      .catch(() => {})
+  }, [workspaceId])
+  const videoBad = l.videoUrl.trim() !== '' && !embedVideoUrl(l.videoUrl)
+  const label = (text: string, node: ReactNode) => (
+    <label className="block text-[13px] font-medium">
+      {text}
+      <div className="mt-1">{node}</div>
+    </label>
+  )
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold">Landing page</div>
+          <div className="text-xs text-ink-2">Welcome, video, add-ons and a live summary</div>
+        </div>
+        <button onClick={() => api.select(null)} className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label="Close editor">
+          <X size={16} />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <label className="flex items-center justify-between text-[13px] font-medium">
+          Start customers on the landing page
+          <input type="checkbox" checked={l.enabled} onChange={(e) => set({ enabled: e.target.checked })} className="size-4 accent-[#1967D2]" />
+        </label>
+        <p className="text-xs text-ink-2">{l.enabled ? 'The link opens this page first. A button takes the customer to the website and back.' : 'Off: the link opens the website right away.'}</p>
+
+        <section className="space-y-3 rounded-md border border-line p-3">
+          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Welcome</h3>
+          {label('Headline', <input value={l.headline} onChange={(e) => set({ headline: e.target.value })} className={inputCls} />)}
+          {label('Message', <textarea value={l.message} onChange={(e) => set({ message: e.target.value })} rows={3} className={cn(inputCls, 'h-auto py-2')} />)}
+          {label('Video link (Loom, YouTube or Vimeo)', <input value={l.videoUrl} onChange={(e) => set({ videoUrl: e.target.value })} placeholder="https://www.loom.com/share/..." className={inputCls} />)}
+          {videoBad && <p className="text-[11px] text-yellow-ink">This link will show as a button. Paste a Loom, YouTube or Vimeo share link to play the video on the page.</p>}
+        </section>
+
+        <section className="space-y-3 rounded-md border border-line p-3">
+          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Summary and add-ons</h3>
+          <div className="grid grid-cols-[1fr_96px] gap-2">
+            {label('Main item', <input value={l.baseLabel} onChange={(e) => set({ baseLabel: e.target.value })} className={inputCls} />)}
+            {label('Price', <input type="number" min={0} value={l.basePrice || ''} onChange={(e) => set({ basePrice: Math.max(0, Number(e.target.value) || 0) })} placeholder="0" className={inputCls} />)}
+          </div>
+          {l.addons.map((a) => (
+            <div key={a.id} className="space-y-1.5 rounded-sm bg-app p-2">
+              <div className="flex gap-1.5">
+                <input value={a.name} onChange={(e) => setAddon(a.id, { name: e.target.value })} aria-label="Add-on name" className={inputCls} />
+                <button onClick={() => set({ addons: l.addons.filter((x) => x.id !== a.id) })} aria-label={`Remove ${a.name}`} className="grid size-9 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-red-ink">
+                  <Trash2 size={14} />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input type="number" min={0} value={a.price || ''} onChange={(e) => setAddon(a.id, { price: Math.max(0, Number(e.target.value) || 0) })} placeholder="Price" aria-label="Add-on price" className={inputCls} />
+                <select value={a.billing} onChange={(e) => setAddon(a.id, { billing: e.target.value as Addon['billing'] })} aria-label="Add-on billing" className={inputCls}>
+                  <option value="one_time">One time</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="yearly">Yearly</option>
+                </select>
+              </div>
+              <textarea value={a.description} onChange={(e) => setAddon(a.id, { description: e.target.value })} rows={2} placeholder="What the customer gets" aria-label="Add-on details" className={cn(inputCls, 'h-auto py-2')} />
+            </div>
+          ))}
+          <select
+            value=""
+            onChange={(e) => {
+              const v = e.target.value
+              if (!v) return
+              const p = products.find((x) => x.id === v)
+              set({ addons: [...l.addons, p ? { id: uid(), name: p.name, description: p.description ?? '', price: p.price, billing: p.billing } : { id: uid(), name: 'New add-on', description: '', price: 0, billing: 'one_time' }] })
+            }}
+            aria-label="Add an add-on"
+            className={inputCls}
+          >
+            <option value="">+ Add an add-on</option>
+            {products.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {money(p.price)}
+                {billingSuffix[p.billing]}
+              </option>
+            ))}
+            <option value="custom">Write my own</option>
+          </select>
+          <p className="text-[11px] text-ink-3">Products come from your catalog. Changes here stay on this preview.</p>
+        </section>
+
+        <section className="space-y-3 rounded-md border border-line p-3">
+          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Extras</h3>
+          <label className="flex items-center justify-between text-[13px] font-medium">
+            Ask for style preferences
+            <input type="checkbox" checked={l.preferences} onChange={(e) => set({ preferences: e.target.checked })} className="size-4 accent-[#1967D2]" />
+          </label>
+          <p className="text-[11px] text-ink-3">The customer ranks three color sets and picks a feel.</p>
+          {label('Final button text', <input value={l.acceptLabel} onChange={(e) => set({ acceptLabel: e.target.value })} className={inputCls} />)}
+        </section>
+        <p className="text-xs text-ink-2">Use Preview as Customer at the top to walk through the page.</p>
       </div>
     </div>
   )
