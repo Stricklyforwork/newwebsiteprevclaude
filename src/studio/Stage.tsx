@@ -2,7 +2,8 @@ import { Check, MessageSquare, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { readPref, writePref } from '../lib/storage'
-import { anchorsFor, nearestAnchor, uid, type Anchor, type Comment, type StudioComponent, type StudioDoc } from './model'
+import { HUB_ID, anchorsFor, isStandalone, nearestAnchor, uid, type Anchor, type Comment, type StudioComponent, type StudioDoc } from './model'
+import { HubWidget, type HubExtra } from './Hub'
 import { WidgetBody, look, type Emitted, type Runtime } from './render/Widgets'
 
 export type StageMode = 'browse' | 'design' | 'feedback' | 'test' | 'customer'
@@ -30,6 +31,10 @@ type Props = {
   onEvent?: (text: string) => void
   /** Called when a visitor submits something in a live mode. */
   onResponse?: (r: StageResponse) => void
+  /** Extra rows in the Next Step widget (customer link). */
+  hubExtras?: HubExtra[]
+  /** Open one component right now (Try it). */
+  openSignal?: { id: string; n: number }
   children: ReactNode
 }
 
@@ -44,8 +49,15 @@ export function Stage(props: Props) {
   const { doc, device, mode, selectedId, onSelect, onMove, onDropNew, children } = props
   const live = mode === 'browse' || mode === 'test' || mode === 'customer'
   const stage = useRef<HTMLDivElement>(null)
-  const comps = doc.components.filter((c) => c.enabled && c.devices[device])
+  const enabled = doc.components.filter((c) => c.enabled && c.devices[device])
+  const comps = enabled.filter(isStandalone)
+  const hubItems = enabled.filter((c) => c.inHub)
   const { visible, open, close, exitIntent } = useTriggers(comps, live, props.runKey ?? 0, props.onEvent, mode === 'customer')
+
+  useEffect(() => {
+    if (props.openSignal?.n && comps.some((c) => c.id === props.openSignal!.id)) open(props.openSignal.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.openSignal?.n])
 
   useEffect(() => {
     if (props.exitSignal) exitIntent()
@@ -144,6 +156,25 @@ export function Stage(props: Props) {
           }}
         />
       ))}
+
+      {doc.hub.enabled && mode !== 'feedback' && (
+        <HubWidget
+          key={`hub-${live ? props.runKey ?? 0 : 'd'}`}
+          doc={doc}
+          items={hubItems}
+          live={live}
+          design={mode === 'design'}
+          selected={selectedId === HUB_ID}
+          lifted={shown.some((c) => (c.container === 'floating' || c.container === 'card') && (c.anchor === doc.hub.position || (device === 'mobile' && c.anchor.startsWith('bottom'))))}
+          onSelect={() => onSelect?.(HUB_ID)}
+          openOnPage={open}
+          rtFor={(c) => ({ live, open, close: () => {}, emit: (kind, data, who, files) => props.onResponse?.({ kind, componentId: c.id, componentName: c.name, data, ...who, files }) })}
+          onApprove={(name) => props.onResponse?.({ kind: 'approval', componentId: HUB_ID, componentName: doc.hub.label, data: { signature: name }, name })}
+          onEvent={props.onEvent}
+          extras={props.hubExtras}
+          openSignal={props.openSignal}
+        />
+      )}
 
       {/* Drop guides */}
       {((drag?.moved && draggingComp) || hoverDrop) && <DropGuides container={draggingComp?.container ?? 'card'} point={drag ?? hoverDrop!} />}
@@ -280,13 +311,14 @@ function Placed({
   }
 
   const panel: CSSProperties = { background: L.bg, color: L.text, boxShadow: shadow }
+  const minH = c.design.height === 'full' ? '85%' : c.design.height === 'tall' ? '60%' : undefined
 
   if (c.container === 'card') {
     return (
       <div
         {...common}
         className={cn('absolute max-h-[85%] overflow-y-auto p-5', animCls, outline, design && 'cursor-move', dimmed && 'opacity-40')}
-        style={{ ...common.style, ...panel, zIndex: z, ...anchorPos(c.anchor), width: `min(${c.design.width ?? 340}px, calc(100% - 32px))`, borderRadius: L.radius }}
+        style={{ ...common.style, ...panel, zIndex: z, ...anchorPos(c.anchor), width: `min(${c.design.width ?? 340}px, calc(100% - 32px))`, minHeight: minH, borderRadius: L.radius }}
       >
         {label}
         {closeBtn}
@@ -320,7 +352,7 @@ function Placed({
         <div
           {...common}
           className={cn('absolute right-0 bottom-0 left-0 mx-auto max-h-[80%] overflow-y-auto p-6', !design && 'nwp-anim-slide', outline)}
-          style={{ ...common.style, ...panel, maxWidth: c.design.width ?? 720, borderTopLeftRadius: L.radius + 4, borderTopRightRadius: L.radius + 4 }}
+          style={{ ...common.style, ...panel, maxWidth: c.design.width ?? 720, minHeight: minH, borderTopLeftRadius: L.radius + 4, borderTopRightRadius: L.radius + 4 }}
         >
           {label}
           {closeBtn}
@@ -338,7 +370,7 @@ function Placed({
       <div
         {...common}
         className={cn('relative max-h-[88%] w-full overflow-y-auto p-6', animCls || (!design ? 'nwp-anim-pop' : ''), outline)}
-        style={{ ...common.style, ...panel, maxWidth: c.design.width ?? 480, borderRadius: L.radius + 4 }}
+        style={{ ...common.style, ...panel, maxWidth: c.design.width ?? 480, minHeight: minH, borderRadius: L.radius + 4 }}
       >
         {label}
         {closeBtn}

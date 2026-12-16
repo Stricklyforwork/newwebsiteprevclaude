@@ -1,14 +1,14 @@
-import { Plus, Trash2, X } from 'lucide-react'
+import { Play, Plus, Trash2, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
-import { anchorLabel, anchorsFor, triggerLabel, type Container, type Content, type Design, type StudioComponent, type Trigger } from './model'
+import { anchorLabel, anchorsFor, defaultWidth, isStandalone, sizePresets, triggerLabel, type Container, type Content, type Design, type StudioComponent, type Trigger } from './model'
 import type { StudioApi } from './useStudioDoc'
 
 const tabs = ['Content', 'Design', 'Behavior', 'Advanced'] as const
 type Tab = (typeof tabs)[number]
 
 /** Right panel editor for the selected component (spec section 10). */
-export function Inspector({ api, c }: { api: StudioApi; c: StudioComponent }) {
+export function Inspector({ api, c, onTry }: { api: StudioApi; c: StudioComponent; onTry?: () => void }) {
   const [tab, setTab] = useState<Tab>('Content')
   const setContent = (patch: Partial<Content>) => api.updateComponent(c.id, (x) => ({ ...x, content: { ...x.content, ...patch } }))
   const setDesign = (patch: Partial<Design>) => api.updateComponent(c.id, (x) => ({ ...x, design: { ...x.design, ...patch } }))
@@ -20,6 +20,11 @@ export function Inspector({ api, c }: { api: StudioApi; c: StudioComponent }) {
           <div className="truncate text-sm font-semibold">{c.name}</div>
           <div className="text-xs text-ink-2 capitalize">{c.type.replace(/([a-z])([A-Z])/g, '$1 $2')}</div>
         </div>
+        {onTry && (
+          <button onClick={onTry} className="flex h-7 items-center gap-1 rounded-sm border border-line px-2 text-xs font-medium text-action hover:bg-selected" title="Run this component like a customer would see it">
+            <Play size={12} /> Try it
+          </button>
+        )}
         <button onClick={() => api.select(null)} className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label="Close editor">
           <X size={16} />
         </button>
@@ -361,7 +366,30 @@ function DesignTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Desig
         <Label text={`Corner roundness: ${c.design.radius ?? t.radius}px`}>
           <input type="range" min={0} max={28} value={c.design.radius ?? t.radius} onChange={(e) => set({ radius: Number(e.target.value) })} className="w-full accent-[#1967D2]" />
         </Label>
-        {canSwitch && c.container !== 'sheet' && <Num label="Width" value={c.design.width ?? (c.container === 'card' ? 340 : c.container === 'drawer' ? 400 : 480)} onChange={(width) => set({ width })} suffix="px" />}
+      </Section>
+      {canSwitch && (
+        <Section title="SIZE">
+          <div className="grid grid-cols-2 gap-1">
+            {sizePresets[c.container as keyof typeof sizePresets].map(([label, w]) => (
+              <button key={label} onClick={() => set({ width: w })} className={cn('rounded-sm border px-1 py-1.5 text-[12px] font-medium', (c.design.width ?? defaultWidth(c.container)) === w ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <Num label="Exact width" value={c.design.width ?? defaultWidth(c.container)} onChange={(width) => set({ width: Math.max(200, width) })} suffix="px" />
+          {c.container !== 'drawer' && (
+            <Label text="Height">
+              <select value={c.design.height ?? 'auto'} onChange={(e) => set({ height: e.target.value as Design['height'] })} className={inputCls}>
+                <option value="auto">Fit the content</option>
+                <option value="tall">Tall</option>
+                <option value="full">Almost full screen</option>
+              </select>
+            </Label>
+          )}
+          <p className="text-xs text-ink-2">On phones a popup never goes wider than the screen.</p>
+        </Section>
+      )}
+      <Section title="EFFECTS">
         <Label text="Shadow">
           <select value={c.design.shadow ?? ''} onChange={(e) => set({ shadow: (e.target.value || undefined) as Design['shadow'] })} className={inputCls}>
             <option value="">Default</option>
@@ -405,6 +433,26 @@ function BehaviorTab({ c, api }: { c: StudioComponent; api: StudioApi }) {
         </p>
       )}
       {c.trigger === 'exit' && <p className="rounded-sm bg-app p-2.5 text-xs text-ink-2">Shows when the visitor moves to leave the page. In Test mode, use “Simulate exit” to try it.</p>}
+      <Section title="WHERE IT LIVES">
+        <label className="flex items-center justify-between text-[13px] font-medium">
+          In the Next Step widget
+          <input type="checkbox" checked={!!c.inHub} onChange={(e) => api.updateComponent(c.id, { inHub: e.target.checked })} className="size-4 accent-[#1967D2]" />
+        </label>
+        <label className="flex items-center justify-between text-[13px] font-medium">
+          On the page by itself
+          <input type="checkbox" checked={isStandalone(c)} onChange={(e) => api.updateComponent(c.id, { standalone: e.target.checked })} className="size-4 accent-[#1967D2]" />
+        </label>
+        <p className="text-xs text-ink-2">
+          {c.inHub && isStandalone(c)
+            ? 'Both. The customer finds it in the widget, and it also shows on the page using the rule above.'
+            : c.inHub
+              ? 'Only inside the Next Step widget. Keeps the page clean.'
+              : isStandalone(c)
+                ? 'Only on the page, using the rule above.'
+                : 'Turned off in both places, so the customer never sees it.'}
+        </p>
+        {c.inHub && !api.doc.hub.enabled && <p className="rounded-sm bg-[#FEF7E0] p-2 text-xs text-yellow-ink">The Next Step widget is turned off for this preview.</p>}
+      </Section>
       <label className="flex items-center justify-between text-[13px] font-medium">
         Only on their first visit
         <input type="checkbox" checked={c.firstVisitOnly} onChange={(e) => api.updateComponent(c.id, { firstVisitOnly: e.target.checked })} className="size-4 accent-[#1967D2]" />

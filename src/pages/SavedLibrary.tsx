@@ -145,7 +145,11 @@ function Editor({ initial, onCancel, onSave }: { initial: { id?: string; name: s
   const latest = useRef(c)
   latest.current = c
 
-  const doc: StudioDoc = useMemo(() => ({ ...emptyDoc(), components: [trying ? { ...c, trigger: 'load', delay: 0, firstVisitOnly: false } : c] }), [c, trying])
+  const doc: StudioDoc = useMemo(() => {
+    const base = emptyDoc()
+    const shown = { ...c, standalone: true }
+    return { ...base, hub: { ...base.hub, enabled: false }, components: [trying ? { ...shown, trigger: 'load' as const, delay: 0, firstVisitOnly: false } : shown] }
+  }, [c, trying])
 
   // The inspector expects the Studio API. This one edits a single component in memory.
   const api = useMemo(() => {

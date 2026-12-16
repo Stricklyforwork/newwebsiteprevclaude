@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ExternalLink, Loader2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronsLeftRight, ExternalLink, Loader2 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { StatusBadge } from '../components/StatusBadge'
 import { Button } from '../components/ui/Button'
@@ -229,6 +229,65 @@ export function StudioSkeleton() {
           <Skeleton className="size-full rounded-md" />
         </div>
         <div className="hidden w-[320px] border-l border-line bg-surface lg:block" />
+      </div>
+    </div>
+  )
+}
+
+/** Two websites stacked, with a line the user drags left and right to reveal each one. */
+export function CompareSlider({ before, after, beforeLabel, afterLabel }: { before: React.ReactNode; after: React.ReactNode; beforeLabel: string; afterLabel: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState(50)
+  const [dragging, setDragging] = useState(false)
+
+  useEffect(() => {
+    if (!dragging) return
+    const move = (e: PointerEvent) => {
+      const r = box.current?.getBoundingClientRect()
+      if (r) setPos(Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100)))
+    }
+    const up = () => setDragging(false)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+  }, [dragging])
+
+  const tag = 'pointer-events-none absolute top-3 z-20 rounded-full px-2.5 py-1 text-xs font-semibold shadow-card'
+  return (
+    <div ref={box} className="relative size-full overflow-hidden select-none">
+      <div className="absolute inset-0">{after}</div>
+      <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}>
+        {before}
+      </div>
+      {pos > 12 && <span className={cn(tag, 'left-3 bg-[#202124] text-white')}>{beforeLabel}</span>}
+      {pos < 88 && <span className={cn(tag, 'right-3 bg-action text-white')}>{afterLabel}</span>}
+      {/* While dragging, a clear sheet keeps the pointer from falling into the websites */}
+      {dragging && <div className="absolute inset-0 z-20 cursor-ew-resize" />}
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label="Drag to compare the two websites"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(pos)}
+        onPointerDown={(e) => {
+          e.preventDefault()
+          setDragging(true)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowLeft') setPos((p) => Math.max(0, p - 5))
+          if (e.key === 'ArrowRight') setPos((p) => Math.min(100, p + 5))
+        }}
+        className="absolute top-0 bottom-0 z-30 -ml-5 flex w-10 cursor-ew-resize touch-none justify-center"
+        style={{ left: `${pos}%` }}
+      >
+        <span className="h-full w-1 bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.25)]" />
+        <span className="absolute top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-full border-2 border-white bg-action text-white shadow-pop">
+          <ChevronsLeftRight size={18} />
+        </span>
       </div>
     </div>
   )

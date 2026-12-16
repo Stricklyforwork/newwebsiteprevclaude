@@ -7,6 +7,8 @@ export type Runtime = {
   live: boolean
   open: (id: string) => void
   close: () => void
+  /** Rendered inside the Next Step widget, so skip any launcher button. */
+  embedded?: boolean
   /** Reports something the visitor did (form entry, prize, approval). Stored on shared previews. */
   emit?: (kind: Emitted, data: Record<string, string | number>, who?: { name?: string; email?: string }, files?: File[]) => void
 }
@@ -660,7 +662,7 @@ function ApprovalW({ c, L, rt }: P) {
 }
 
 function ChatW({ c, L, rt }: P) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(!!rt.embedded)
   const [msgs, setMsgs] = useState<Array<{ me: boolean; text: string }>>([{ me: false, text: c.content.greeting || 'Hi! How can we help?' }])
   const [draft, setDraft] = useState('')
   if (!open)
@@ -670,12 +672,14 @@ function ChatW({ c, L, rt }: P) {
       </button>
     )
   return (
-    <div className="flex h-96 w-80 flex-col overflow-hidden shadow-[0_12px_40px_rgb(0_0_0/0.25)]" style={{ background: L.bg, borderRadius: Math.min(L.radius, 16), fontFamily: L.font }}>
+    <div className={rt.embedded ? 'flex h-80 w-full flex-col overflow-hidden border' : 'flex h-96 w-80 flex-col overflow-hidden shadow-[0_12px_40px_rgb(0_0_0/0.25)]'} style={{ borderColor: L.line, background: L.bg, borderRadius: Math.min(L.radius, 16), fontFamily: L.font }}>
       <div className="flex items-center justify-between px-4 py-3 text-white" style={{ background: L.accent }}>
         <span className="font-semibold">{c.content.heading || 'Chat'}</span>
-        <button onClick={() => setOpen(false)} aria-label="Close chat">
-          <X size={18} />
-        </button>
+        {!rt.embedded && (
+          <button onClick={() => setOpen(false)} aria-label="Close chat">
+            <X size={18} />
+          </button>
+        )}
       </div>
       <div className="flex-1 space-y-2 overflow-y-auto p-3">
         {msgs.map((m, i) => (
