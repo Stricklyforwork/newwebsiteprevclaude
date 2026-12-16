@@ -6,6 +6,7 @@ import { allNavItems } from './layout/nav'
 import { BrandDetail } from './pages/BrandDetail'
 import { Brands } from './pages/Brands'
 import { Contacts } from './pages/Contacts'
+import { CustomerPreview } from './pages/CustomerPreview'
 import { Dashboard } from './pages/Dashboard'
 import { NewPreview } from './pages/NewPreview'
 import { NotFound } from './pages/NotFound'
@@ -45,6 +46,7 @@ export default function App() {
           <Route element={<RequireAuth />}>
             {/* Preview Studio is full screen, outside the app navigation */}
             <Route path="/studio/:previewId" element={<StudioLayout />} />
+            <Route path="/preview/:previewId" element={<CustomerPreview />} />
             <Route element={<AppShell />}>
               <Route index element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />

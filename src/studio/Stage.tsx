@@ -1,0 +1,510 @@
+import { Check, MessageSquare, Trash2, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { cn } from '../lib/cn'
+import { readPref, writePref } from '../lib/storage'
+import { anchorsFor, nearestAnchor, uid, type Anchor, type Comment, type StudioComponent, type StudioDoc } from './model'
+import { WidgetBody, look, type Runtime } from './render/Widgets'
+
+export type StageMode = 'browse' | 'design' | 'feedback' | 'test' | 'customer'
+export type Device = 'desktop' | 'tablet' | 'mobile'
+
+export const DRAG_TYPE = 'application/x-nwp-component'
+
+type Props = {
+  doc: StudioDoc
+  device: Device
+  mode: StageMode
+  selectedId?: string | null
+  onSelect?: (id: string | null) => void
+  onMove?: (id: string, anchor: Anchor) => void
+  onDropNew?: (type: string, x: number, y: number) => void
+  onComments?: (fn: (c: Comment[]) => Comment[]) => void
+  author?: string
+  /** Bumping this restarts triggers (Test mode "Restart"). */
+  runKey?: number
+  /** Lets the parent fire exit intent on demand. */
+  exitSignal?: number
+  libraryDragging?: boolean
+  onEvent?: (text: string) => void
+  children: ReactNode
+}
+
+const overlayContainers = new Set(['modal', 'drawer', 'sheet'])
+
+/**
+ * Renders the website (children) with Studio components floating above it.
+ * Live modes run triggers like a customer would see. Design mode lets you
+ * select and drag components. Feedback mode drops comment pins.
+ */
+export function Stage(props: Props) {
+  const { doc, device, mode, selectedId, onSelect, onMove, onDropNew, children } = props
+  const live = mode === 'browse' || mode === 'test' || mode === 'customer'
+  const stage = useRef<HTMLDivElement>(null)
+  const comps = doc.components.filter((c) => c.enabled && c.devices[device])
+  const { visible, open, close, exitIntent } = useTriggers(comps, live, props.runKey ?? 0, props.onEvent, mode === 'customer')
+
+  useEffect(() => {
+    if (props.exitSignal) exitIntent()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.exitSignal])
+
+  // Drag of an existing component in Design mode
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number; sx: number; sy: number; moved: boolean } | null>(null)
+  const [hoverDrop, setHoverDrop] = useState<{ x: number; y: number } | null>(null)
+
+  function rel(clientX: number, clientY: number) {
+    const r = stage.current!.getBoundingClientRect()
+    return { x: Math.min(1, Math.max(0, (clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (clientY - r.top) / r.height)) }
+  }
+
+  const shown = comps.filter((c) => {
+    if (mode === 'design') return !overlayContainers.has(c.container) || c.id === selectedId
+    if (mode === 'feedback') return !overlayContainers.has(c.container) && c.trigger !== 'manual'
+    return visible.has(c.id)
+  })
+
+  const draggingComp = drag ? doc.components.find((c) => c.id === drag.id) : null
+
+  useEffect(() => {
+    if (!drag) return
+    const move = (e: PointerEvent) => {
+      const moved = drag.moved || Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6
+      setDrag((d) => (d ? { ...d, ...rel(e.clientX, e.clientY), moved } : d))
+    }
+    const up = (e: PointerEvent) => {
+      if (draggingComp && (drag.moved || Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6)) {
+        const p = rel(e.clientX, e.clientY)
+        const a = nearestAnchor(draggingComp.container, p.x, p.y)
+        if (a !== draggingComp.anchor) onMove?.(drag.id, a)
+      }
+      setDrag(null)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drag?.id, drag?.moved, draggingComp])
+
+  return (
+    <div
+      ref={stage}
+      className="relative size-full overflow-hidden"
+      onMouseLeave={(e) => {
+        const r = stage.current?.getBoundingClientRect()
+        if (live && r && e.clientY <= r.top + 10) exitIntent()
+      }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+        e.preventDefault()
+        setHoverDrop(rel(e.clientX, e.clientY))
+      }}
+      onDragLeave={() => setHoverDrop(null)}
+      onDrop={(e) => {
+        const type = e.dataTransfer.getData(DRAG_TYPE)
+        setHoverDrop(null)
+        if (!type) return
+        e.preventDefault()
+        const p = rel(e.clientX, e.clientY)
+        onDropNew?.(type, p.x, p.y)
+      }}
+    >
+      {children}
+
+      {/* Capture layer: stops clicks reaching the website while designing or commenting */}
+      {(mode === 'design' || mode === 'feedback' || props.libraryDragging || drag) && (
+        <div
+          className={cn('absolute inset-0 z-10', mode === 'feedback' ? 'cursor-crosshair' : 'cursor-default', mode === 'design' && 'bg-[#1967D2]/[0.03]')}
+          onPointerDown={() => mode === 'design' && onSelect?.(null)}
+        />
+      )}
+
+      {shown.map((c) => (
+        <Placed
+          key={c.id + (live ? `-${props.runKey ?? 0}` : '')}
+          c={c}
+          doc={doc}
+          mode={mode}
+          selected={c.id === selectedId}
+          dimmed={!!drag?.moved && drag.id === c.id}
+          rt={{ live, open, close: () => close(c.id) }}
+          onPointerDown={(e) => {
+            if (mode !== 'design') return
+            e.stopPropagation()
+            onSelect?.(c.id)
+            if (!c.locked && anchorsFor(c.container).length > 1) {
+              setDrag({ id: c.id, ...rel(e.clientX, e.clientY), sx: e.clientX, sy: e.clientY, moved: false })
+            }
+          }}
+        />
+      ))}
+
+      {/* Drop guides */}
+      {((drag?.moved && draggingComp) || hoverDrop) && <DropGuides container={draggingComp?.container ?? 'card'} point={drag ?? hoverDrop!} />}
+
+      {mode === 'feedback' && props.onComments && (
+        <CommentLayer comments={doc.comments.filter((c) => c.device === device)} device={device} author={props.author ?? 'You'} onComments={props.onComments} rel={rel} />
+      )}
+    </div>
+  )
+}
+
+/** Shows which spot a component will snap to while dragging. */
+function DropGuides({ container, point }: { container: StudioComponent['container']; point: { x: number; y: number } }) {
+  const target = nearestAnchor(container === 'modal' ? 'card' : container, point.x, point.y)
+  return (
+    <div className="pointer-events-none absolute inset-0 z-30">
+      {anchorsFor(container === 'modal' ? 'card' : container).map((a) => (
+        <div key={a} className={cn('absolute rounded-md border-2 border-dashed transition-colors', a === target ? 'border-action bg-action/10' : 'border-action/30')} style={guideStyle(a)} />
+      ))}
+    </div>
+  )
+}
+
+function guideStyle(a: Anchor): CSSProperties {
+  const w = '22%'
+  const h = '16%'
+  switch (a) {
+    case 'top':
+      return { top: 4, left: 4, right: 4, height: 48 }
+    case 'bottom':
+      return { bottom: 4, left: 4, right: 4, height: 48 }
+    case 'left':
+      return { top: '30%', left: 8, width: w, height: '40%' }
+    case 'right':
+      return { top: '30%', right: 8, width: w, height: '40%' }
+    case 'center':
+      return { top: '38%', left: '36%', width: '28%', height: '24%' }
+    case 'top-left':
+      return { top: 8, left: 8, width: w, height: h }
+    case 'top-right':
+      return { top: 8, right: 8, width: w, height: h }
+    case 'bottom-left':
+      return { bottom: 8, left: 8, width: w, height: h }
+    case 'bottom-right':
+      return { bottom: 8, right: 8, width: w, height: h }
+    case 'bottom-center':
+      return { bottom: 8, left: '39%', width: w, height: h }
+  }
+}
+
+function anchorPos(a: Anchor, gap = 16): CSSProperties {
+  switch (a) {
+    case 'top-left':
+      return { top: gap, left: gap }
+    case 'top-right':
+      return { top: gap, right: gap }
+    case 'left':
+      return { top: '50%', left: gap, transform: 'translateY(-50%)' }
+    case 'right':
+      return { top: '50%', right: gap, transform: 'translateY(-50%)' }
+    case 'center':
+      return { top: '50%', left: '50%', transform: 'translate(-50%,-50%)' }
+    case 'bottom-left':
+      return { bottom: gap, left: gap }
+    case 'bottom-center':
+      return { bottom: gap, left: '50%', transform: 'translateX(-50%)' }
+    case 'top':
+      return { top: gap, left: '50%', transform: 'translateX(-50%)' }
+    case 'bottom':
+    case 'bottom-right':
+    default:
+      return { bottom: gap, right: gap }
+  }
+}
+
+const shadows = { none: 'none', soft: '0 4px 16px rgb(0 0 0 / .12)', strong: '0 16px 48px rgb(0 0 0 / .28)' }
+
+function Placed({
+  c,
+  doc,
+  mode,
+  selected,
+  dimmed,
+  rt,
+  onPointerDown,
+}: {
+  c: StudioComponent
+  doc: StudioDoc
+  mode: StageMode
+  selected: boolean
+  dimmed: boolean
+  rt: Runtime
+  onPointerDown: (e: React.PointerEvent) => void
+}) {
+  const L = look(c, doc.theme)
+  const design = mode === 'design'
+  const anim = c.design.animation ?? 'slide'
+  const animCls = !design && anim !== 'none' ? `nwp-anim-${anim}` : ''
+  const shadow = shadows[c.design.shadow ?? (c.container === 'bar' ? 'soft' : 'strong')]
+  const outline = design ? cn('outline-offset-2', selected ? 'outline-2 outline-action' : 'hover:outline-2 hover:outline-action/50 outline-dashed') : ''
+
+  const closeBtn = c.showClose && !design && (
+    <button onClick={rt.close} className="absolute top-3 right-3 z-10 grid size-8 place-items-center rounded-full bg-black/5 hover:bg-black/10" style={{ color: L.text }} aria-label="Close">
+      <X size={16} />
+    </button>
+  )
+  const body = (
+    <div className={design ? 'pointer-events-none' : ''}>
+      <WidgetBody c={c} theme={doc.theme} rt={rt} />
+    </div>
+  )
+  const label = design && selected && (
+    <span className="absolute -top-6 left-0 z-10 rounded-[4px] bg-action px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-white">{c.name}</span>
+  )
+  const common = { onPointerDown, 'data-component': c.id, style: { fontFamily: L.font } }
+  const z = design ? 20 : 20
+
+  if (c.container === 'bar') {
+    return (
+      <div {...common} className={cn('absolute right-0 left-0', animCls, outline, design && 'cursor-move', dimmed && 'opacity-40')} style={{ ...common.style, zIndex: z, [c.anchor === 'bottom' ? 'bottom' : 'top']: 0, boxShadow: shadow }}>
+        {label}
+        {body}
+      </div>
+    )
+  }
+
+  if (c.container === 'floating') {
+    return (
+      <div {...common} className={cn('absolute', animCls, outline, design && 'cursor-move', dimmed && 'opacity-40')} style={{ ...common.style, zIndex: z, ...anchorPos(c.anchor), borderRadius: 999 }}>
+        {label}
+        {body}
+      </div>
+    )
+  }
+
+  const panel: CSSProperties = { background: L.bg, color: L.text, boxShadow: shadow }
+
+  if (c.container === 'card') {
+    return (
+      <div
+        {...common}
+        className={cn('absolute max-h-[85%] overflow-y-auto p-5', animCls, outline, design && 'cursor-move', dimmed && 'opacity-40')}
+        style={{ ...common.style, ...panel, zIndex: z, ...anchorPos(c.anchor), width: `min(${c.design.width ?? 340}px, calc(100% - 32px))`, borderRadius: L.radius }}
+      >
+        {label}
+        {closeBtn}
+        {body}
+      </div>
+    )
+  }
+
+  if (c.container === 'drawer') {
+    const left = c.anchor === 'left'
+    return (
+      <div className="absolute inset-0" style={{ zIndex: z + 5 }}>
+        {!design && <div className="nwp-anim-fade absolute inset-0 bg-black/30" onClick={rt.close} />}
+        <div
+          {...common}
+          className={cn('absolute top-0 bottom-0 overflow-y-auto p-6', !design && (left ? 'nwp-drawer-left' : 'nwp-drawer-right'), outline)}
+          style={{ ...common.style, ...panel, [left ? 'left' : 'right']: 0, width: `min(${c.design.width ?? 400}px, 92%)` }}
+        >
+          {label}
+          {closeBtn}
+          {body}
+        </div>
+      </div>
+    )
+  }
+
+  if (c.container === 'sheet') {
+    return (
+      <div className="absolute inset-0" style={{ zIndex: z + 5 }}>
+        {!design && <div className="nwp-anim-fade absolute inset-0 bg-black/30" onClick={rt.close} />}
+        <div
+          {...common}
+          className={cn('absolute right-0 bottom-0 left-0 mx-auto max-h-[80%] overflow-y-auto p-6', !design && 'nwp-anim-slide', outline)}
+          style={{ ...common.style, ...panel, maxWidth: c.design.width ?? 720, borderTopLeftRadius: L.radius + 4, borderTopRightRadius: L.radius + 4 }}
+        >
+          {label}
+          {closeBtn}
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-black/15" />
+          {body}
+        </div>
+      </div>
+    )
+  }
+
+  // modal
+  return (
+    <div className="absolute inset-0 grid place-items-center p-4" style={{ zIndex: z + 5 }}>
+      <div className={cn('absolute inset-0 bg-black/45', !design && 'nwp-anim-fade')} onClick={() => !design && rt.close()} />
+      <div
+        {...common}
+        className={cn('relative max-h-[88%] w-full overflow-y-auto p-6', animCls || (!design ? 'nwp-anim-pop' : ''), outline)}
+        style={{ ...common.style, ...panel, maxWidth: c.design.width ?? 480, borderRadius: L.radius + 4 }}
+      >
+        {label}
+        {closeBtn}
+        {body}
+      </div>
+    </div>
+  )
+}
+
+/** Runs load, delay, exit-intent and button-opened triggers. */
+function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number, onEvent?: (t: string) => void, customer?: boolean) {
+  const [visible, setVisible] = useState<Set<string>>(new Set())
+  // Customers see "first visit only" components once per browser
+  const comps = customer ? allComps.filter((c) => !c.firstVisitOnly || !readPref(`seen:${c.id}`, false)) : allComps
+  useEffect(() => {
+    if (customer) allComps.filter((c) => c.firstVisitOnly).forEach((c) => writePref(`seen:${c.id}`, true))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer])
+  const exited = useRef(false)
+  const key = comps.map((c) => `${c.id}:${c.trigger}:${c.delay}`).join('|')
+
+  useEffect(() => {
+    exited.current = false
+    if (!live) {
+      setVisible(new Set())
+      return
+    }
+    const now = new Set(comps.filter((c) => c.trigger === 'load').map((c) => c.id))
+    setVisible(now)
+    const timers = comps
+      .filter((c) => c.trigger === 'delay')
+      .map((c) =>
+        window.setTimeout(() => {
+          setVisible((v) => new Set(v).add(c.id))
+          onEvent?.(`${c.name} appeared after ${c.delay}s`)
+        }, Math.max(0, c.delay) * 1000),
+      )
+    return () => timers.forEach((t) => window.clearTimeout(t))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, runKey, key])
+
+  const open = useCallback(
+    (id: string) => {
+      setVisible((v) => new Set(v).add(id))
+      const c = comps.find((x) => x.id === id)
+      if (c) onEvent?.(`${c.name} opened by a button`)
+    },
+    [comps, onEvent],
+  )
+  const close = useCallback((id: string) => {
+    setVisible((v) => {
+      const n = new Set(v)
+      n.delete(id)
+      return n
+    })
+  }, [])
+  const exitIntent = useCallback(() => {
+    if (!live || exited.current) return
+    const ex = comps.filter((c) => c.trigger === 'exit')
+    if (!ex.length) return
+    exited.current = true
+    setVisible((v) => {
+      const n = new Set(v)
+      ex.forEach((c) => n.add(c.id))
+      return n
+    })
+    onEvent?.('Exit intent fired')
+  }, [comps, live, onEvent])
+
+  return { visible, open, close, exitIntent }
+}
+
+/* ---------- Feedback pins ---------- */
+
+function CommentLayer({
+  comments,
+  device,
+  author,
+  onComments,
+  rel,
+}: {
+  comments: Comment[]
+  device: Device
+  author: string
+  onComments: (fn: (c: Comment[]) => Comment[]) => void
+  rel: (x: number, y: number) => { x: number; y: number }
+}) {
+  const [draft, setDraft] = useState<{ x: number; y: number; text: string } | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
+
+  function save() {
+    if (!draft?.text.trim()) return setDraft(null)
+    const c: Comment = { id: uid(), x: draft.x, y: draft.y, text: draft.text.trim(), author, createdAt: new Date().toISOString(), resolved: false, device }
+    onComments((list) => [...list, c])
+    setDraft(null)
+  }
+
+  return (
+    <div
+      className="absolute inset-0 z-40 cursor-crosshair"
+      onClick={(e) => {
+        if (e.target !== e.currentTarget) return
+        setOpenId(null)
+        if (draft?.text.trim()) return save()
+        const p = rel(e.clientX, e.clientY)
+        setDraft({ ...p, text: '' })
+      }}
+    >
+      {comments.map((c, i) => (
+        <div key={c.id} className="absolute" style={{ left: `${c.x * 100}%`, top: `${c.y * 100}%` }}>
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              setOpenId(openId === c.id ? null : c.id)
+            }}
+            className={cn('grid size-7 -translate-x-1/2 -translate-y-full place-items-center rounded-full rounded-bl-none text-xs font-bold text-white shadow-pop', c.resolved ? 'bg-[#80868B]' : 'bg-orange')}
+            aria-label={`Comment ${i + 1}`}
+          >
+            {i + 1}
+          </button>
+          {openId === c.id && (
+            <div onClick={(e) => e.stopPropagation()} className="absolute top-1 left-3 w-64 cursor-default rounded-md border border-line bg-surface p-3 text-sm shadow-pop">
+              <div className="text-xs text-ink-2">
+                {c.author} · {new Date(c.createdAt).toLocaleString()}
+              </div>
+              <p className="mt-1 text-ink">{c.text}</p>
+              <div className="mt-2 flex gap-2">
+                <button onClick={() => onComments((l) => l.map((x) => (x.id === c.id ? { ...x, resolved: !x.resolved } : x)))} className="flex items-center gap-1 text-xs font-medium text-action">
+                  <Check size={13} /> {c.resolved ? 'Reopen' : 'Resolve'}
+                </button>
+                <button onClick={() => onComments((l) => l.filter((x) => x.id !== c.id))} className="flex items-center gap-1 text-xs font-medium text-red-ink">
+                  <Trash2 size={13} /> Delete
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
+      {draft && (
+        <div className="absolute" style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }} onClick={(e) => e.stopPropagation()}>
+          <span className="grid size-7 -translate-x-1/2 -translate-y-full place-items-center rounded-full rounded-bl-none bg-orange text-white shadow-pop">
+            <MessageSquare size={14} />
+          </span>
+          <div className="absolute top-1 left-3 w-64 cursor-default rounded-md border border-line bg-surface p-2 shadow-pop">
+            <textarea
+              autoFocus
+              rows={2}
+              value={draft.text}
+              onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  save()
+                }
+                if (e.key === 'Escape') setDraft(null)
+              }}
+              placeholder="Add a comment"
+              className="block w-full resize-none rounded-sm border border-line px-2 py-1.5 text-sm focus:border-action focus:outline-none"
+            />
+            <div className="mt-2 flex justify-end gap-2">
+              <button onClick={() => setDraft(null)} className="px-2 py-1 text-xs text-ink-2">
+                Cancel
+              </button>
+              <button onClick={save} className="rounded-sm bg-action px-3 py-1 text-xs font-medium text-white">
+                Comment
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

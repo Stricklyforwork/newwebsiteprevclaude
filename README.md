@@ -4,6 +4,13 @@ A website presentation and sales platform for agencies. Paste a client's website
 
 ## What is in this build
 
+### Phase 3
+
+- Preview Studio components work. Click or drag any of 25 components (bars, buttons, popups, forms, spin wheel, scratch card, mystery boxes, pricing, calculator, proposals, chat, video, calendar, feedback and more) onto the site.
+- Select, drag to move (snaps to anchor spots), edit in the Inspector (Content, Design, Behavior, Advanced), layers, theme, undo and redo, autosave to the preview.
+- Browse, Design, Feedback (comment pins), Compare and Test modes all work. Test runs triggers (load, delay, exit intent, button opens another component).
+- Preview as Customer opens a full-screen view at `#/preview/<id>`.
+
 ### Phase 2
 
 - Dashboard opens with "What website are we presenting today?": paste a URL, click Create Preview, land in the Studio. The brand and project are created for you (`create_preview` database function).

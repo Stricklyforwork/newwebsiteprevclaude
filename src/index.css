@@ -86,3 +86,15 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Studio component entrance animations */
+@keyframes nwp-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes nwp-up { from { opacity: 0; transform: translateY(16px) } to { opacity: 1; transform: none } }
+@keyframes nwp-pop { from { opacity: 0; transform: scale(.92) } to { opacity: 1; transform: none } }
+@keyframes nwp-left { from { transform: translateX(-100%) } to { transform: none } }
+@keyframes nwp-right { from { transform: translateX(100%) } to { transform: none } }
+.nwp-anim-fade { animation: nwp-fade .25s ease-out both }
+.nwp-anim-slide { animation: nwp-up .3s cubic-bezier(.2,.8,.2,1) both }
+.nwp-anim-pop { animation: nwp-pop .25s cubic-bezier(.2,.8,.2,1) both }
+.nwp-drawer-left { animation: nwp-left .3s cubic-bezier(.2,.8,.2,1) both }
+.nwp-drawer-right { animation: nwp-right .3s cubic-bezier(.2,.8,.2,1) both }
