@@ -17,6 +17,7 @@ export const kindInfo: Record<ResponseKind, { label: string; icon: LucideIcon; c
   quote: { label: 'Quote built', icon: Calculator, color: '#34A853' },
   chat: { label: 'Chat message', icon: MessageCircle, color: '#4285F4' },
   screenshot: { label: 'Screenshot note', icon: Image, color: '#FF6D00' },
+  choice: { label: 'Design picked', icon: Check, color: '#34A853' },
 }
 
 /** One short sentence for activity feeds. */
@@ -35,6 +36,7 @@ export function describe(r: ResponseWithPreview): string {
     case 'quote': return `${who} built a quote for ${String(d.total ?? '')}`.trim()
     case 'chat': return `${who} sent a chat message`
     case 'screenshot': return `${who} sent a screenshot note`
+    case 'choice': return `${who} picked ${String(d.design ?? 'a design')}`
   }
 }
 
@@ -46,7 +48,7 @@ function Details({ r }: { r: ResponseWithPreview }) {
   const message = entries.find(([k]) => k === 'message')
   const images = entries.find(([k]) => k === 'images')
   const hasImages = Array.isArray(images?.[1]) && (images![1] as unknown[]).length > 0
-  const rest = entries.filter(([k]) => k !== 'message' && k !== 'images' && !(k === 'files' && hasImages))
+  const rest = entries.filter(([k]) => k !== 'message' && k !== 'images' && k !== 'x' && k !== 'y' && !(k === 'files' && hasImages))
   return (
     <div className="mt-1.5 space-y-1.5">
       {message && <p className="rounded-sm bg-app px-3 py-2 text-sm whitespace-pre-wrap text-ink">{String(message[1])}</p>}

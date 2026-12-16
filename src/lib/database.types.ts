@@ -95,7 +95,7 @@ export type ContactRow = {
   updated_at: string
 }
 
-export type ResponseKind = 'view' | 'form' | 'feedback' | 'approval' | 'changes' | 'prize' | 'package' | 'quote' | 'chat' | 'screenshot' | 'comment'
+export type ResponseKind = 'view' | 'form' | 'feedback' | 'approval' | 'changes' | 'prize' | 'package' | 'quote' | 'chat' | 'screenshot' | 'comment' | 'choice'
 
 export type ResponseRow = {
   id: string

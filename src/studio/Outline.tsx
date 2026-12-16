@@ -1,7 +1,7 @@
-import { ChevronRight, Eye, EyeOff, Play, Sparkles, X } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, MonitorSmartphone, Play, Sparkles, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '../lib/cn'
-import { HUB_ID, anchorLabel, isStandalone, type Hub, type HubAction, type StudioComponent } from './model'
+import { HUB_ID, VIEW_ID, anchorLabel, isStandalone, type Hub, type HubAction, type StudioComponent, type ViewerBar } from './model'
 import type { StudioApi } from './useStudioDoc'
 
 const containerLabel: Record<StudioComponent['container'], string> = { bar: 'Bar', floating: 'Floating button', modal: 'Popup', drawer: 'Side drawer', sheet: 'Bottom sheet', card: 'Floating card' }
@@ -75,6 +75,20 @@ export function Outline({ api, onPick, onTry }: { api: StudioApi; onPick: (id: s
             <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-semibold', doc.hub.enabled ? 'bg-[#E6F4EA] text-green-ink' : 'bg-hover text-ink-2')}>{doc.hub.enabled ? 'On' : 'Off'}</span>
           </span>
           <span className={cn('block truncate text-[11px]', doc.hub.action.kind === 'none' ? 'text-yellow-ink' : 'text-ink-2')}>{actionSummary(doc.hub.action, comps)}</span>
+        </span>
+        <ChevronRight size={14} className="shrink-0 text-ink-3" />
+      </button>
+
+      <button onClick={() => onPick(VIEW_ID)} className="mt-2 flex w-full items-center gap-3 rounded-md border border-line p-3 text-left transition-colors hover:border-action">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#202124] text-white">
+          <MonitorSmartphone size={16} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-semibold text-ink">Customer view</span>
+          <span className="block truncate text-[11px] text-ink-2">
+            {1 + doc.variants.filter((v) => v.url.trim()).length} design{doc.variants.some((v) => v.url.trim()) ? 's' : ''}
+            {doc.compareUrl.trim() ? ' + current website' : ''} · bar {doc.bar.enabled ? (doc.bar.position === 'widget' ? 'inside the widget' : `on the ${doc.bar.position}`) : 'off'}
+          </span>
         </span>
         <ChevronRight size={14} className="shrink-0 text-ink-3" />
       </button>
@@ -232,6 +246,95 @@ export function HubSettings({ api, onTry }: { api: StudioApi; onTry: () => void 
             </ul>
           )}
           <p className="mt-2 text-xs text-ink-2">{inHub.length} inside. On the customer link the widget also holds Leave a comment.</p>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+/** Design options, the old site, and the bar the customer uses to switch, compare and comment. */
+export function ViewSettings({ api, mainUrl }: { api: StudioApi; mainUrl: string }) {
+  const { doc } = api
+  const bar = doc.bar
+  const setBar = (patch: Partial<ViewerBar>) => api.update((d) => ({ ...d, bar: { ...d.bar, ...patch } }))
+  const setVariant = (i: number, patch: Partial<{ label: string; url: string }>) =>
+    api.update((d) => {
+      const variants = [0, 1].map((n) => d.variants[n] ?? { label: '', url: '' })
+      variants[i] = { ...variants[i], ...patch }
+      // Drop empty trailing options so B is always filled before C.
+      while (variants.length && !variants[variants.length - 1].url.trim() && !variants[variants.length - 1].label.trim()) variants.pop()
+      return { ...d, variants }
+    })
+  const showC = !!doc.variants[0]?.url.trim() || !!doc.variants[1]
+  const positions: [ViewerBar['position'], string][] = [
+    ['top', 'Top'],
+    ['bottom', 'Bottom'],
+    ['left', 'Left'],
+    ['right', 'Right'],
+    ['widget', 'In widget'],
+  ]
+  const check = (label: string, on: boolean, change: (v: boolean) => void) => (
+    <label className="flex items-center justify-between text-[13px] font-medium">
+      {label}
+      <input type="checkbox" checked={on} onChange={(e) => change(e.target.checked)} className="size-4 accent-[#1967D2]" />
+    </label>
+  )
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold">Customer view</div>
+          <div className="text-xs text-ink-2">Design options and the customer's bar</div>
+        </div>
+        <button onClick={() => api.select(null)} className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label="Close editor">
+          <X size={16} />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <section className="space-y-3 rounded-md border border-line p-3">
+          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Design options</h3>
+          <p className="text-xs text-ink-2">Give the customer up to three designs. They switch between them and pick a favorite.</p>
+          <div>
+            <div className="text-[13px] font-medium">Option A</div>
+            <input value={bar.mainLabel} onChange={(e) => setBar({ mainLabel: e.target.value })} placeholder="Design A" aria-label="Option A name" className={cn(inputCls, 'mt-1')} />
+            <p className="mt-1 truncate text-[11px] text-ink-3">{mainUrl}</p>
+          </div>
+          {[0, 1].map((i) => {
+            if (i === 1 && !showC) return null
+            const L = 'BC'[i]
+            return (
+              <div key={i}>
+                <div className="text-[13px] font-medium">Option {L}</div>
+                <input value={doc.variants[i]?.label ?? ''} onChange={(e) => setVariant(i, { label: e.target.value })} placeholder={`Design ${L}`} aria-label={`Option ${L} name`} className={cn(inputCls, 'mt-1')} />
+                <input value={doc.variants[i]?.url ?? ''} onChange={(e) => setVariant(i, { url: e.target.value })} placeholder="https://second-design.example.com" aria-label={`Option ${L} website address`} className={cn(inputCls, 'mt-1')} />
+              </div>
+            )
+          })}
+          <div>
+            <div className="text-[13px] font-medium">Their current website</div>
+            <input value={doc.compareUrl} onChange={(e) => api.update((d) => ({ ...d, compareUrl: e.target.value }))} placeholder="https://old-site.example.com" aria-label="Current website address" className={cn(inputCls, 'mt-1')} />
+            <p className="mt-1 text-[11px] text-ink-3">Add it and the customer drags a line between old and new.</p>
+          </div>
+        </section>
+
+        <section className="space-y-3 rounded-md border border-line p-3">
+          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Customer bar</h3>
+          {check('Show the bar', bar.enabled, (v) => setBar({ enabled: v }))}
+          <div>
+            <div className="text-[13px] font-medium">Where the bar sits</div>
+            <div className="mt-1 grid grid-cols-5 gap-1">
+              {positions.map(([p, label]) => (
+                <button key={p} onClick={() => setBar({ position: p })} aria-pressed={bar.position === p} className={cn('rounded-sm border py-1.5 text-[11px] font-medium', bar.position === p ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {bar.position === 'widget' && !doc.hub.enabled && <p className="mt-1 text-[11px] text-yellow-ink">The Next Step widget is off, so the bar shows on top.</p>}
+          </div>
+          {check('Compare button', bar.compare, (v) => setBar({ compare: v }))}
+          {check('Comment on the screen', bar.comments, (v) => setBar({ comments: v }))}
+          <p className="text-xs text-ink-2">Use Customer view at the top of the Studio to see the bar the way the customer gets it.</p>
         </section>
       </div>
     </div>
