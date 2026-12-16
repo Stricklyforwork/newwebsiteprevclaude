@@ -11,6 +11,8 @@ import { Stage, type Device, type StageResponse } from './Stage'
 
 export type Who = { name: string; email: string }
 export type Pin = { x: number; y: number; design: string; device: Device }
+/** Who sent the preview (the agency) and who it is for (the customer's brand). */
+export type Branding = { agencyName?: string | null; agencyLogo?: string | null; agencyColor?: string | null; splash?: boolean | null; brandLogo?: string | null; offer?: string | null }
 type Target = { key: string; label: string; url: string; tint?: string }
 type Mode = 'browse' | 'comment' | 'compare'
 
@@ -21,6 +23,7 @@ function deviceFor(w: number): Device {
 type Props = {
   doc: StudioDoc
   brandName: string
+  branding?: Branding
   websiteUrl: string
   who: Who
   onResponse: (r: StageResponse) => void
@@ -33,7 +36,7 @@ type Props = {
  * What the customer sees: the website with your components, plus a bar to switch
  * between design options, compare them, and pin comments on the screen.
  */
-export function Viewer({ doc, brandName, websiteUrl, who, onResponse, onComment, onChoice }: Props) {
+export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onResponse, onComment, onChoice }: Props) {
   const [device, setDevice] = useState<Device>(() => deviceFor(window.innerWidth))
   const [mode, setMode] = useState<Mode>('browse')
   const [current, setCurrent] = useState('A')
@@ -41,6 +44,14 @@ export function Viewer({ doc, brandName, websiteUrl, who, onResponse, onComment,
   const [screen, setScreen] = useState<'landing' | 'site'>(doc.landing.enabled ? 'landing' : 'site')
   const [pins, setPins] = useState<Array<Pin & { text: string }>>([])
   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null)
+
+  const [splash, setSplash] = useState(branding.splash !== false && !!(branding.agencyLogo || branding.agencyName))
+  useEffect(() => {
+    if (!splash) return
+    const t = window.setTimeout(() => setSplash(false), 1800)
+    return () => window.clearTimeout(t)
+  }, [splash])
+  const sender = branding.agencyName || brandName
 
   useEffect(() => {
     const onResize = () => setDevice(deviceFor(window.innerWidth))
@@ -147,10 +158,14 @@ export function Viewer({ doc, brandName, websiteUrl, who, onResponse, onComment,
 
   const barEl = hasBar && !inWidget && (
     <div className={cn('z-[70] flex shrink-0 items-center gap-1.5 bg-[#202124] text-white', vertical ? 'w-14 flex-col px-1.5 py-3' : 'min-h-12 flex-wrap px-3 py-1.5')}>
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-white/15 text-sm font-bold" title={brandName}>
-        {brandName.charAt(0).toUpperCase()}
-      </span>
-      {!vertical && <span className="mr-2 hidden max-w-40 truncate text-sm font-semibold md:inline">{brandName}</span>}
+      {branding.agencyLogo ? (
+        <img src={branding.agencyLogo} alt={sender} title={sender} className="size-8 shrink-0 rounded-lg bg-white object-contain p-0.5" />
+      ) : (
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg text-sm font-bold" style={{ background: branding.agencyColor || 'rgba(255,255,255,0.15)' }} title={sender}>
+          {sender.charAt(0).toUpperCase()}
+        </span>
+      )}
+      {!vertical && <span className="mr-2 hidden max-w-40 truncate text-sm font-semibold md:inline">{sender}</span>}
       {doc.landing.enabled && (
         <button onClick={() => setScreen('landing')} className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-white/85 hover:bg-white/10 hover:text-white" title="Back to the overview">
           <Home size={14} className="shrink-0" /> <span className={cn(vertical && 'hidden')}>Overview</span>
@@ -191,9 +206,24 @@ export function Viewer({ doc, brandName, websiteUrl, who, onResponse, onComment,
 
   return (
     <>
+      {splash && (
+        <div role="status" className="nwp-anim-fade fixed inset-0 z-[200] grid place-items-center bg-white" onClick={() => setSplash(false)}>
+          <div className="px-6 text-center">
+            {branding.agencyLogo ? (
+              <img src={branding.agencyLogo} alt={sender} className="mx-auto max-h-24 max-w-56 object-contain" />
+            ) : (
+              <span className="mx-auto grid size-20 place-items-center rounded-2xl text-3xl font-bold text-white" style={{ background: branding.agencyColor || doc.theme.accent }}>
+                {sender.charAt(0).toUpperCase()}
+              </span>
+            )}
+            <p className="mt-5 text-lg font-semibold text-[#202124]">{sender}</p>
+            <p className="mt-1 text-sm text-[#5F6368]">Prepared for {brandName}</p>
+          </div>
+        </div>
+      )}
       {doc.landing.enabled && (
         <div className={cn('h-full', screen !== 'landing' && 'hidden')}>
-          <Landing landing={doc.landing} theme={doc.theme} brandName={brandName} who={who} designCount={designs.length} picked={pickedLabel} onOpenSite={() => setScreen('site')} onResponse={onResponse} />
+          <Landing landing={doc.landing} theme={doc.theme} brandName={brandName} branding={branding} who={who} designCount={designs.length} picked={pickedLabel} onOpenSite={() => setScreen('site')} onResponse={onResponse} />
         </div>
       )}
     <div className={cn('flex h-full', screen !== 'site' && 'hidden', vertical ? (bar.position === 'right' ? 'flex-row-reverse' : 'flex-row') : bar.position === 'bottom' ? 'flex-col-reverse' : 'flex-col')}>

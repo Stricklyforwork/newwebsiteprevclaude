@@ -27,6 +27,8 @@ export type WorkspaceRow = {
   name: string
   owner_id: string
   logo_url: string | null
+  brand_color?: string | null
+  show_splash?: boolean
   created_at: string
   updated_at: string
 }
@@ -45,6 +47,9 @@ export type BrandRow = {
   website_url: string | null
   logo_url: string | null
   primary_color: string | null
+  secondary_color?: string | null
+  contact_email?: string | null
+  offer?: string | null
   tags: string[]
   is_favorite: boolean
   notes: string | null

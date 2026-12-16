@@ -4,7 +4,7 @@ import { cn } from '../lib/cn'
 import { billingSuffix, money } from '../lib/money'
 import { embedVideoUrl, type Landing as LandingDoc, type Theme } from './model'
 import type { StageResponse } from './Stage'
-import type { Who } from './Viewer'
+import type { Branding, Who } from './Viewer'
 
 const palettes: { name: string; colors: string[] }[] = [
   { name: 'Ocean', colors: ['#0B3954', '#087E8B', '#BFD7EA'] },
@@ -22,6 +22,7 @@ type Props = {
   landing: LandingDoc
   theme: Theme
   brandName: string
+  branding: Branding
   who: Who
   designCount: number
   picked: string | null
@@ -30,7 +31,7 @@ type Props = {
 }
 
 /** The welcome page: a short walkthrough with a receipt that updates as the customer adds extras. */
-export function Landing({ landing, theme, brandName, who, designCount, picked, onOpenSite, onResponse }: Props) {
+export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse }: Props) {
   const steps: { id: StepId; label: string; icon: typeof Globe }[] = [
     { id: 'intro', label: 'Welcome', icon: Sparkles },
     { id: 'website', label: 'Your website', icon: Globe },
@@ -131,10 +132,18 @@ export function Landing({ landing, theme, brandName, who, designCount, picked, o
   return (
     <div className="flex h-full flex-col bg-[#F6F8FB] text-[#202124]" style={{ fontFamily: theme.font }}>
       <header className="flex shrink-0 items-center gap-3 border-b border-[#E8EAED] bg-white px-4 py-3">
-        <span className="grid size-9 place-items-center rounded-xl text-sm font-bold text-white" style={{ background: accent }}>
-          {brandName.charAt(0).toUpperCase()}
+        {branding.agencyLogo ? (
+          <img src={branding.agencyLogo} alt="" className="size-9 shrink-0 rounded-xl object-contain" />
+        ) : (
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl text-sm font-bold text-white" style={{ background: branding.agencyColor || accent }}>
+            {(branding.agencyName || brandName).charAt(0).toUpperCase()}
+          </span>
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{branding.agencyName || brandName}</span>
+          {branding.agencyName && <span className="block truncate text-xs text-[#5F6368]">Prepared for {brandName}</span>}
         </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{brandName}</span>
+        {branding.brandLogo && <img src={branding.brandLogo} alt={brandName} className="hidden h-9 max-w-28 object-contain sm:block" />}
         <button onClick={onOpenSite} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#DADCE0] px-3 text-[13px] font-medium hover:bg-[#F1F3F4]">
           <Globe size={14} /> <span className="hidden sm:inline">Go to the</span> website
         </button>
@@ -166,6 +175,11 @@ export function Landing({ landing, theme, brandName, who, designCount, picked, o
               <div>
                 <h1 className="text-3xl leading-tight font-bold sm:text-4xl">{landing.headline}</h1>
                 <p className="mt-3 max-w-2xl text-base whitespace-pre-line text-[#5F6368]">{landing.message}</p>
+                {branding.offer && (
+                  <p className="mt-5 flex items-start gap-2 rounded-xl bg-[#FEF7E0] px-4 py-3 text-sm font-medium text-[#8A5A00]">
+                    <Sparkles size={16} className="mt-0.5 shrink-0" /> {branding.offer}
+                  </p>
+                )}
                 {video ? (
                   <div className="mt-6 aspect-video overflow-hidden rounded-2xl bg-black shadow-[0_4px_16px_rgba(60,64,67,0.2)]">
                     <iframe src={video} title="Video message" allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen className="size-full border-0" />

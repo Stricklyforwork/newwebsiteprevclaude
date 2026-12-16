@@ -37,7 +37,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       try {
         let rows: WorkspaceRow[]
         if (!supabase) {
-          rows = demoWorkspaces
+          rows = demoWorkspaces.map((w) => ({ ...w }))
         } else {
           const { data, error } = await supabase.from('workspaces').select('*').order('created_at')
           if (error) throw error

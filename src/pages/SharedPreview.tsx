@@ -87,6 +87,7 @@ export function SharedPreview() {
     <Viewer
       doc={parseDoc(preview.settings)}
       brandName={preview.brand_name}
+      branding={{ agencyName: preview.agency_name, agencyLogo: preview.agency_logo, agencyColor: preview.agency_color, splash: preview.agency_splash, brandLogo: preview.brand_logo, offer: preview.brand_offer }}
       websiteUrl={preview.website_url}
       who={who.current}
       onResponse={onResponse}
