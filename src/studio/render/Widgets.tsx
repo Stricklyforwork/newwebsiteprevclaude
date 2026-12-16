@@ -7,7 +7,11 @@ export type Runtime = {
   live: boolean
   open: (id: string) => void
   close: () => void
+  /** Reports something the visitor did (form entry, prize, approval). Stored on shared previews. */
+  emit?: (kind: Emitted, data: Record<string, string | number>, who?: { name?: string; email?: string }) => void
 }
+
+export type Emitted = 'form' | 'feedback' | 'approval' | 'changes' | 'prize' | 'package' | 'quote' | 'chat' | 'screenshot'
 
 const money = (n: number) => n.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 
@@ -219,14 +223,22 @@ function FormW({ c, L, rt }: P) {
   const per = Math.ceil(fields.length / steps)
   const [step, setStep] = useState(0)
   const [done, setDone] = useState(false)
+  const vals = useRef<Record<string, string>>({})
   if (done) return <Success text={c.content.successText} L={L} />
   const visible = fields.slice(step * per, step * per + per)
   const last = step >= steps - 1
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!rt.live) return
+    new FormData(e.currentTarget as HTMLFormElement).forEach((v, k) => {
+      if (typeof v === 'string') vals.current[k] = v
+    })
     if (!last) setStep((s) => s + 1)
-    else setDone(true)
+    else {
+      const find = (re: RegExp) => Object.entries(vals.current).find(([k]) => re.test(k))?.[1]
+      rt.emit?.('form', vals.current, { name: find(/name/i), email: find(/e-?mail/i) })
+      setDone(true)
+    }
   }
   return (
     <form onSubmit={submit}>
@@ -245,15 +257,15 @@ function FormW({ c, L, rt }: P) {
             {f.label}
             {f.required && <span style={{ color: '#EA4335' }}> *</span>}
             {f.type === 'textarea' ? (
-              <textarea rows={3} required={f.required} className="mt-1 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
+              <textarea name={f.label} rows={3} required={f.required} className="mt-1 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
             ) : f.type === 'select' ? (
-              <select required={f.required} className="mt-1 block h-10 w-full px-3 text-sm outline-none" style={inputStyle(L)}>
+              <select name={f.label} required={f.required} className="mt-1 block h-10 w-full px-3 text-sm outline-none" style={inputStyle(L)}>
                 {(f.options ?? []).map((o) => (
                   <option key={o}>{o}</option>
                 ))}
               </select>
             ) : (
-              <input type={f.type} required={f.required} className="mt-1 block h-10 w-full px-3 text-sm outline-none" style={inputStyle(L)} />
+              <input name={f.label} type={f.type} required={f.required} className="mt-1 block h-10 w-full px-3 text-sm outline-none" style={inputStyle(L)} />
             )}
           </label>
         ))}
@@ -360,6 +372,7 @@ function SpinW({ c, L, rt }: P) {
     window.setTimeout(() => {
       setSpinning(false)
       setResult(prizes[pick])
+      rt.emit?.('prize', { prize: prizes[pick] })
     }, 3600)
   }
   const grad = prizes.map((_, i) => `${wheelColors[i % wheelColors.length]} ${i * seg}deg ${(i + 1) * seg}deg`).join(',')
@@ -426,7 +439,10 @@ function ScratchW({ c, L, rt }: P) {
     const data = ctx.getImageData(0, 0, cv.width, cv.height).data
     let clear = 0
     for (let i = 3; i < data.length; i += 64) if (data[i] === 0) clear++
-    if (clear / (data.length / 64) > 0.45) setRevealed(true)
+    if (clear / (data.length / 64) > 0.45) {
+      setRevealed(true)
+      rt.emit?.('prize', { prize: c.content.prizes?.[0] ?? 'Prize' })
+    }
   }
   return (
     <div className="text-center">
@@ -465,7 +481,11 @@ function MysteryW({ c, L, rt }: P) {
         {[0, 1, 2].map((i) => (
           <button
             key={i}
-            onClick={() => rt.live && picked === null && setPicked(i)}
+            onClick={() => {
+              if (!rt.live || picked !== null) return
+              setPicked(i)
+              rt.emit?.('prize', { prize })
+            }}
             className="grid size-20 place-items-center transition-transform hover:-translate-y-1"
             style={{ borderRadius: Math.min(L.radius, 14), background: picked === i ? L.accent : `${L.accent}1A`, color: picked === i ? '#fff' : L.accent, opacity: picked !== null && picked !== i ? 0.4 : 1 }}
           >
@@ -500,7 +520,11 @@ function PackagesW({ c, L, rt }: P) {
               ))}
             </ul>
             <div className="mt-4">
-              <Btn L={L} full ghost={!t.highlight} onClick={() => rt.live && setChosen(t.name)}>
+              <Btn L={L} full ghost={!t.highlight} onClick={() => {
+                if (!rt.live) return
+                setChosen(t.name)
+                rt.emit?.('package', { choice: t.name, price: String(t.price ?? '') })
+              }}>
                 {chosen === t.name ? 'Selected' : t.button}
               </Btn>
             </div>
@@ -538,7 +562,11 @@ function CalcW({ c, L, rt }: P) {
         <span className="text-xl font-bold" style={{ color: L.text }}>{money(total)}</span>
       </div>
       <div className="mt-3">
-        <Btn L={L} full onClick={() => rt.live && setSent(true)}>{c.content.buttonText || 'Continue'}</Btn>
+        <Btn L={L} full onClick={() => {
+          if (!rt.live) return
+          rt.emit?.('quote', { total: money(total), items: items.filter((_, i) => sel[i]).map((it) => it.label).join(', ') })
+          setSent(true)
+        }}>{c.content.buttonText || 'Continue'}</Btn>
       </div>
     </div>
   )
@@ -606,12 +634,15 @@ function ApprovalW({ c, L, rt }: P) {
   const [done, setDone] = useState(false)
   const [changes, setChanges] = useState(false)
   if (done) return <Success text={c.content.successText} L={L} />
-  if (changes) return <FeedbackW c={{ ...c, content: { ...c.content, heading: 'What should we change?', buttonText: 'Send request', successText: 'Got it. We will update the design.' } }} L={L} rt={rt} />
+  if (changes) return <FeedbackW c={{ ...c, content: { ...c.content, heading: 'What should we change?', buttonText: 'Send request', successText: 'Got it. We will update the design.' } }} L={L} rt={rt} kind="changes" />
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        if (rt.live && name.trim()) setDone(true)
+        if (rt.live && name.trim()) {
+          rt.emit?.('approval', { signature: name.trim() }, { name: name.trim() })
+          setDone(true)
+        }
       }}
     >
       <Heading L={L}>{c.content.heading}</Heading>
@@ -661,6 +692,7 @@ function ChatW({ c, L, rt }: P) {
         onSubmit={(e) => {
           e.preventDefault()
           if (!draft.trim()) return
+          if (rt.live) rt.emit?.('chat', { message: draft.trim() })
           setMsgs((m) => [...m, { me: true, text: draft.trim() }, { me: false, text: 'Thanks! We will reply here shortly.' }])
           setDraft('')
         }}
@@ -782,15 +814,18 @@ function DocsW({ c, L }: { c: StudioComponent; L: Look }) {
   )
 }
 
-function FeedbackW({ c, L, rt }: P) {
+function FeedbackW({ c, L, rt, kind = 'feedback' }: P & { kind?: 'feedback' | 'changes' }) {
   const [done, setDone] = useState(false)
   const [mood, setMood] = useState<number | null>(null)
+  const [text, setText] = useState('')
   if (done) return <Success text={c.content.successText} L={L} />
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        if (rt.live) setDone(true)
+        if (!rt.live) return
+        rt.emit?.(kind, { message: text.trim(), ...(mood !== null ? { rating: 4 - mood } : {}) })
+        setDone(true)
       }}
     >
       <Heading L={L}>{c.content.heading}</Heading>
@@ -801,7 +836,7 @@ function FeedbackW({ c, L, rt }: P) {
           </button>
         ))}
       </div>
-      <textarea rows={3} placeholder="Tell us what to change or keep" className="mt-3 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="Tell us what to change or keep" className="mt-3 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
       <div className="mt-3">
         <Btn L={L} type="submit" full>{c.content.buttonText || 'Send'}</Btn>
       </div>
@@ -811,6 +846,8 @@ function FeedbackW({ c, L, rt }: P) {
 
 function ScreenshotW({ c, L, rt }: P) {
   const [files, setFiles] = useState<string[]>([])
+  const [names, setNames] = useState<string[]>([])
+  const [note, setNote] = useState('')
   const [done, setDone] = useState(false)
   if (done) return <Success text={c.content.successText} L={L} />
   return (
@@ -826,7 +863,11 @@ function ScreenshotW({ c, L, rt }: P) {
           multiple
           className="sr-only"
           disabled={!rt.live}
-          onChange={(e) => setFiles(Array.from(e.target.files ?? []).map((f) => URL.createObjectURL(f)))}
+          onChange={(e) => {
+            const list = Array.from(e.target.files ?? [])
+            setFiles(list.map((f) => URL.createObjectURL(f)))
+            setNames(list.map((f) => f.name))
+          }}
         />
       </label>
       {files.length > 0 && (
@@ -836,9 +877,13 @@ function ScreenshotW({ c, L, rt }: P) {
           ))}
         </div>
       )}
-      <textarea rows={2} placeholder="Add a note" className="mt-3 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
+      <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Add a note" className="mt-3 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
       <div className="mt-3">
-        <Btn L={L} full onClick={() => rt.live && setDone(true)}>{c.content.buttonText || 'Send'}</Btn>
+        <Btn L={L} full onClick={() => {
+          if (!rt.live) return
+          rt.emit?.('screenshot', { message: note.trim(), files: names.join(', ') })
+          setDone(true)
+        }}>{c.content.buttonText || 'Send'}</Btn>
       </div>
     </div>
   )

@@ -40,6 +40,7 @@ import { MockSite } from './MockSite'
 import { allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
 import { BlockedNotice, Canvas, InlineName, PropertiesPanel, StudioSkeleton, type CheckState } from './parts'
 import { Stage, type Device } from './Stage'
+import { ShareDialog } from '../components/ShareDialog'
 import { useStudioDoc, type StudioApi } from './useStudioDoc'
 
 type Mode = 'browse' | 'design' | 'feedback' | 'compare' | 'test'
@@ -111,6 +112,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   const [exitSignal, setExitSignal] = useState(0)
   const [events, setEvents] = useState<string[]>([])
   const [metaSaving, setMetaSaving] = useState(false)
+  const [share, setShare] = useState(false)
 
   const setMode = (m: Mode) => {
     setModeState(m)
@@ -233,8 +235,8 @@ function Studio({ initial }: { initial: PreviewDetail }) {
     <div className="flex h-full flex-col bg-app">
       {/* Top toolbar */}
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-surface px-2 sm:gap-3 sm:px-3">
-        <Tooltip label="Back to dashboard">
-          <Link to="/dashboard" className="grid size-9 shrink-0 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label="Back to dashboard">
+        <Tooltip label="Back to preview manager">
+          <Link to={`/previews/${preview.id}`} className="grid size-9 shrink-0 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label="Back to preview manager">
             <ArrowLeft size={18} />
           </Link>
         </Tooltip>
@@ -298,13 +300,15 @@ function Studio({ initial }: { initial: PreviewDetail }) {
             <Eye size={14} /> Preview as Customer
           </Button>
         </a>
-        <Tooltip label="Publishing and share links arrive next">
-          <span>
-            <Button size="sm" disabled>
-              Publish & Share
-            </Button>
-          </span>
-        </Tooltip>
+        <Button size="sm" onClick={() => api.flush().finally(() => setShare(true))}>
+          {preview.status === 'published' ? 'Share' : 'Publish & Share'}
+        </Button>
+        <ShareDialog
+          open={share}
+          onClose={() => setShare(false)}
+          preview={{ id: preview.id, share_slug: preview.share_slug, status: preview.status, project_id: preview.project_id, workspace_id: preview.workspace_id, brandId: preview.project.brand.id, brandName: preview.project.brand.name }}
+          onChanged={(patch) => setPreview((cur) => ({ ...cur, ...patch }))}
+        />
       </header>
 
       {/* Steps and panel toggles */}
