@@ -30,13 +30,15 @@ type Props = {
   /** Stores a comment. pin is set when the customer clicked a spot on the screen. */
   onComment: (who: Who, message: string, pin?: Pin) => Promise<void>
   onChoice: (design: string) => void
+  /** Tells the page what the customer is looking at right now. */
+  onScreen?: (label: string) => void
 }
 
 /**
  * What the customer sees: the website with your components, plus a bar to switch
  * between design options, compare them, and pin comments on the screen.
  */
-export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onResponse, onComment, onChoice }: Props) {
+export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onResponse, onComment, onChoice, onScreen }: Props) {
   const [device, setDevice] = useState<Device>(() => deviceFor(window.innerWidth))
   const [mode, setMode] = useState<Mode>('browse')
   const [current, setCurrent] = useState('A')
@@ -203,6 +205,11 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
   const shownPins = pins.filter((p) => p.design === design.label && p.device === device)
 
   const pickedLabel = picked ? byKey(picked).label : null
+  const screenLabel = screen === 'landing' ? 'Landing page' : mode === 'compare' ? 'Comparing designs' : mode === 'comment' ? `Commenting on ${design.label}` : design.label
+  useEffect(() => {
+    onScreen?.(screenLabel)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screenLabel])
 
   return (
     <>

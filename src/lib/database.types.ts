@@ -163,6 +163,29 @@ export type ProductRow = {
   updated_at: string
 }
 
+export type PresenceRow = {
+  preview_id: string
+  workspace_id: string
+  visitor_id: string
+  visitor_name: string | null
+  screen: string | null
+  device: string | null
+  first_seen: string
+  last_seen: string
+}
+
+export type TaskRow = {
+  id: string
+  workspace_id: string
+  title: string
+  due_date: string | null
+  done_at: string | null
+  brand_id: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
 export type ProposalStatus = 'draft' | 'sent' | 'viewed' | 'negotiating' | 'accepted' | 'declined'
 export type ProposalItem = { name: string; description?: string | null; price: number; qty: number; billing: Billing }
 
@@ -210,6 +233,8 @@ export type Database = {
       proposals: Table<ProposalRow, 'workspace_id' | 'brand_id' | 'title'>
       preview_responses: Table<ResponseRow, 'workspace_id' | 'preview_id' | 'kind'>
       preview_emails: Table<EmailRow, 'workspace_id' | 'preview_id' | 'to_email' | 'subject'>
+      preview_presence: Table<PresenceRow, 'workspace_id' | 'preview_id' | 'visitor_id'>
+      tasks: Table<TaskRow, 'workspace_id' | 'title'>
     }
     Views: { [_ in never]: never }
     Functions: {
@@ -224,6 +249,7 @@ export type Database = {
         Returns: string
       }
       get_shared_preview: { Args: { p_slug: string }; Returns: Json }
+      touch_preview_presence: { Args: { p_slug: string; p_visitor_id: string; p_visitor_name?: string | null; p_screen?: string | null; p_device?: string | null }; Returns: undefined }
       record_preview_response: {
         Args: {
           p_slug: string
