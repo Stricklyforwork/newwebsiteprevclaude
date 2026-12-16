@@ -1,8 +1,9 @@
-import { Check, Columns2, Layers, MessageSquarePlus, MessageSquareText, MousePointer2, X } from 'lucide-react'
+import { Check, Columns2, Home, Layers, MessageSquarePlus, MessageSquareText, MousePointer2, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { DEMO_MODE } from '../lib/env'
 import { cn } from '../lib/cn'
 import { normalizeUrl } from '../lib/url'
+import { Landing } from './Landing'
 import { MockSite } from './MockSite'
 import type { StudioDoc } from './model'
 import { CompareSlider } from './parts'
@@ -37,6 +38,7 @@ export function Viewer({ doc, brandName, websiteUrl, who, onResponse, onComment,
   const [mode, setMode] = useState<Mode>('browse')
   const [current, setCurrent] = useState('A')
   const [picked, setPicked] = useState<string | null>(null)
+  const [screen, setScreen] = useState<'landing' | 'site'>(doc.landing.enabled ? 'landing' : 'site')
   const [pins, setPins] = useState<Array<Pin & { text: string }>>([])
   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null)
 
@@ -149,6 +151,11 @@ export function Viewer({ doc, brandName, websiteUrl, who, onResponse, onComment,
         {brandName.charAt(0).toUpperCase()}
       </span>
       {!vertical && <span className="mr-2 hidden max-w-40 truncate text-sm font-semibold md:inline">{brandName}</span>}
+      {doc.landing.enabled && (
+        <button onClick={() => setScreen('landing')} className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-white/85 hover:bg-white/10 hover:text-white" title="Back to the overview">
+          <Home size={14} className="shrink-0" /> <span className={cn(vertical && 'hidden')}>Overview</span>
+        </button>
+      )}
       {controls(false)}
       <span className="flex-1" />
       {pickBtn}
@@ -180,8 +187,16 @@ export function Viewer({ doc, brandName, websiteUrl, who, onResponse, onComment,
 
   const shownPins = pins.filter((p) => p.design === design.label && p.device === device)
 
+  const pickedLabel = picked ? byKey(picked).label : null
+
   return (
-    <div className={cn('flex h-full', vertical ? (bar.position === 'right' ? 'flex-row-reverse' : 'flex-row') : bar.position === 'bottom' ? 'flex-col-reverse' : 'flex-col')}>
+    <>
+      {doc.landing.enabled && (
+        <div className={cn('h-full', screen !== 'landing' && 'hidden')}>
+          <Landing landing={doc.landing} theme={doc.theme} brandName={brandName} who={who} designCount={designs.length} picked={pickedLabel} onOpenSite={() => setScreen('site')} onResponse={onResponse} />
+        </div>
+      )}
+    <div className={cn('flex h-full', screen !== 'site' && 'hidden', vertical ? (bar.position === 'right' ? 'flex-row-reverse' : 'flex-row') : bar.position === 'bottom' ? 'flex-col-reverse' : 'flex-col')}>
       {barEl}
       <div className="relative min-h-0 min-w-0 flex-1">
         {mode === 'compare' ? (
@@ -200,6 +215,12 @@ export function Viewer({ doc, brandName, websiteUrl, who, onResponse, onComment,
           <Stage doc={doc} device={device} mode="customer" onResponse={onResponse} hubExtras={extras}>
             {site(design)}
           </Stage>
+        )}
+
+        {doc.landing.enabled && (!hasBar || inWidget) && (
+          <button onClick={() => setScreen('landing')} className="absolute top-3 left-3 z-[66] flex items-center gap-1.5 rounded-full bg-[#202124] px-3 py-1.5 text-xs font-semibold text-white shadow-pop hover:bg-black">
+            <Home size={13} /> Overview
+          </button>
         )}
 
         {mode === 'comment' && (
@@ -239,6 +260,7 @@ export function Viewer({ doc, brandName, websiteUrl, who, onResponse, onComment,
         )}
       </div>
     </div>
+    </>
   )
 }
 

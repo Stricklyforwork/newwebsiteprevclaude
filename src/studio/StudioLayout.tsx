@@ -35,10 +35,10 @@ import { readPref, writePref } from '../lib/storage'
 import { hostOf, normalizeUrl, suggestBrandName } from '../lib/url'
 import { StepIndicator } from '../pages/NewPreview'
 import { Inspector } from './Inspector'
-import { HubSettings, Outline, ViewSettings } from './Outline'
+import { HubSettings, LandingSettings, Outline, ViewSettings } from './Outline'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
-import { HUB_ID, VIEW_ID, allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
+import { HUB_ID, LANDING_ID, VIEW_ID, allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
 import { BlockedNotice, Canvas, CompareSlider, InlineName, PropertiesPanel, StudioSkeleton, type CheckState } from './parts'
 import { Stage, type Device } from './Stage'
 import { ShareDialog } from '../components/ShareDialog'
@@ -525,6 +525,8 @@ function Studio({ initial }: { initial: PreviewDetail }) {
               <HubSettings api={api} onTry={() => tryIt(HUB_ID)} />
             ) : api.selectedId === VIEW_ID ? (
               <ViewSettings api={api} mainUrl={preview.website_url} />
+            ) : api.selectedId === LANDING_ID ? (
+              <LandingSettings api={api} workspaceId={preview.workspace_id} />
             ) : mode === 'feedback' ? (
               <div className="flex h-full flex-col">
                 {pins.length > 0 && (

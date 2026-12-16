@@ -125,6 +125,57 @@ export type Hub = { enabled: boolean; label: string; title: string; position: 'b
 
 export const HUB_ID = '__hub'
 export const VIEW_ID = '__view'
+export const LANDING_ID = '__landing'
+
+/** An extra the customer adds on the landing page. A copy of a catalog product, so the public page never reads the catalog. */
+export type Addon = { id: string; name: string; description: string; price: number; billing: 'one_time' | 'monthly' | 'yearly' }
+
+/** The welcome page a customer gets before the website: intro, video, add-ons and a live receipt. */
+export type Landing = {
+  enabled: boolean
+  headline: string
+  message: string
+  videoUrl: string
+  baseLabel: string
+  basePrice: number
+  addons: Addon[]
+  preferences: boolean
+  acceptLabel: string
+}
+export const defaultLanding: Landing = {
+  enabled: false,
+  headline: 'Your new website is ready to review',
+  message: 'Take a look at the design, pick any extras you want, and tell us what you think.',
+  videoUrl: '',
+  baseLabel: 'Website design',
+  basePrice: 0,
+  addons: [],
+  preferences: true,
+  acceptLabel: 'Accept and continue',
+}
+
+/** Turn a Loom, YouTube or Vimeo share link into one that plays inside the page. */
+export function embedVideoUrl(raw: string): string | null {
+  const v = raw.trim()
+  if (!v) return null
+  let u: URL
+  try {
+    u = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`)
+  } catch {
+    return null
+  }
+  const host = u.hostname.replace(/^www\./, '')
+  const last = u.pathname.split('/').filter(Boolean).pop() ?? ''
+  const id = /^[\w-]{6,}$/.test(last) ? last : ''
+  if (host === 'loom.com' && id) return `https://www.loom.com/embed/${id}`
+  if (host === 'youtu.be' && id) return `https://www.youtube.com/embed/${id}`
+  if (host === 'youtube.com' || host === 'm.youtube.com') {
+    const y = u.searchParams.get('v') ?? (/^\/(embed|shorts)\//.test(u.pathname) ? id : '')
+    return y && /^[\w-]{6,}$/.test(y) ? `https://www.youtube.com/embed/${y}` : null
+  }
+  if ((host === 'vimeo.com' || host === 'player.vimeo.com') && /^\d+$/.test(last)) return `https://player.vimeo.com/video/${last}`
+  return null
+}
 
 /** An extra design the customer can switch to. The preview's own website is always option A. */
 export type Variant = { label: string; url: string }
@@ -143,6 +194,7 @@ export type StudioDoc = {
   hub: Hub
   variants: Variant[]
   bar: ViewerBar
+  landing: Landing
 }
 
 export const isStandalone = (c: StudioComponent) => c.standalone !== false
@@ -161,7 +213,7 @@ export const defaultTheme: Theme = { accent: '#1967D2', font: 'DM Sans', radius:
 export const fonts = ['DM Sans', 'Archivo', 'Georgia', 'Inter', 'Trebuchet MS', 'Verdana']
 
 export function emptyDoc(): StudioDoc {
-  return { version: 1, components: [], theme: { ...defaultTheme }, comments: [], compareUrl: '', hub: structuredClone(defaultHub), variants: [], bar: { ...defaultBar } }
+  return { version: 1, components: [], theme: { ...defaultTheme }, comments: [], compareUrl: '', hub: structuredClone(defaultHub), variants: [], bar: { ...defaultBar }, landing: structuredClone(defaultLanding) }
 }
 
 /** Read whatever is stored in previews.settings into a valid document. */
@@ -176,6 +228,7 @@ export function parseDoc(raw: unknown): StudioDoc {
     hub: { ...defaultHub, ...(d.hub ?? {}), action: { ...defaultHub.action, ...(d.hub?.action ?? {}) } },
     variants: Array.isArray(d.variants) ? d.variants.slice(0, 2) : [],
     bar: { ...defaultBar, ...(d.bar ?? {}) },
+    landing: { ...defaultLanding, ...(d.landing ?? {}), addons: Array.isArray(d.landing?.addons) ? d.landing.addons : [] },
   }
 }
 
