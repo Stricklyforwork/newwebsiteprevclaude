@@ -2,6 +2,8 @@ import { ArrowLeft, Check, FolderKanban, Globe, Mail, MessageSquareText, Plus, T
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PromptHistory, PromptWriter } from '../prompts/PromptWriter'
+import { BrandVault } from '../components/BrandVault'
+import { BuildRequests } from '../components/BuildRequests'
 import { ColorField, LogoField, fieldCls } from '../components/BrandingFields'
 import { ContactDialog } from '../components/ContactDialog'
 import { ResponseList } from '../components/ResponseList'
@@ -10,7 +12,7 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
-import { getBrand, getStats, listContacts, listProjects, listResponses, updateBrand, type PreviewStats } from '../data/api'
+import { canUseVault, getBrand, getStats, listContacts, listProjects, listResponses, updateBrand, type PreviewStats } from '../data/api'
 import type { BrandRow } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
@@ -19,7 +21,7 @@ import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { ContactList } from './Contacts'
 import { ProjectTable } from './Projects'
 
-const tabs = ['Overview', 'Projects', 'Prompts', 'Contacts', 'Feedback', 'Activity', 'Brand kit'] as const
+const tabs = ['Overview', 'Projects', 'Prompts', 'Contacts', 'Feedback', 'Activity', 'Brand kit', 'Vault'] as const
 type Tab = (typeof tabs)[number]
 
 export function BrandDetail() {
@@ -28,6 +30,7 @@ export function BrandDetail() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [promptTick, setPromptTick] = useState(0)
+  const vault = useAsync(() => (current ? canUseVault(current.id) : Promise.resolve(false)), [current?.id])
   const wsId = current?.id
   const brand = useAsync(() => getBrand(brandId), [brandId])
   const projects = useAsync(() => (wsId ? listProjects(wsId, brandId) : Promise.resolve([])), [wsId, brandId])
@@ -178,16 +181,26 @@ export function BrandDetail() {
           )}
         </Card>
       )}
-      {tab === 'Prompts' &&
-        (current?.plan === 'prompt_studio' || isPlatformAdmin ? (
-          <div className="space-y-8">
-            <Card className="p-5">
-              <PromptWriter brand={b} onDone={() => setPromptTick((t) => t + 1)} />
-            </Card>
-            <PromptHistory brandId={b.id} tick={promptTick} />
-          </div>
+      {tab === 'Prompts' && (
+        <div className="space-y-6">
+          {wsId && <BuildRequests brandId={b.id} workspaceId={wsId} />}
+          {current?.plan === 'prompt_studio' || isPlatformAdmin ? (
+            <>
+              <Card className="p-5">
+                <PromptWriter brand={b} onDone={() => setPromptTick((t) => t + 1)} />
+              </Card>
+              <PromptHistory brandId={b.id} tick={promptTick} />
+            </>
+          ) : (
+            <p className="text-sm text-ink-2">Writing your own prompts is part of the Prompt Studio plan.</p>
+          )}
+        </div>
+      )}
+      {tab === 'Vault' &&
+        (vault.data && wsId ? (
+          <BrandVault brandId={b.id} workspaceId={wsId} />
         ) : (
-          <EmptyState icon={FolderKanban} title="Our team builds your websites" body="Your plan includes done-for-you websites. Writing your own prompts is part of the Prompt Studio plan." />
+          <EmptyState icon={Users} title="The vault is locked" body="Only the agency owner and the people they allow open saved logins." />
         ))}
       {tab === 'Brand kit' && <BrandKit brand={b} onSaved={brand.reload} />}
 

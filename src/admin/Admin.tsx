@@ -7,8 +7,8 @@ import { Card } from '../components/ui/Card'
 import { Dialog } from '../components/ui/Dialog'
 import { Field } from '../components/ui/Field'
 import { Skeleton } from '../components/ui/Skeleton'
-import { addFoundation, adminAgencies, listFoundation, listStyleGuides, saveStyleGuide, setAgencyBilling } from '../data/api'
-import type { AdminAgencyRow, AgencyPlan, BillingStatus, StyleGuideRow } from '../lib/database.types'
+import { addFoundation, adminAgencies, getDailyPromptCap, setDailyPromptCap, adminBuildQueue, completeBuild, setBuildStatus, listFoundation, listStyleGuides, saveStyleGuide, setAgencyBilling } from '../data/api'
+import type { AdminAgencyRow, AdminBuildRow, AgencyPlan, BillingStatus, BuildStatus, StyleGuideRow } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { timeAgo } from '../lib/time'
 import { useAsync } from '../lib/useAsync'
@@ -17,6 +17,7 @@ import { useWorkspace } from '../workspace/WorkspaceProvider'
 
 const tabs = [
   ['agencies', 'Agencies'],
+  ['builds', 'Build queue'],
   ['foundation', 'Foundation prompt'],
   ['styles', 'Style library'],
 ] as const
@@ -53,6 +54,7 @@ export function Admin() {
       </div>
       <div className="mt-6">
         {active === 'agencies' && <Agencies />}
+        {active === 'builds' && <BuildQueue />}
         {active === 'foundation' && <Foundation />}
         {active === 'styles' && <Styles />}
       </div>
@@ -71,7 +73,8 @@ const allFilters: AgencyFilters = { status: 'all', plan: 'all', q: '' }
 
 function Agencies() {
   const rows = useAsync(() => adminAgencies(), [])
-  const { select } = useWorkspace()
+  const { select, workspaces, reload } = useWorkspace()
+  const cap = useAsync(() => getDailyPromptCap(), [])
   const navigate = useNavigate()
   const [f, setF] = useState<AgencyFilters>(allFilters)
   const [error, setError] = useState<string | null>(null)
@@ -87,11 +90,12 @@ function Agencies() {
     [rows.data, f],
   )
 
-  async function change(a: AdminAgencyRow, patch: { billing_status?: BillingStatus; plan?: AgencyPlan }) {
+  async function change(a: AdminAgencyRow, patch: { billing_status?: BillingStatus; plan?: AgencyPlan; prompt_limit_month?: number }) {
     setError(null)
     rows.setData((rows.data ?? []).map((r) => (r.id === a.id ? { ...r, ...patch } : r)))
     try {
       await setAgencyBilling(a.id, patch)
+      if (patch.prompt_limit_month !== undefined) reload()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save')
       rows.reload()
@@ -145,14 +149,36 @@ function Agencies() {
 
       {error && <p role="alert" className="rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
 
+      <Card className="flex flex-wrap items-center gap-3 px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold">Daily prompt cap for the whole platform</p>
+          <p className="text-xs text-ink-2">The writer stops for everyone once this many runs happen in 24 hours. Your Claude Console spend limit is the final stop.</p>
+        </div>
+        {cap.data !== null && (
+          <LimitInput
+            label="Daily prompt cap"
+            value={cap.data}
+            onSave={async (n) => {
+              setError(null)
+              try {
+                await setDailyPromptCap(n)
+                cap.reload()
+              } catch (e) {
+                setError(e instanceof Error ? e.message : 'Could not save')
+              }
+            }}
+          />
+        )}
+      </Card>
+
       <Card className="overflow-x-auto">
         {rows.data === null ? (
           <Skeleton className="m-5 h-24" />
         ) : (
-          <table className="w-full min-w-[960px] text-sm">
+          <table className="w-full min-w-[1080px] text-sm">
             <thead className="border-b border-line text-left text-xs text-ink-2">
               <tr>
-                {['Agency', 'Status', 'Plan', 'Users', 'Reps', 'Brands', 'Projects', 'Prompt runs this month', 'Last activity', ''].map((h) => (
+                {['Agency', 'Status', 'Plan', 'Users', 'Reps', 'Brands', 'Projects', 'Prompt runs this month', 'Monthly prompt limit', 'Last activity', ''].map((h) => (
                   <th key={h} className="px-4 py-2.5 font-medium">
                     {h}
                   </th>
@@ -184,6 +210,9 @@ function Agencies() {
                   <td className="px-4 py-2.5 tabular-nums">{a.brands}</td>
                   <td className="px-4 py-2.5 tabular-nums">{a.projects}</td>
                   <td className="px-4 py-2.5 tabular-nums">{a.prompt_runs_month}</td>
+                  <td className="px-4 py-2.5">
+                    <LimitInput label={`Monthly prompt limit for ${a.name}`} value={workspaces.find((w) => w.id === a.id)?.prompt_limit_month ?? 100} onSave={(n) => change(a, { prompt_limit_month: n })} />
+                  </td>
                   <td className="px-4 py-2.5 text-ink-2">{a.last_activity ? timeAgo(a.last_activity) : 'Never'}</td>
                   <td className="px-4 py-2.5 text-right">
                     <Button
@@ -201,7 +230,7 @@ function Agencies() {
               ))}
               {!shown.length && (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-ink-2">
+                  <td colSpan={11} className="px-4 py-8 text-center text-ink-2">
                     No agencies match these filters.
                   </td>
                 </tr>
@@ -353,5 +382,181 @@ function Styles() {
         )}
       </Dialog>
     </div>
+  )
+}
+
+const buildTone: Record<BuildStatus, string> = {
+  requested: 'bg-[#FEF7E0] text-[#8A5A00]',
+  building: 'bg-[#FFE8D6] text-[#B04A00]',
+  done: 'bg-[#E6F4EA] text-[#137333]',
+  cancelled: 'bg-app text-ink-2',
+}
+
+type BuildFilters = { status: BuildStatus | 'open' | 'all' }
+
+/** Your team's work list: every website an agency asked you to build. */
+function BuildQueue() {
+  const rows = useAsync(() => adminBuildQueue(), [])
+  const { select } = useWorkspace()
+  const navigate = useNavigate()
+  const [f, setF] = useState<BuildFilters>({ status: 'open' })
+  const [finish, setFinish] = useState<AdminBuildRow | null>(null)
+  const [urls, setUrls] = useState(['', '', ''])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const shown = (rows.data ?? []).filter((r) => f.status === 'all' || (f.status === 'open' ? r.status === 'requested' || r.status === 'building' : r.status === f.status))
+  const open = (r: AdminBuildRow, tab: string) => {
+    select(r.workspace_id)
+    navigate(`/brands/${r.brand_id}?tab=${tab}`)
+  }
+
+  async function status(r: AdminBuildRow, s: BuildStatus) {
+    setError(null)
+    try {
+      await setBuildStatus(r.id, s)
+      rows.reload()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save')
+    }
+  }
+
+  async function done() {
+    if (!finish) return
+    setBusy(true)
+    setError(null)
+    try {
+      await completeBuild(finish, urls)
+      setFinish(null)
+      setUrls(['', '', ''])
+      rows.reload()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not finish the build')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <select aria-label="Status" value={f.status} onChange={(e) => setF({ status: e.target.value as BuildFilters['status'] })} className="h-9 rounded-sm border border-line bg-surface px-2 text-sm">
+          <option value="open">Open work</option>
+          <option value="requested">Waiting</option>
+          <option value="building">Building</option>
+          <option value="done">Done</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="all">Everything</option>
+        </select>
+        <div className="ml-auto">
+          <SavedViewBar storageKey="admin-builds" filters={f} onApply={setF} isActive={(v) => v.status === f.status} />
+        </div>
+      </div>
+      {error && <p role="alert" className="rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
+      <Card className="overflow-x-auto">
+        {rows.data === null ? (
+          <Skeleton className="m-5 h-24" />
+        ) : (
+          <table className="w-full min-w-[860px] text-[13px]">
+            <thead className="border-b border-line text-left text-xs text-ink-2">
+              <tr>
+                {['Brand', 'Agency', 'Asked', 'Status', 'Prompts', 'Login', ''].map((h) => (
+                  <th key={h} className="px-4 py-2.5 font-medium">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id} className="border-b border-line last:border-0">
+                  <td className="px-4 py-2.5">
+                    <span className="block font-medium">{r.brand}</span>
+                    <span className="block text-xs text-ink-2">{r.website_url ?? 'No website'}</span>
+                    {r.notes && <span className="mt-1 block max-w-xs text-xs text-ink">{r.notes}</span>}
+                  </td>
+                  <td className="px-4 py-2.5">{r.agency}</td>
+                  <td className="px-4 py-2.5 text-ink-2">{timeAgo(r.created_at)}</td>
+                  <td className="px-4 py-2.5">
+                    {r.status === 'done' || r.status === 'cancelled' ? (
+                      <span className={cn('rounded-full px-2.5 py-1 text-xs font-medium', buildTone[r.status])}>{r.status === 'done' ? 'Done' : 'Cancelled'}</span>
+                    ) : (
+                      <select aria-label={`Status for ${r.brand}`} value={r.status} onChange={(e) => status(r, e.target.value as BuildStatus)} className={cn('h-8 rounded-full border-0 px-3 text-xs font-medium', buildTone[r.status])}>
+                        <option value="requested">Waiting</option>
+                        <option value="building">Building</option>
+                        <option value="cancelled">Cancel</option>
+                      </select>
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <button onClick={() => open(r, 'Prompts')} className="font-medium text-action hover:underline">
+                      {r.prompts ? `${r.prompts} prompts` : 'Write prompts'}
+                    </button>
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <button onClick={() => open(r, 'Vault')} className={cn('font-medium hover:underline', r.has_login ? 'text-action' : 'text-ink-2')}>
+                      {r.has_login ? 'Open vault' : 'No login yet'}
+                    </button>
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    {(r.status === 'requested' || r.status === 'building') && (
+                      <Button size="sm" onClick={() => setFinish(r)}>
+                        Add finished sites
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {!shown.length && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-8 text-center text-ink-2">
+                    Nothing here. New build requests show up as agencies send them.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        )}
+      </Card>
+      <Dialog open={!!finish} onClose={() => setFinish(null)} title={`Finish ${finish?.brand ?? ''}`} description="Paste the website links. We create the preview with a design switcher and a compare view, then tell the agency.">
+        <div className="space-y-3">
+          {['A', 'B', 'C'].map((v, i) => (
+            <Field key={v} label={`Design ${v}${i ? ' (optional)' : ''}`} value={urls[i]} onChange={(e) => setUrls(urls.map((u, j) => (j === i ? e.target.value : u)))} placeholder="https://" inputMode="url" />
+          ))}
+          {error && <p role="alert" className="rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setFinish(null)}>
+              Back
+            </Button>
+            <Button onClick={done} disabled={busy || !urls[0].trim()}>
+              {busy && <Loader2 size={16} className="animate-spin" />} Create preview and notify
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </div>
+  )
+}
+
+/** A number that saves when you leave the box or press Enter. */
+function LimitInput({ value, onSave, label }: { value: number; onSave: (n: number) => void; label: string }) {
+  const [v, setV] = useState(String(value))
+  useEffect(() => setV(String(value)), [value])
+  const commit = () => {
+    const n = Math.max(0, Math.min(100000, Math.round(Number(v))))
+    if (Number.isFinite(n) && n !== value) onSave(n)
+    else setV(String(value))
+  }
+  return (
+    <input
+      type="number"
+      min={0}
+      aria-label={label}
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      className="h-8 w-20 rounded-sm border border-line bg-surface px-2 text-[13px] tabular-nums focus:border-action focus:outline-none"
+    />
   )
 }

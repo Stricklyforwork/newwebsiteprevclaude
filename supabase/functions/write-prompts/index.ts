@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
   const auth = req.headers.get('Authorization')
   if (!auth) return json({ error: 'Sign in first' }, 401)
 
-  let input: { brandId?: string; styleGuideId?: string | null; websiteUrl?: string | null; notes?: string | null }
+  let input: { brandId?: string; styleGuideId?: string | null; websiteUrl?: string | null; notes?: string | null; imagePaths?: string[] }
   try {
     input = await req.json()
   } catch {
@@ -129,12 +129,26 @@ Deno.serve(async (req) => {
   const { data: isAdmin } = await asUser.rpc('am_platform_admin')
 
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-  const { data: ws } = await db.from('workspaces').select('id, name, plan, prompt_guide').eq('id', brand.workspace_id).single()
+  const { data: ws } = await db.from('workspaces').select('id, name, plan, billing_status, prompt_guide, prompt_limit_month').eq('id', brand.workspace_id).single()
   if (!ws) return json({ error: 'Agency not found' }, 404)
   if (ws.plan !== 'prompt_studio' && !isAdmin) return json({ error: 'Prompts are part of the Prompt Studio plan. Our team builds the site for you instead.' }, 403)
+  if (ws.billing_status !== 'paid' && !isAdmin) return json({ error: 'Your account is not active yet. Reach out to us to turn on prompts.' }, 402)
 
   const key = Deno.env.get('ANTHROPIC_API_KEY')
   if (!key) return json({ error: 'The prompt writer is not set up yet. An admin needs to add ANTHROPIC_API_KEY in Supabase.', setup: true }, 503)
+
+  // Spending guardrails. Failed runs do not count.
+  const monthStart = new Date()
+  monthStart.setUTCDate(1)
+  monthStart.setUTCHours(0, 0, 0, 0)
+  const dayAgo = new Date(Date.now() - 86400_000).toISOString()
+  const [{ count: monthCount }, { count: dayCount }, { data: limits }] = await Promise.all([
+    db.from('prompt_runs').select('id', { count: 'exact', head: true }).eq('workspace_id', ws.id).neq('status', 'failed').gte('created_at', monthStart.toISOString()),
+    db.from('prompt_runs').select('id', { count: 'exact', head: true }).neq('status', 'failed').gte('created_at', dayAgo),
+    db.from('platform_limits').select('prompt_runs_per_day').maybeSingle(),
+  ])
+  if (!isAdmin && (monthCount ?? 0) >= (ws.prompt_limit_month ?? 100)) return json({ error: `Your agency used all ${ws.prompt_limit_month} prompt runs for this month. Ask us to raise the limit.` }, 429)
+  if ((dayCount ?? 0) >= (limits?.prompt_runs_per_day ?? 200)) return json({ error: 'The prompt writer hit its daily limit. Try again tomorrow.' }, 429)
 
   // A simple brake: at most 20 runs per agency per hour.
   const hourAgo = new Date(Date.now() - 3600_000).toISOString()
@@ -143,9 +157,12 @@ Deno.serve(async (req) => {
 
   const siteUrl = (input.websiteUrl ?? brand.website_url ?? '').trim() || null
   const notes = (input.notes ?? '').slice(0, 4000)
+  // Reference images must sit in this agency's own folder for this brand.
+  const prefix = `${ws.id}/${brand.id}/`
+  const imagePaths = (Array.isArray(input.imagePaths) ? input.imagePaths : []).filter((p) => typeof p === 'string' && p.startsWith(prefix) && !p.includes('..')).slice(0, 3)
   const { data: run, error: runErr } = await db
     .from('prompt_runs')
-    .insert({ workspace_id: ws.id, brand_id: brand.id, style_guide_id: input.styleGuideId || null, site_url: siteUrl, notes, created_by: me.user.id })
+    .insert({ workspace_id: ws.id, brand_id: brand.id, style_guide_id: input.styleGuideId || null, site_url: siteUrl, notes, image_paths: imagePaths, created_by: me.user.id })
     .select('id')
     .single()
   if (runErr || !run) return json({ error: 'Could not start the run' }, 500)
@@ -157,6 +174,21 @@ Deno.serve(async (req) => {
         input.styleGuideId ? db.from('style_guides').select('id, industry, name, body').eq('id', input.styleGuideId).maybeSingle() : Promise.resolve({ data: null }),
         siteUrl ? readSite(siteUrl) : Promise.resolve(''),
       ])
+      // This agency's own saved examples for this style, newest first. Never another agency's.
+      const { data: refs } = input.styleGuideId
+        ? await db.from('brand_prompts').select('title, body').eq('workspace_id', ws.id).eq('is_reference', true).eq('style_guide_id', input.styleGuideId).order('created_at', { ascending: false }).limit(2)
+        : { data: [] as Array<{ title: string; body: string }> }
+      const images: Array<{ type: 'image'; source: { type: 'base64'; media_type: string; data: string } }> = []
+      for (const path of imagePaths) {
+        const { data: file } = await db.storage.from('prompt-images').download(path)
+        if (!file || file.size > 4_000_000) continue
+        const type = file.type || 'image/jpeg'
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) continue
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        let bin = ''
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+        images.push({ type: 'image', source: { type: 'base64', media_type: type, data: btoa(bin) } })
+      }
       const place = [brand.city, brand.state].filter(Boolean).join(', ')
       const system = [
         '# Layer 1: Foundation prompt (most important. Follow it over every layer below.)',
@@ -174,6 +206,8 @@ Deno.serve(async (req) => {
         brand.notes ? `Agency notes on the business: ${brand.notes}` : '',
         notes ? `Extra direction for this run: ${notes}` : '',
         site ? `# Layer 4: Text read from the current website\n${site}` : '',
+        refs?.length ? `# Examples the agency liked for this style. Match their quality, not their words.\n${refs.map((r) => `## ${r.title}\n${r.body}`).join('\n\n')}` : '',
+        images.length ? `The ${images.length} attached image(s) are references for the look the agency wants. Describe the style they show inside the prompts.` : '',
       ]
         .filter(Boolean)
         .join('\n\n')
@@ -186,7 +220,7 @@ Deno.serve(async (req) => {
         fallbacks: 'default',
         output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
         system,
-        messages: [{ role: 'user', content: user }],
+        messages: [{ role: 'user', content: images.length ? [...images, { type: 'text', text: user }] : user }],
       } as never)
       const msg = await stream.finalMessage()
       if (msg.stop_reason === 'refusal') throw new Error('The writer declined this request.')
