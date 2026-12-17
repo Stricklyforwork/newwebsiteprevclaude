@@ -39,8 +39,41 @@ function preview(id: string, projectId: string, url: string, title: string, h: n
   }
 }
 
+/** A filled welcome and pricing page, so the demo shows the customer's pricing page. */
+const pricedLanding = {
+  landing: {
+    enabled: true,
+    headline: 'Your new website is ready, Maria',
+    message: 'Take a look at the design, pick any extras, and lock in your price.',
+    videoUrl: '',
+    baseLabel: 'Website design',
+    basePrice: 2400,
+    listPrice: 3000,
+    preferences: false,
+    acceptLabel: 'Accept and reserve my spot',
+    depositPct: 50,
+    packages: [
+      { id: 'pk-1', name: 'Starter', price: 1800, listPrice: 2200, note: '5 pages, mobile ready' },
+      { id: 'pk-2', name: 'Growth', price: 2400, listPrice: 3000, note: '10 pages, booking and SEO setup', best: true },
+      { id: 'pk-3', name: 'Premium', price: 3600, listPrice: 4500, note: 'Unlimited pages and online store' },
+    ],
+    addons: [
+      { id: 'ad-1', name: 'Website care plan', description: 'Hosting, updates, backups and small edits every month.', price: 99, billing: 'monthly' },
+      { id: 'ad-2', name: 'Logo refresh', description: 'Three logo concepts and two rounds of changes.', price: 450, billing: 'one_time' },
+      { id: 'ad-3', name: 'Google Business setup', description: 'We set up and verify your Google Business Profile.', price: 0, billing: 'one_time' },
+    ],
+    diy: [
+      { id: 'dy-1', label: 'Freelance designer', price: 4500 },
+      { id: 'dy-2', label: 'Copywriter', price: 1200 },
+      { id: 'dy-3', label: 'Photos and stock images', price: 600 },
+      { id: 'dy-4', label: 'SEO setup', price: 900 },
+    ],
+    terms: ['I approve the design and the price above.', 'Work starts after my first payment.', 'Two rounds of changes are included.'],
+  },
+}
+
 export const demoPreviews: PreviewRow[] = [
-  preview('pv-1', 'p-1', 'https://diamondjewelrygallery.com', 'Diamond & Jewelry Gallery | Fine Jewelry', 28, true),
+  { ...preview('pv-1', 'p-1', 'https://diamondjewelrygallery.com', 'Diamond & Jewelry Gallery | Fine Jewelry', 28, true), settings: pricedLanding },
   preview('pv-2', 'p-2', 'https://humbleabode.com', 'Humble Abode | Home Remodeling', 50),
   preview('pv-3', 'p-3', 'https://oasiscryo.com', 'Oasis Cryo | Cryotherapy & Recovery', 78, true),
 ]

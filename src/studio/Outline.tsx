@@ -4,7 +4,7 @@ import { listProducts } from '../data/api'
 import type { ProductRow } from '../lib/database.types'
 import { billingSuffix, money } from '../lib/money'
 import { cn } from '../lib/cn'
-import { HUB_ID, VIEW_ID, anchorLabel, videoSource, isStandalone, uid, type Addon, type Hub, type Landing, type HubAction, type StudioComponent, type ViewerBar } from './model'
+import { HUB_ID, VIEW_ID, anchorLabel, videoSource, isStandalone, uid, type Addon, type Hub, type Landing, type PricePackage, type HubAction, type StudioComponent, type ViewerBar } from './model'
 import type { StudioApi } from './useStudioDoc'
 import { groupOf, pricingArchetypes } from './componentCatalog'
 
@@ -541,6 +541,7 @@ export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi;
             {label('Main item', <input value={l.baseLabel} onChange={(e) => set({ baseLabel: e.target.value })} className={inputCls} />)}
             {label('Price', <input type="number" min={0} value={l.basePrice || ''} onChange={(e) => set({ basePrice: Math.max(0, Number(e.target.value) || 0) })} placeholder="0" className={inputCls} />)}
           </div>
+          {label('Regular price (shown crossed out)', <input type="number" min={0} value={l.listPrice || ''} onChange={(e) => set({ listPrice: Math.max(0, Number(e.target.value) || 0) })} placeholder="Leave empty for no discount" className={inputCls} />)}
           {l.addons.map((a) => (
             <div key={a.id} className="space-y-1.5 rounded-sm bg-app p-2">
               <div className="flex gap-1.5">
@@ -583,6 +584,8 @@ export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi;
           <p className="text-[11px] text-ink-3">Products come from your catalog. Changes here stay on this preview.</p>
         </section>
 
+        <PricingSettings l={l} set={set} />
+
         <section className="space-y-3 rounded-md border border-line p-3">
           <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Extras</h3>
           <label className="flex items-center justify-between text-[13px] font-medium">
@@ -595,5 +598,83 @@ export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi;
         <p className="text-xs text-ink-2">Use Preview as Customer at the top to walk through the page.</p>
       </div>
     </div>
+  )
+}
+
+/** Packages, pay-part-now, the do-it-yourself comparison and the agreement for the pricing page. */
+function PricingSettings({ l, set }: { l: Landing; set: (patch: Partial<Landing>) => void }) {
+  const packages = l.packages ?? []
+  const diy = l.diy ?? []
+  const setPkg = (id: string, patch: Partial<PricePackage>) => set({ packages: packages.map((p) => (p.id === id ? { ...p, ...patch } : p)) })
+  const setDiy = (id: string, patch: Partial<{ label: string; price: number }>) => set({ diy: diy.map((d) => (d.id === id ? { ...d, ...patch } : d)) })
+  const num = (v: string) => Math.max(0, Number(v) || 0)
+  return (
+    <section className="space-y-4 rounded-md border border-line p-3">
+      <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Pricing page</h3>
+
+      <div>
+        <div className="text-[13px] font-medium">Packages (optional)</div>
+        <p className="text-[11px] text-ink-3">Give two or three choices. The customer picks one on the pricing page.</p>
+        <div className="mt-2 space-y-1.5">
+          {packages.map((p) => (
+            <div key={p.id} className="space-y-1.5 rounded-sm bg-app p-2">
+              <div className="flex gap-1.5">
+                <input value={p.name} onChange={(e) => setPkg(p.id, { name: e.target.value })} aria-label="Package name" className={inputCls} />
+                <button onClick={() => set({ packages: packages.filter((x) => x.id !== p.id) })} aria-label={`Remove ${p.name}`} className="grid size-9 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-red-ink">
+                  <Trash2 size={14} />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input type="number" min={0} value={p.price || ''} onChange={(e) => setPkg(p.id, { price: num(e.target.value) })} placeholder="Price" aria-label="Package price" className={inputCls} />
+                <input type="number" min={0} value={p.listPrice || ''} onChange={(e) => setPkg(p.id, { listPrice: num(e.target.value) })} placeholder="Regular price" aria-label="Package regular price" className={inputCls} />
+              </div>
+              <input value={p.note} onChange={(e) => setPkg(p.id, { note: e.target.value })} placeholder="One line on what is included" aria-label="Package note" className={inputCls} />
+              <label className="flex items-center gap-2 text-[12px] text-ink-2">
+                <input type="checkbox" checked={!!p.best} onChange={(e) => set({ packages: packages.map((x) => ({ ...x, best: x.id === p.id ? e.target.checked : false })) })} className="size-3.5 accent-[#1967D2]" /> Mark as best value
+              </label>
+            </div>
+          ))}
+          <button onClick={() => set({ packages: [...packages, { id: uid(), name: packages.length ? `Package ${packages.length + 1}` : 'Starter', price: 0, note: '' }] })} className="text-[13px] font-medium text-action hover:underline">
+            + Add a package
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div className="text-[13px] font-medium">Let them pay part now</div>
+        <div className="mt-1 grid grid-cols-4 gap-1">
+          {[0, 25, 50, 75].map((n) => (
+            <button key={n} onClick={() => set({ depositPct: n })} aria-pressed={(l.depositPct ?? 0) === n} className={cn('rounded-md border py-1.5 text-[12px] font-medium', (l.depositPct ?? 0) === n ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')}>
+              {n ? `${n}%` : 'Off'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <div className="text-[13px] font-medium">Vs. doing it yourself (optional)</div>
+        <p className="text-[11px] text-ink-3">What each piece costs on their own. The page shows how much they save with you.</p>
+        <div className="mt-2 space-y-1.5">
+          {diy.map((d) => (
+            <div key={d.id} className="flex gap-1.5">
+              <input value={d.label} onChange={(e) => setDiy(d.id, { label: e.target.value })} placeholder="Freelance designer" aria-label="Cost name" className={inputCls} />
+              <input type="number" min={0} value={d.price || ''} onChange={(e) => setDiy(d.id, { price: num(e.target.value) })} placeholder="$" aria-label="Cost" className={cn(inputCls, 'w-24 shrink-0')} />
+              <button onClick={() => set({ diy: diy.filter((x) => x.id !== d.id) })} aria-label={`Remove ${d.label}`} className="grid size-9 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-red-ink">
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+          <button onClick={() => set({ diy: [...diy, { id: uid(), label: '', price: 0 }] })} className="text-[13px] font-medium text-action hover:underline">
+            + Add a cost
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div className="text-[13px] font-medium">Agreement (optional)</div>
+        <p className="text-[11px] text-ink-3">One line per checkbox. The customer checks each one and signs with their name.</p>
+        <textarea value={(l.terms ?? []).join('\n')} onChange={(e) => set({ terms: e.target.value.split('\n') })} rows={4} placeholder={'I approve the design and the price above.\nWork starts after the first payment.'} aria-label="Agreement lines" className={cn(inputCls, 'mt-1 h-auto py-2')} />
+      </div>
+    </section>
   )
 }

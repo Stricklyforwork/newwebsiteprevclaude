@@ -165,7 +165,18 @@ export type Landing = {
   addons: Addon[]
   preferences: boolean
   acceptLabel: string
+  /** Regular price of the main item. Shown crossed out with a discount pill when higher than basePrice. */
+  listPrice?: number
+  /** Packages to pick one from. When set, the picked package replaces the main item. */
+  packages?: PricePackage[]
+  /** Percent the customer pays now when they pick "Pay part now". 0 or empty hides the choice. */
+  depositPct?: number
+  /** "Vs. doing it yourself": what each piece costs on your own. */
+  diy?: { id: string; label: string; price: number }[]
+  /** Agreement lines the customer checks before accepting. Empty means no agreement step. */
+  terms?: string[]
 }
+export type PricePackage = { id: string; name: string; price: number; listPrice?: number; note: string; best?: boolean }
 export const defaultLanding: Landing = {
   enabled: false,
   headline: 'Your new website is ready to review',
