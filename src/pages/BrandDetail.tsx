@@ -213,6 +213,8 @@ function BrandKit({ brand, onSaved }: { brand: BrandRow; onSaved: () => void }) 
     secondary_color: brand.secondary_color ?? null,
     contact_email: brand.contact_email ?? '',
     offer: brand.offer ?? '',
+    city: brand.city ?? '',
+    state: brand.state ?? '',
     notes: brand.notes ?? '',
     tags: brand.tags.join(', '),
   })
@@ -240,6 +242,8 @@ function BrandKit({ brand, onSaved }: { brand: BrandRow; onSaved: () => void }) 
         secondary_color: f.secondary_color,
         contact_email: f.contact_email.trim() || null,
         offer: f.offer.trim() || null,
+        city: f.city.trim() || null,
+        state: f.state.trim() || null,
         notes: f.notes.trim() || null,
         tags: f.tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 12),
       })
@@ -250,7 +254,7 @@ function BrandKit({ brand, onSaved }: { brand: BrandRow; onSaved: () => void }) 
       setError(err instanceof Error ? err.message : 'Could not save.')
     }
   }
-  const text = (label: string, key: 'name' | 'website_url' | 'contact_email' | 'tags', placeholder?: string, type = 'text') => (
+  const text = (label: string, key: 'name' | 'website_url' | 'contact_email' | 'city' | 'state' | 'tags', placeholder?: string, type = 'text') => (
     <label className="block text-[13px] font-medium text-ink">
       {label}
       <input type={type} value={f[key]} onChange={(e) => set({ [key]: e.target.value })} placeholder={placeholder} className={cn(fieldCls, 'mt-1')} />
@@ -273,6 +277,11 @@ function BrandKit({ brand, onSaved }: { brand: BrandRow; onSaved: () => void }) 
         {text('Business name', 'name')}
         {text('Website', 'website_url', 'example.com')}
         {text('Main contact email', 'contact_email', 'owner@example.com', 'email')}
+        <div className="grid gap-4 sm:grid-cols-[1fr_120px]">
+          {text('City', 'city', 'Austin')}
+          {text('State', 'state', 'TX')}
+        </div>
+        <p className="-mt-2 text-xs text-ink-2">Customers who search your homepage by name must also give this city or state before a preview opens.</p>
         <label className="block text-[13px] font-medium text-ink">
           <span className="flex items-center gap-1.5">
             <Tag size={13} /> Standing offer

@@ -16,8 +16,8 @@ function brand(id: string, name: string, website: string, tags: string[], h: num
 }
 
 export const demoBrands: BrandRow[] = [
-  brand('b-1', 'Diamond & Jewelry Gallery', 'diamondjewelrygallery.com', ['Retail'], 30, true),
-  brand('b-2', 'Humble Abode', 'humbleabode.com', ['Home services'], 52),
+  { ...brand('b-1', 'Diamond & Jewelry Gallery', 'diamondjewelrygallery.com', ['Retail'], 30, true), city: 'Naperville', state: 'IL' },
+  { ...brand('b-2', 'Humble Abode', 'humbleabode.com', ['Home services'], 52), city: 'Austin', state: 'TX' },
   brand('b-3', 'Oasis Cryo', 'oasiscryo.com', ['Wellness'], 80),
 ]
 

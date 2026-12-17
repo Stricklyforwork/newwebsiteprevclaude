@@ -79,7 +79,7 @@ export async function createBrand(workspaceId: string, name: string, website?: s
   return data!
 }
 
-export async function updateBrand(id: string, patch: Partial<Pick<BrandRow, 'name' | 'website_url' | 'logo_url' | 'is_favorite' | 'primary_color' | 'secondary_color' | 'contact_email' | 'offer' | 'notes' | 'tags'>>) {
+export async function updateBrand(id: string, patch: Partial<Pick<BrandRow, 'name' | 'website_url' | 'logo_url' | 'is_favorite' | 'primary_color' | 'secondary_color' | 'contact_email' | 'offer' | 'city' | 'state' | 'notes' | 'tags'>>) {
   if (!supabase) {
     const b = demo.brands.find((x) => x.id === id)
     if (b) Object.assign(b, patch, { updated_at: nowIso() })
@@ -876,30 +876,48 @@ export type FoundPreview = { slug: string; brand_name: string; label: string; ag
 const hostKey = (v: string) => v.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[/?#:].*$/, '')
 const nameKey = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '')
 
-/** Finds published previews by exact website or company name. Never throws. */
-export async function findSharedPreviews(query: string): Promise<FoundPreview[]> {
+export type LookupResult =
+  | { status: 'found'; previews: FoundPreview[] }
+  | { status: 'verify' | 'none' | 'limited' | 'error' }
+
+const placeKey = (v: string) => v.toLowerCase().replace(/[^a-z]/g, '')
+
+/**
+ * Homepage lookup. A share code opens directly. A business name or website
+ * never opens a preview alone: the visitor must also give the city or state
+ * saved on the brand ("verify" asks for it). Never throws.
+ */
+export async function findSharedPreviews(query: string, place?: string): Promise<LookupResult> {
   const q = query.trim()
-  if (q.length < 3) return []
+  if (q.length < 3) return { status: 'none' }
   try {
     if (!supabase) {
       await wait(300)
       const host = hostKey(q)
-      return demo.previews
+      const exact = demo.previews.find((v) => v.status === 'published' && v.share_slug === q.toLowerCase())
+      const rows = demo.previews
         .filter((v) => v.status === 'published' && v.share_slug)
         .flatMap((v) => {
           const p = demo.projects.find((x) => x.id === v.project_id)
           const b = p && demo.brands.find((x) => x.id === p.brand_id)
           const w = demoWorkspaces.find((x) => x.id === v.workspace_id)
           if (!b) return []
-          const hit = v.share_slug === q.toLowerCase() || (host.includes('.') && (hostKey(b.website_url ?? '') === host || hostKey(v.website_url) === host)) || (nameKey(q).length >= 4 && nameKey(b.name) === nameKey(q))
-          return hit ? [{ slug: v.share_slug!, brand_name: b.name, label: v.label, agency_name: w?.name ?? '' }] : []
+          const n = nameKey(q)
+          const bn = nameKey(b.name)
+          const hit = v === exact || (host.includes('.') && (hostKey(b.website_url ?? '') === host || hostKey(v.website_url) === host)) || (n.length >= 4 && (bn.includes(n) || n.includes(bn)))
+          return hit ? [{ row: { slug: v.share_slug!, brand_name: b.name, label: v.label, agency_name: w?.name ?? '' }, b }] : []
         })
-        .slice(0, 5)
+      if (exact) return { status: 'found', previews: rows.filter((r) => r.row.slug === exact.share_slug).map((r) => r.row) }
+      if (!rows.length) return { status: 'none' }
+      if (!place?.trim()) return { status: 'verify' }
+      const pk = placeKey(place)
+      const ok = rows.filter(({ b }) => (b.city && pk.includes(placeKey(b.city))) || (b.state && (pk.includes(placeKey(b.state)) || place.toLowerCase().split(/[^a-z]+/).includes(b.state.toLowerCase()))))
+      return ok.length ? { status: 'found', previews: ok.slice(0, 5).map((r) => r.row) } : { status: 'none' }
     }
-    const { data, error } = await supabase.rpc('find_shared_previews', { p_query: q.slice(0, 200) })
-    if (error) return []
-    return (data ?? []) as FoundPreview[]
+    const { data, error } = await supabase.rpc('find_shared_previews', { p_query: q.slice(0, 200), p_place: place?.trim().slice(0, 120) || null })
+    if (error || !data) return { status: 'error' }
+    return data as LookupResult
   } catch {
-    return []
+    return { status: 'error' }
   }
 }
