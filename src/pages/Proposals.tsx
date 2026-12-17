@@ -72,7 +72,7 @@ export function Proposals() {
   const data = proposals.data
   const open = data?.filter((p) => ['sent', 'viewed', 'negotiating'].includes(p.status)) ?? []
   const won = data?.filter((p) => p.status === 'accepted') ?? []
-  const sum = (list: Proposal[]) => money(list.reduce((n, p) => n + p.total, 0))
+  const sum = (list: Proposal[]) => money(list.reduce((n, p) => n + priceSummary(p.items, p.discount).firstYear, 0))
   const create = (
     <Button onClick={() => setEditing('new')} disabled={!brands.data?.length} title={brands.data?.length ? undefined : 'Add a brand first'}>
       <Plus size={18} /> New proposal
@@ -142,7 +142,7 @@ export function Proposals() {
                       · {p.items.length} item{p.items.length === 1 ? '' : 's'} · {p.sent_at ? `sent ${timeAgo(p.sent_at)}` : `created ${timeAgo(p.created_at)}`}
                     </div>
                   </div>
-                  <div className="w-36 shrink-0 text-right text-sm font-semibold tabular-nums">{summaryText(priceSummary(p.items, p.discount))}</div>
+                  <div className="shrink-0 text-right text-sm font-semibold whitespace-nowrap tabular-nums">{summaryText(priceSummary(p.items, p.discount))}</div>
                   <select
                     value={p.status}
                     onChange={(e) => status(p, e.target.value as ProposalStatus)}

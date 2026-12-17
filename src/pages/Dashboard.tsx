@@ -66,7 +66,7 @@ export function Dashboard() {
     <Page>
       <div>
         <p className="text-sm font-medium text-ink-2">{current?.name ?? 'Dashboard'}</p>
-        <h1 className="mt-1 font-display text-2xl font-semibold sm:text-[32px] sm:leading-10">{first ? `Good to see you, ${first}.` : 'Dashboard'}</h1>
+        <h1 className="mt-1 text-page text-ink">{first ? `Good to see you, ${first}.` : 'Dashboard'}</h1>
         <p className="mt-1 text-sm text-ink-2">
           {openCount ? `${openCount} customer ${openCount === 1 ? 'reply needs' : 'replies need'} your answer.` : 'No customer replies waiting.'} {liveCount ?? 0} live {liveCount === 1 ? 'link' : 'links'}.
         </p>
@@ -82,10 +82,12 @@ export function Dashboard() {
 
       <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {metrics.map((m) => (
-          <Link key={m.label} to={m.to} className="relative overflow-hidden rounded-xl border border-line bg-surface p-4 transition-colors hover:border-line-strong">
-            <span className="absolute inset-y-0 left-0 w-1" style={{ backgroundColor: m.color }} />
-            <div className="text-[13px] font-medium text-ink-2">{m.label}</div>
-            <div className="mt-2 font-display text-[28px] leading-8 font-semibold">
+          <Link key={m.label} to={m.to} className="rounded-xl border border-line bg-surface p-4 transition-colors hover:border-action focus-visible:outline-2 focus-visible:outline-action">
+            <div className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
+              <span className="size-2 rounded-full" style={{ backgroundColor: m.color }} aria-hidden />
+              {m.label}
+            </div>
+            <div className="mt-2 font-display text-[28px] leading-8 font-semibold tabular-nums">
               {m.value === undefined ? <Skeleton className="h-8 w-12" /> : m.value}
             </div>
             <div className="mt-1 text-xs text-ink-2">{m.note}</div>
