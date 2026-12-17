@@ -868,3 +868,38 @@ export async function deleteTask(id: string): Promise<void> {
   const { error } = await supabase.from('tasks').delete().eq('id', id)
   fail(error)
 }
+
+/* ---------- Homepage lookup ---------- */
+
+export type FoundPreview = { slug: string; brand_name: string; label: string; agency_name: string }
+
+const hostKey = (v: string) => v.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[/?#:].*$/, '')
+const nameKey = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '')
+
+/** Finds published previews by exact website or company name. Never throws. */
+export async function findSharedPreviews(query: string): Promise<FoundPreview[]> {
+  const q = query.trim()
+  if (q.length < 3) return []
+  try {
+    if (!supabase) {
+      await wait(300)
+      const host = hostKey(q)
+      return demo.previews
+        .filter((v) => v.status === 'published' && v.share_slug)
+        .flatMap((v) => {
+          const p = demo.projects.find((x) => x.id === v.project_id)
+          const b = p && demo.brands.find((x) => x.id === p.brand_id)
+          const w = demoWorkspaces.find((x) => x.id === v.workspace_id)
+          if (!b) return []
+          const hit = v.share_slug === q.toLowerCase() || (host.includes('.') && (hostKey(b.website_url ?? '') === host || hostKey(v.website_url) === host)) || (nameKey(q).length >= 4 && nameKey(b.name) === nameKey(q))
+          return hit ? [{ slug: v.share_slug!, brand_name: b.name, label: v.label, agency_name: w?.name ?? '' }] : []
+        })
+        .slice(0, 5)
+    }
+    const { data, error } = await supabase.rpc('find_shared_previews', { p_query: q.slice(0, 200) })
+    if (error) return []
+    return (data ?? []) as FoundPreview[]
+  } catch {
+    return []
+  }
+}

@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthProvider'
+import { PasswordForm } from '../auth/SetPassword'
 import { ColorField, LogoField, fieldCls } from '../components/BrandingFields'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -89,6 +90,7 @@ export function Settings() {
               <Row label="Workspace" value={current ? `Created ${new Date(current.created_at).toLocaleDateString()}` : '—'} />
             </dl>
           </Card>
+          <ChangePassword />
           <Card className="p-5">
             <h2 className="font-sans text-base font-semibold tracking-normal">Coming next</h2>
             <ul className="mt-3 grid gap-2 text-sm text-ink-2 sm:grid-cols-2">
@@ -111,5 +113,37 @@ function Row({ label, value }: { label: string; value: string }) {
       <dt className="w-24 shrink-0 text-ink-2">{label}</dt>
       <dd className="min-w-0 truncate font-medium text-ink">{value}</dd>
     </div>
+  )
+}
+
+function ChangePassword() {
+  const { demo } = useAuth()
+  const [open, setOpen] = useState(false)
+  const [saved, setSaved] = useState(false)
+  return (
+    <Card className="p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-sans text-base font-semibold tracking-normal">Password</h2>
+        {!open && (
+          <Button size="sm" variant="secondary" onClick={() => { setOpen(true); setSaved(false) }}>
+            Change password
+          </Button>
+        )}
+      </div>
+      {saved && !open && (
+        <p className="mt-3 flex items-center gap-1.5 text-sm font-medium text-green-ink">
+          <Check size={16} /> Password updated.
+        </p>
+      )}
+      {open && (
+        <div className="mt-4 max-w-sm">
+          {demo && <p className="mb-3 text-xs text-ink-2">Demo mode: nothing is saved.</p>}
+          <PasswordForm submitLabel="Save new password" onDone={() => { setOpen(false); setSaved(true) }} />
+          <button onClick={() => setOpen(false)} className="mt-3 text-[13px] font-medium text-ink-2 hover:text-ink">
+            Cancel
+          </button>
+        </div>
+      )}
+    </Card>
   )
 }

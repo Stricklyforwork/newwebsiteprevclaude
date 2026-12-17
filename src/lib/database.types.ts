@@ -249,6 +249,7 @@ export type Database = {
         Returns: string
       }
       get_shared_preview: { Args: { p_slug: string }; Returns: Json }
+      find_shared_previews: { Args: { p_query: string }; Returns: { slug: string; brand_name: string; label: string; agency_name: string }[] }
       touch_preview_presence: { Args: { p_slug: string; p_visitor_id: string; p_visitor_name?: string | null; p_screen?: string | null; p_device?: string | null }; Returns: undefined }
       record_preview_response: {
         Args: {
