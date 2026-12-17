@@ -1,6 +1,8 @@
 import { BadgePercent, FormInput } from 'lucide-react'
 import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
+import { SetNewPasswordScreen } from './auth/SetPassword'
+import { Home } from './pages/Home'
 import { LogoMark } from './components/ui/Logo'
 import { AppShell } from './layout/AppShell'
 import { allNavItems } from './layout/nav'
@@ -60,8 +62,19 @@ function RequireAuth() {
 export default function App() {
   return (
     <AuthProvider>
+      <AppRoutes />
+    </AuthProvider>
+  )
+}
+
+function AppRoutes() {
+  const { recovering } = useAuth()
+  // A password reset link must end with a new password before any app page shows.
+  if (recovering) return <SetNewPasswordScreen />
+  return (
       <HashRouter>
         <Routes>
+          <Route path="/" element={<Home />} />
           <Route path="/sign-in" element={<SignIn />} />
           {/* Public customer link. No sign-in. */}
           <Route path="/p/:slug" element={<SharedPreview />} />
@@ -70,7 +83,6 @@ export default function App() {
             <Route path="/studio/:previewId" element={<StudioLayout />} />
             <Route path="/preview/:previewId" element={<CustomerPreview />} />
             <Route element={<AppShell />}>
-              <Route index element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/brands" element={<Brands />} />
               <Route path="/brands/:brandId" element={<BrandDetail />} />
@@ -96,6 +108,5 @@ export default function App() {
           </Route>
         </Routes>
       </HashRouter>
-    </AuthProvider>
   )
 }

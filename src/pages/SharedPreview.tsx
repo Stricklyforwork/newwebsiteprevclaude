@@ -96,6 +96,9 @@ export function SharedPreview() {
           </div>
           <h1 className="font-sans text-lg font-semibold tracking-normal text-ink">This preview is not available</h1>
           <p className="mt-1 max-w-sm text-sm text-ink-2">The link was turned off or the address is wrong. Ask the person who sent it for a new link.</p>
+          <a href="#/" className="mt-4 inline-block text-sm font-semibold text-action hover:underline">
+            Find your preview by website or company name
+          </a>
         </div>
       </div>
     )
