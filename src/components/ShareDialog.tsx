@@ -7,9 +7,6 @@ import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 import { Field } from './ui/Field'
 
-/** Five random letters and numbers, so a link name built from a business name cannot be guessed. */
-const randomTag = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), (n) => 'abcdefghjkmnpqrstuvwxyz23456789'[n % 31]).join('')
-
 export type ShareTarget = Pick<PreviewRow, 'id' | 'share_slug' | 'status' | 'project_id' | 'workspace_id'> & { brandId?: string | null; brandName: string }
 
 /** Publish a preview, copy its link and email it to a customer. */
@@ -48,7 +45,7 @@ export function ShareDialog({
     if (!open) return
     setStatus(preview.status)
     setSlug(preview.share_slug)
-    setLinkName(/^[a-f0-9]{12}$/.test(preview.share_slug ?? '') ? `${cleanSlug(preview.brandName).slice(0, 48)}-${randomTag()}` : (preview.share_slug ?? ''))
+    setLinkName(preview.share_slug ?? '')
     setNotice(null)
     setCopied(false)
     setTo('')
@@ -68,6 +65,7 @@ export function ShareDialog({
     try {
       const s = await setPublished({ id: preview.id, share_slug: slug }, on)
       setSlug(s)
+      setLinkName(s)
       setStatus(on ? 'published' : 'draft')
       onChanged({ status: on ? 'published' : 'draft', share_slug: s })
     } catch (e) {
@@ -185,7 +183,6 @@ export function ShareDialog({
               </Button>
             </div>
           )}
-          {live && link && <p className="mt-1.5 text-xs text-ink-2">Keep the random ending so nobody can guess the link from the business name.</p>}
         </section>
 
         <form onSubmit={send} className="space-y-3">

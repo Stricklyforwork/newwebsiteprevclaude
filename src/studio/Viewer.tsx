@@ -7,7 +7,8 @@ import { Landing } from './Landing'
 import { MockSite } from './MockSite'
 import type { StudioDoc } from './model'
 import { CompareSlider } from './parts'
-import { Stage, type Device, type StageResponse } from './Stage'
+import { Stage, type Device, type Sent, type StageResponse } from './Stage'
+import { customerKey } from './render/Widgets'
 
 export type Who = { name: string; email: string }
 export type Pin = { x: number; y: number; design: string; device: Device }
@@ -26,9 +27,9 @@ type Props = {
   branding?: Branding
   websiteUrl: string
   who: Who
-  onResponse: (r: StageResponse) => void
+  onResponse: (r: StageResponse) => Sent
   /** Stores a comment. pin is set when the customer clicked a spot on the screen. */
-  onComment: (who: Who, message: string, pin?: Pin) => Promise<void>
+  onComment: (who: Who, message: string, pin?: Pin) => Promise<boolean | void>
   onChoice: (design: string) => void
   /** Tells the page what the customer is looking at right now. */
   onScreen?: (label: string) => void
@@ -44,7 +45,22 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
   const [current, setCurrent] = useState('A')
   const [picked, setPicked] = useState<string | null>(null)
   const [screen, setScreen] = useState<'landing' | 'site'>(doc.landing.enabled ? 'landing' : 'site')
-  const [pins, setPins] = useState<Array<Pin & { text: string }>>([])
+  // Customers keep their own pins in this browser, so they survive a refresh.
+  const pinKey = customerKey('pins')
+  const [pins, setPins] = useState<Array<Pin & { text: string }>>(() => {
+    try {
+      return pinKey ? JSON.parse(localStorage.getItem(pinKey) ?? '[]') : []
+    } catch {
+      return []
+    }
+  })
+  useEffect(() => {
+    try {
+      if (pinKey) localStorage.setItem(pinKey, JSON.stringify(pins.slice(-100)))
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [pins, pinKey])
   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null)
 
   const [splash, setSplash] = useState(branding.splash !== false && !!(branding.agencyLogo || branding.agencyName))
@@ -287,7 +303,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
                 onCancel={() => setDraft(null)}
                 onSend={async (w, text) => {
                   const pin: Pin = { ...draft, design: design.label, device }
-                  await onComment(w, text, pin)
+                  if ((await onComment(w, text, pin)) === false) return false
                   setPins((list) => [...list, { ...pin, text }])
                   setDraft(null)
                 }}
@@ -315,15 +331,20 @@ function Pick({ value, onChange, options, label }: { value: string; onChange: (v
 
 const input = 'block w-full rounded-md border border-[#DADCE0] bg-white px-3 text-sm text-[#202124] outline-none focus:border-[#1A73E8]'
 
-function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number }; who: Who; onCancel: () => void; onSend: (who: Who, text: string) => Promise<void> }) {
+function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number }; who: Who; onCancel: () => void; onSend: (who: Who, text: string) => Promise<boolean | void> }) {
   const [name, setName] = useState(who.name)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!text.trim()) return
     setBusy(true)
-    await onSend({ name: name.trim(), email: who.email }, text.trim())
+    setFailed(false)
+    if ((await onSend({ name: name.trim(), email: who.email }, text.trim())) === false) {
+      setBusy(false)
+      setFailed(true)
+    }
   }
   return (
     <>
@@ -335,6 +356,7 @@ function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number };
       >
         {!who.name && <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Your name" className={`${input} h-9`} />}
         <textarea autoFocus required value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="What should change here?" aria-label="Comment for this spot" className={`${input} py-2`} />
+        {failed && <p className="text-[13px] text-[#B3261E]">Not sent. Check your connection and try again.</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onCancel} className="rounded-md px-3 py-1.5 text-[13px] font-medium text-[#5F6368] hover:bg-[#F1F3F4]">
             Cancel
@@ -348,17 +370,17 @@ function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number };
   )
 }
 
-export function CommentForm({ initial, onSend }: { initial: Who; onSend: (who: Who, message: string) => Promise<void> }) {
+export function CommentForm({ initial, onSend }: { initial: Who; onSend: (who: Who, message: string) => Promise<boolean | void> }) {
   const [name, setName] = useState(initial.name)
   const [email, setEmail] = useState(initial.email)
   const [message, setMessage] = useState('')
-  const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle')
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!message.trim()) return
     setState('sending')
-    await onSend({ name: name.trim(), email: email.trim() }, message.trim())
+    if ((await onSend({ name: name.trim(), email: email.trim() }, message.trim())) === false) return setState('failed')
     setMessage('')
     setState('sent')
   }
@@ -377,6 +399,7 @@ export function CommentForm({ initial, onSend }: { initial: Who; onSend: (who: W
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Your name" className={`${input} h-9`} />
       <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email (optional)" aria-label="Email" className={`${input} h-9`} />
       <textarea required value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder="What do you think? What should change?" aria-label="Comment" className={`${input} py-2`} />
+      {state === 'failed' && <p className="text-[13px] text-[#B3261E]">Not sent. Check your connection and try again.</p>}
       <button type="submit" disabled={state === 'sending'} className="h-9 w-full rounded-md bg-[#1A73E8] text-sm font-semibold text-white hover:bg-[#1967D2] disabled:opacity-60">
         {state === 'sending' ? 'Sending…' : 'Send comment'}
       </button>

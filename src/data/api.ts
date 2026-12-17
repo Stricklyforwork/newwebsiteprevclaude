@@ -76,7 +76,34 @@ export async function createBrand(workspaceId: string, name: string, website?: s
   }
   const { data, error } = await supabase.from('brands').insert({ workspace_id: workspaceId, ...clean, created_by: await userId() }).select().single()
   fail(error)
+  void fillBrandPlaces([data!])
   return data!
+}
+
+/**
+ * Fills in city and state for brands that have a website but no place yet,
+ * by reading the site (schema data, footer, contact page). Runs quietly, once
+ * per brand per browser session. Returns the brands it updated.
+ */
+export async function fillBrandPlaces(brands: BrandRow[]): Promise<BrandRow[]> {
+  if (!supabase) return []
+  const todo = brands.filter((b) => b.website_url && !b.city && !b.state && !sessionStorage.getItem(`nwp:place:${b.id}`)).slice(0, 5)
+  const done: BrandRow[] = []
+  await Promise.all(
+    todo.map(async (b) => {
+      try {
+        sessionStorage.setItem(`nwp:place:${b.id}`, '1')
+        const { data } = await supabase!.functions.invoke<{ city?: string | null; state?: string | null }>('inspect-url', { body: { url: b.website_url, place: true } })
+        if (!data?.city && !data?.state) return
+        const patch = { city: data.city ?? null, state: data.state ?? null }
+        const { error } = await supabase!.from('brands').update(patch).eq('id', b.id)
+        if (!error) done.push({ ...b, ...patch })
+      } catch {
+        /* optional */
+      }
+    }),
+  )
+  return done
 }
 
 export async function updateBrand(id: string, patch: Partial<Pick<BrandRow, 'name' | 'website_url' | 'logo_url' | 'is_favorite' | 'primary_color' | 'secondary_color' | 'contact_email' | 'offer' | 'city' | 'state' | 'notes' | 'tags'>>) {
@@ -322,7 +349,32 @@ export async function setShareSlug(previewId: string, raw: string): Promise<stri
 export async function setPublished(preview: Pick<PreviewRow, 'id' | 'share_slug'>, on: boolean): Promise<string> {
   const share_slug = preview.share_slug ?? slug()
   await updatePreview(preview.id, { status: on ? 'published' : 'draft', share_slug, published_at: on ? nowIso() : null })
-  return share_slug
+  return on ? nameShareLink(preview.id, share_slug) : share_slug
+}
+
+const isRandomSlug = (s: string | null | undefined) => !s || /^[a-f0-9]{12}$/.test(s)
+
+/** Gives a preview a link that reads as the company name, like /la-rosa-beauty. Keeps a name the team already chose. */
+export async function nameShareLink(previewId: string, current: string | null): Promise<string> {
+  if (!isRandomSlug(current)) return current!
+  try {
+    if (!supabase) {
+      const v = demo.previews.find((x) => x.id === previewId)
+      const p = v && demo.projects.find((x) => x.id === v.project_id)
+      const b = p && demo.brands.find((x) => x.id === p.brand_id)
+      if (!v || !b) return current ?? ''
+      let base = cleanSlug(b.name).slice(0, 50)
+      if (base.length < 8) base = `${base}-${cleanSlug(b.city ?? '') || 'preview'}`
+      let name = base
+      for (let n = 2; demo.previews.some((x) => x.share_slug === name && x.id !== previewId); n++) name = `${base}-${n}`
+      v.share_slug = name
+      return name
+    }
+    const { data, error } = await supabase.rpc('name_share_link', { p_preview_id: previewId })
+    return !error && typeof data === 'string' ? data : (current ?? '')
+  } catch {
+    return current ?? ''
+  }
 }
 
 export type SharedPreview = {
@@ -369,24 +421,26 @@ export type NewResponse = {
 }
 
 /** Stores something a customer did on a shared preview. Never throws: the customer should not see errors. */
-export async function recordResponse(shareSlug: string, r: NewResponse): Promise<void> {
+/** Saves one customer response. Resolves false when it could not be saved. */
+export async function recordResponse(shareSlug: string, r: NewResponse): Promise<boolean> {
   try {
     if (!supabase) {
       const v = demo.previews.find((x) => x.share_slug === shareSlug)
-      if (!v) return
+      if (!v) return false
       demo.responses.unshift({
         id: crypto.randomUUID(), workspace_id: v.workspace_id, preview_id: v.id, kind: r.kind, component_id: r.componentId ?? null,
         component_name: r.componentName ?? null, visitor_id: r.visitorId ?? null, visitor_name: r.name ?? null, visitor_email: r.email ?? null,
         data: r.data ?? {}, status: 'new', created_at: nowIso(),
       })
-      return
+      return true
     }
-    await supabase.rpc('record_preview_response', {
+    const { error } = await supabase.rpc('record_preview_response', {
       p_slug: shareSlug, p_kind: r.kind, p_component_id: r.componentId ?? null, p_component_name: r.componentName ?? null,
       p_visitor_id: r.visitorId ?? null, p_visitor_name: r.name ?? null, p_visitor_email: r.email ?? null, p_data: r.data ?? {},
     })
+    return !error
   } catch {
-    /* ignore */
+    return false
   }
 }
 
@@ -883,9 +937,8 @@ export type LookupResult =
 const placeKey = (v: string) => v.toLowerCase().replace(/[^a-z]/g, '')
 
 /**
- * Homepage lookup. A share code opens directly. A business name or website
- * never opens a preview alone: the visitor must also give the city or state
- * saved on the brand ("verify" asks for it). Never throws.
+ * Homepage lookup. A link name or one clear match opens right away. When
+ * several businesses look alike, "verify" asks for the city or state. Never throws.
  */
 export async function findSharedPreviews(query: string, place?: string): Promise<LookupResult> {
   const q = query.trim()
@@ -909,6 +962,7 @@ export async function findSharedPreviews(query: string, place?: string): Promise
         })
       if (exact) return { status: 'found', previews: rows.filter((r) => r.row.slug === exact.share_slug).map((r) => r.row) }
       if (!rows.length) return { status: 'none' }
+      if (rows.length === 1) return { status: 'found', previews: [rows[0].row] }
       if (!place?.trim()) return { status: 'verify' }
       const pk = placeKey(place)
       const ok = rows.filter(({ b }) => (b.city && pk.includes(placeKey(b.city))) || (b.state && (pk.includes(placeKey(b.state)) || place.toLowerCase().split(/[^a-z]+/).includes(b.state.toLowerCase()))))

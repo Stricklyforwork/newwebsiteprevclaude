@@ -1,5 +1,5 @@
 import { Check, ChevronLeft, Copy, FileText, Gift, MessageCircle, Phone, Play, Send, Upload, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import type { StudioComponent, Theme } from '../model'
 
 export type Runtime = {
@@ -10,7 +10,59 @@ export type Runtime = {
   /** Rendered inside the Next Step widget, so skip any launcher button. */
   embedded?: boolean
   /** Reports something the visitor did (form entry, prize, approval). Stored on shared previews. */
-  emit?: (kind: Emitted, data: Record<string, string | number>, who?: { name?: string; email?: string }, files?: File[]) => void
+  emit?: (kind: Emitted, data: Record<string, string | number>, who?: { name?: string; email?: string }, files?: File[]) => Promise<boolean> | boolean | void
+}
+
+/** Storage key for one customer link, or null outside a shared link (Studio tests start fresh). */
+export function customerKey(name: string): string | null {
+  const m = window.location.hash.match(/^#\/p\/([a-z0-9-]+)/)
+  return m ? `nwp:${m[1]}:${name}` : null
+}
+
+/** State that survives a refresh on a customer link. Countdowns and prizes use it. */
+function useKept<T>(name: string, init: () => T): [T, (v: T) => void] {
+  const key = customerKey(name)
+  const [v, setV] = useState<T>(() => {
+    try {
+      const raw = key ? localStorage.getItem(key) : null
+      if (raw !== null) return JSON.parse(raw) as T
+    } catch {
+      /* ignore */
+    }
+    const first = init()
+    try {
+      if (key) localStorage.setItem(key, JSON.stringify(first))
+    } catch {
+      /* ignore */
+    }
+    return first
+  })
+  const set = (next: T) => {
+    setV(next)
+    try {
+      if (key) localStorage.setItem(key, JSON.stringify(next))
+    } catch {
+      /* ignore */
+    }
+  }
+  return [v, set]
+}
+
+/** Sends a response and reports whether it was saved. */
+function useSend(rt: Runtime) {
+  const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle')
+  async function send(...args: Parameters<NonNullable<Runtime['emit']>>): Promise<boolean> {
+    if (!rt.live) return false
+    setState('busy')
+    const ok = (await rt.emit?.(...args)) !== false
+    setState(ok ? 'idle' : 'failed')
+    return ok
+  }
+  return { busy: state === 'busy', failed: state === 'failed', send }
+}
+
+function Failed({ show }: { show: boolean }) {
+  return show ? <p className="mt-2 text-[13px]" style={{ color: '#B3261E' }}>Not sent. Check your connection and try again.</p> : null
 }
 
 export type Emitted = 'form' | 'feedback' | 'approval' | 'changes' | 'prize' | 'package' | 'quote' | 'chat' | 'screenshot'
@@ -226,24 +278,29 @@ function FormW({ c, L, rt }: P) {
   const [step, setStep] = useState(0)
   const [done, setDone] = useState(false)
   const vals = useRef<Record<string, string>>({})
+  const form = useRef<HTMLFormElement>(null)
+  const { busy, failed, send } = useSend(rt)
   if (done) return <Success text={c.content.successText} L={L} />
+  const keep = () => {
+    if (form.current)
+      new FormData(form.current).forEach((v, k) => {
+        if (typeof v === 'string') vals.current[k] = v
+      })
+  }
   const visible = fields.slice(step * per, step * per + per)
   const last = step >= steps - 1
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault()
     if (!rt.live) return
-    new FormData(e.currentTarget as HTMLFormElement).forEach((v, k) => {
-      if (typeof v === 'string') vals.current[k] = v
-    })
+    keep()
     if (!last) setStep((s) => s + 1)
     else {
       const find = (re: RegExp) => Object.entries(vals.current).find(([k]) => re.test(k))?.[1]
-      rt.emit?.('form', vals.current, { name: find(/name/i), email: find(/e-?mail/i) })
-      setDone(true)
+      if (await send('form', vals.current, { name: find(/name/i), email: find(/e-?mail/i) })) setDone(true)
     }
   }
   return (
-    <form onSubmit={submit}>
+    <form ref={form} onSubmit={submit}>
       <Heading L={L}>{c.content.heading}</Heading>
       <Body L={L}>{c.content.body}</Body>
       {steps > 1 && (
@@ -259,45 +316,57 @@ function FormW({ c, L, rt }: P) {
             {f.label}
             {f.required && <span style={{ color: '#EA4335' }}> *</span>}
             {f.type === 'textarea' ? (
-              <textarea name={f.label} rows={3} required={f.required} className="mt-1 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
+              <textarea name={f.label} defaultValue={vals.current[f.label]} rows={3} required={f.required} className="mt-1 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
             ) : f.type === 'select' ? (
-              <select name={f.label} required={f.required} className="mt-1 block h-10 w-full px-3 text-sm outline-none" style={inputStyle(L)}>
+              <select name={f.label} defaultValue={vals.current[f.label]} required={f.required} className="mt-1 block h-10 w-full px-3 text-sm outline-none" style={inputStyle(L)}>
                 {(f.options ?? []).map((o) => (
                   <option key={o}>{o}</option>
                 ))}
               </select>
             ) : (
-              <input name={f.label} type={f.type} required={f.required} className="mt-1 block h-10 w-full px-3 text-sm outline-none" style={inputStyle(L)} />
+              <input name={f.label} defaultValue={vals.current[f.label]} type={f.type} required={f.required} className="mt-1 block h-10 w-full px-3 text-sm outline-none" style={inputStyle(L)} />
             )}
           </label>
         ))}
       </div>
       <div className="mt-4 flex items-center gap-2">
         {step > 0 && (
-          <Btn L={L} ghost onClick={() => setStep((s) => s - 1)}>
+          <Btn L={L} ghost onClick={() => {
+            keep()
+            setStep((s) => s - 1)
+          }}>
             <ChevronLeft size={16} /> Back
           </Btn>
         )}
-        <Btn L={L} type="submit" full={step === 0}>{last ? c.content.buttonText || 'Submit' : 'Next'}</Btn>
+        <Btn L={L} type="submit" full={step === 0} disabled={busy}>{busy ? 'Sending…' : last ? c.content.buttonText || 'Submit' : 'Next'}</Btn>
       </div>
+      <Failed show={failed} />
     </form>
   )
 }
 
-function useCountdown(minutes: number) {
-  const end = useMemo(() => Date.now() + minutes * 60_000, [minutes])
+/** The deadline is fixed on the first visit and kept, so a refresh does not restart it. */
+function useCountdown(id: string, minutes: number) {
+  const [end] = useKept(`countdown:${id}:${minutes}`, () => Date.now() + minutes * 60_000)
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(t)
   }, [])
   const s = Math.max(0, Math.floor((end - now) / 1000))
-  return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60]
+  return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60, s]
 }
 
 function CountdownW({ c, L, rt }: P) {
   const act = useAction(c, rt)
-  const [h, m, s] = useCountdown(c.content.minutes ?? 60)
+  const [h, m, s, left] = useCountdown(c.id, c.content.minutes ?? 60)
+  if (left === 0 && rt.live)
+    return (
+      <div className="text-center">
+        <p className="text-sm font-semibold" style={{ color: L.text }}>This offer has ended</p>
+        <p className="mt-1 text-[13px]" style={{ color: L.muted }}>Ask us if you would still like it.</p>
+      </div>
+    )
   return (
     <div className="text-center">
       <p className="text-sm font-semibold" style={{ color: L.text }}>{c.content.heading}</p>
@@ -361,15 +430,14 @@ const wheelColors = ['#4285F4', '#34A853', '#FBBC04', '#EA4335', '#9334E6', '#FF
 function SpinW({ c, L, rt }: P) {
   const prizes = c.content.prizes?.length ? c.content.prizes : ['Prize']
   const [angle, setAngle] = useState(0)
-  const [result, setResult] = useState<string | null>(null)
+  const [result, setResult] = useKept<string | null>(`prize:${c.id}`, () => null)
   const [spinning, setSpinning] = useState(false)
   const seg = 360 / prizes.length
   function spin() {
-    if (!rt.live || spinning) return
+    if (!rt.live || spinning || result) return
     const pick = Math.floor(Math.random() * prizes.length)
     const target = 360 * 5 + (360 - (pick * seg + seg / 2))
     setSpinning(true)
-    setResult(null)
     setAngle((a) => a - (a % 360) + target)
     window.setTimeout(() => {
       setSpinning(false)
@@ -412,8 +480,9 @@ function SpinW({ c, L, rt }: P) {
 
 function ScratchW({ c, L, rt }: P) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [revealed, setRevealed] = useState(false)
+  const [revealed, setRevealed] = useKept(`prize:${c.id}`, () => false)
   const drawing = useRef(false)
+  const paid = useRef(revealed)
   useEffect(() => {
     const cv = canvas.current
     const ctx = cv?.getContext('2d')
@@ -441,7 +510,8 @@ function ScratchW({ c, L, rt }: P) {
     const data = ctx.getImageData(0, 0, cv.width, cv.height).data
     let clear = 0
     for (let i = 3; i < data.length; i += 64) if (data[i] === 0) clear++
-    if (clear / (data.length / 64) > 0.45) {
+    if (clear / (data.length / 64) > 0.45 && !paid.current) {
+      paid.current = true
       setRevealed(true)
       rt.emit?.('prize', { prize: c.content.prizes?.[0] ?? 'Prize' })
     }
@@ -474,8 +544,9 @@ function ScratchW({ c, L, rt }: P) {
 
 function MysteryW({ c, L, rt }: P) {
   const prizes = c.content.prizes?.length ? c.content.prizes : ['Prize']
-  const [picked, setPicked] = useState<number | null>(null)
-  const prize = useMemo(() => prizes[Math.floor(Math.random() * prizes.length)], [prizes])
+  const [won, setWon] = useKept<{ box: number; prize: string } | null>(`prize:${c.id}`, () => null)
+  const picked = won?.box ?? null
+  const prize = won?.prize ?? ''
   return (
     <div className="text-center">
       <Heading L={L}>{c.content.heading}</Heading>
@@ -485,8 +556,9 @@ function MysteryW({ c, L, rt }: P) {
             key={i}
             onClick={() => {
               if (!rt.live || picked !== null) return
-              setPicked(i)
-              rt.emit?.('prize', { prize })
+              const p = prizes[Math.floor(Math.random() * prizes.length)]
+              setWon({ box: i, prize: p })
+              rt.emit?.('prize', { prize: p })
             }}
             className="grid size-20 place-items-center transition-transform hover:-translate-y-1"
             style={{ borderRadius: Math.min(L.radius, 14), background: picked === i ? L.accent : `${L.accent}1A`, color: picked === i ? '#fff' : L.accent, opacity: picked !== null && picked !== i ? 0.4 : 1 }}
@@ -502,6 +574,7 @@ function MysteryW({ c, L, rt }: P) {
 
 function PackagesW({ c, L, rt }: P) {
   const [chosen, setChosen] = useState<string | null>(null)
+  const { failed, send } = useSend(rt)
   const tiers = c.content.tiers ?? []
   return (
     <div>
@@ -522,10 +595,9 @@ function PackagesW({ c, L, rt }: P) {
               ))}
             </ul>
             <div className="mt-4">
-              <Btn L={L} full ghost={!t.highlight} onClick={() => {
+              <Btn L={L} full ghost={!t.highlight} onClick={async () => {
                 if (!rt.live) return
-                setChosen(t.name)
-                rt.emit?.('package', { choice: t.name, price: String(t.price ?? '') })
+                if (await send('package', { choice: t.name, price: String(t.price ?? '') })) setChosen(t.name)
               }}>
                 {chosen === t.name ? 'Selected' : t.button}
               </Btn>
@@ -533,7 +605,8 @@ function PackagesW({ c, L, rt }: P) {
           </div>
         ))}
       </div>
-      {chosen && <p className="mt-3 text-center text-sm font-medium" style={{ color: L.text }}>Great choice. {chosen} is added to your proposal.</p>}
+      {chosen && <p className="mt-3 text-center text-sm font-medium" style={{ color: L.text }}>Great choice. We let your designer know you picked {chosen}.</p>}
+      <Failed show={failed} />
     </div>
   )
 }
@@ -542,8 +615,9 @@ function CalcW({ c, L, rt }: P) {
   const items = c.content.items ?? []
   const [sel, setSel] = useState<boolean[]>(() => items.map((i) => !!i.selected))
   const [sent, setSent] = useState(false)
+  const { busy, failed, send } = useSend(rt)
   const total = (c.content.basePrice ?? 0) + items.reduce((n, it, i) => n + (sel[i] ? it.price : 0), 0)
-  if (sent) return <Success text={`Added to your proposal: ${money(total)}`} L={L} />
+  if (sent) return <Success text={`Sent to your designer: ${money(total)}`} L={L} />
   return (
     <div>
       <Heading L={L}>{c.content.heading}</Heading>
@@ -564,11 +638,10 @@ function CalcW({ c, L, rt }: P) {
         <span className="text-xl font-bold" style={{ color: L.text }}>{money(total)}</span>
       </div>
       <div className="mt-3">
-        <Btn L={L} full onClick={() => {
-          if (!rt.live) return
-          rt.emit?.('quote', { total: money(total), items: items.filter((_, i) => sel[i]).map((it) => it.label).join(', ') })
-          setSent(true)
-        }}>{c.content.buttonText || 'Continue'}</Btn>
+        <Btn L={L} full disabled={busy} onClick={async () => {
+          if (await send('quote', { total: money(total), items: items.filter((_, i) => sel[i]).map((it) => it.label).join(', ') })) setSent(true)
+        }}>{busy ? 'Sending…' : c.content.buttonText || 'Continue'}</Btn>
+        <Failed show={failed} />
       </div>
     </div>
   )
@@ -635,16 +708,14 @@ function ApprovalW({ c, L, rt }: P) {
   const [name, setName] = useState('')
   const [done, setDone] = useState(false)
   const [changes, setChanges] = useState(false)
+  const { busy, failed, send } = useSend(rt)
   if (done) return <Success text={c.content.successText} L={L} />
   if (changes) return <FeedbackW c={{ ...c, content: { ...c.content, heading: 'What should we change?', buttonText: 'Send request', successText: 'Got it. We will update the design.' } }} L={L} rt={rt} kind="changes" />
   return (
     <form
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault()
-        if (rt.live && name.trim()) {
-          rt.emit?.('approval', { signature: name.trim() }, { name: name.trim() })
-          setDone(true)
-        }
+        if (rt.live && name.trim() && (await send('approval', { signature: name.trim() }, { name: name.trim() }))) setDone(true)
       }}
     >
       <Heading L={L}>{c.content.heading}</Heading>
@@ -654,9 +725,10 @@ function ApprovalW({ c, L, rt }: P) {
         <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 block h-11 w-full px-3 text-lg italic outline-none" style={{ ...inputStyle(L), fontFamily: 'Georgia, serif' }} />
       </label>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Btn L={L} type="submit" disabled={rt.live && !name.trim()}>{c.content.buttonText || 'Approve'}</Btn>
+        <Btn L={L} type="submit" disabled={busy || (rt.live && !name.trim())}>{busy ? 'Sending…' : c.content.buttonText || 'Approve'}</Btn>
         <Btn L={L} ghost onClick={() => rt.live && setChanges(true)}>Request changes</Btn>
       </div>
+      <Failed show={failed} />
     </form>
   )
 }
@@ -665,6 +737,9 @@ function ChatW({ c, L, rt }: P) {
   const [open, setOpen] = useState(!!rt.embedded)
   const [msgs, setMsgs] = useState<Array<{ me: boolean; text: string }>>([{ me: false, text: c.content.greeting || 'Hi! How can we help?' }])
   const [draft, setDraft] = useState('')
+  const [email, setEmail] = useState('')
+  const [asked, setAsked] = useState(false)
+  const { busy, failed, send } = useSend(rt)
   if (!open)
     return (
       <button onClick={() => rt.live && setOpen(true)} className="flex items-center gap-2 px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.2)]" style={{ background: L.accent, borderRadius: 999, fontFamily: L.font }}>
@@ -693,16 +768,25 @@ function ChatW({ c, L, rt }: P) {
       <form
         className="flex gap-2 border-t p-2"
         style={{ borderColor: L.line }}
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault()
-          if (!draft.trim()) return
-          if (rt.live) rt.emit?.('chat', { message: draft.trim() })
-          setMsgs((m) => [...m, { me: true, text: draft.trim() }, { me: false, text: 'Thanks! We will reply here shortly.' }])
+          const text = draft.trim()
+          if (!text || busy) return
+          if (rt.live) {
+            const who = /\S+@\S+\.\S+/.test(email) ? { email: email.trim() } : undefined
+            if (!(await send('chat', { message: text, ...(who ? { email: who.email } : {}) }, who))) return
+          }
+          setMsgs((m) => [...m, { me: true, text }, { me: false, text: email ? `Thanks. We will email you back at ${email.trim()}.` : 'Thanks. Add your email below so we can write back.' }])
+          setAsked(true)
           setDraft('')
         }}
       >
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message" className="h-10 flex-1 px-3 text-sm outline-none" style={inputStyle(L)} />
-        <button type="submit" className="grid size-10 place-items-center text-white" style={{ background: L.accent, borderRadius: 10 }} aria-label="Send">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          {(asked || !rt.embedded) && <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Your email, so we can reply" aria-label="Your email" className="h-9 px-3 text-sm outline-none" style={inputStyle(L)} />}
+          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message" aria-label="Message" className="h-10 px-3 text-sm outline-none" style={inputStyle(L)} />
+          <Failed show={failed} />
+        </div>
+        <button type="submit" disabled={busy} className="grid size-10 shrink-0 self-end place-items-center text-white" style={{ background: L.accent, borderRadius: 10 }} aria-label="Send">
           <Send size={16} />
         </button>
       </form>
@@ -822,14 +906,13 @@ function FeedbackW({ c, L, rt, kind = 'feedback' }: P & { kind?: 'feedback' | 'c
   const [done, setDone] = useState(false)
   const [mood, setMood] = useState<number | null>(null)
   const [text, setText] = useState('')
+  const { busy, failed, send } = useSend(rt)
   if (done) return <Success text={c.content.successText} L={L} />
   return (
     <form
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault()
-        if (!rt.live) return
-        rt.emit?.(kind, { message: text.trim(), ...(mood !== null ? { rating: 4 - mood } : {}) })
-        setDone(true)
+        if (await send(kind, { message: text.trim(), ...(mood !== null ? { rating: 4 - mood } : {}) })) setDone(true)
       }}
     >
       <Heading L={L}>{c.content.heading}</Heading>
@@ -842,8 +925,9 @@ function FeedbackW({ c, L, rt, kind = 'feedback' }: P & { kind?: 'feedback' | 'c
       </div>
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="Tell us what to change or keep" className="mt-3 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
       <div className="mt-3">
-        <Btn L={L} type="submit" full>{c.content.buttonText || 'Send'}</Btn>
+        <Btn L={L} type="submit" full disabled={busy}>{busy ? 'Sending…' : c.content.buttonText || 'Send'}</Btn>
       </div>
+      <Failed show={failed} />
     </form>
   )
 }
@@ -853,6 +937,7 @@ function ScreenshotW({ c, L, rt }: P) {
   const [picked, setPicked] = useState<File[]>([])
   const [note, setNote] = useState('')
   const [done, setDone] = useState(false)
+  const { busy, failed, send } = useSend(rt)
   if (done) return <Success text={c.content.successText} L={L} />
   return (
     <div>
@@ -883,11 +968,10 @@ function ScreenshotW({ c, L, rt }: P) {
       )}
       <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Add a note" className="mt-3 block w-full px-3 py-2 text-sm outline-none" style={inputStyle(L)} />
       <div className="mt-3">
-        <Btn L={L} full onClick={() => {
-          if (!rt.live) return
-          rt.emit?.('screenshot', { message: note.trim(), files: picked.map((f) => f.name).join(', ') }, undefined, picked)
-          setDone(true)
-        }}>{c.content.buttonText || 'Send'}</Btn>
+        <Btn L={L} full disabled={busy} onClick={async () => {
+          if (await send('screenshot', { message: note.trim(), files: picked.map((f) => f.name).join(', ') }, undefined, picked)) setDone(true)
+        }}>{busy ? 'Sending…' : c.content.buttonText || 'Send'}</Btn>
+        <Failed show={failed} />
       </div>
     </div>
   )

@@ -7,7 +7,7 @@ import { Dialog } from '../components/ui/Dialog'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Field } from '../components/ui/Field'
 import { Skeleton } from '../components/ui/Skeleton'
-import { createBrand, listBrands } from '../data/api'
+import { createBrand, listBrands, fillBrandPlaces } from '../data/api'
 import type { BrandRow } from '../lib/database.types'
 import { Page, PageHeader } from '../layout/PageHeader'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
@@ -25,7 +25,10 @@ export function Brands() {
     setBrands(null)
     setError(null)
     try {
-      setBrands(await listBrands(current.id))
+      const list = await listBrands(current.id)
+      setBrands(list)
+      // Fill in missing city and state from each website, quietly.
+      fillBrandPlaces(list).then((done) => done.length && setBrands((cur) => cur?.map((b) => done.find((d) => d.id === b.id) ?? b) ?? cur))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load brands')
       setBrands([])
