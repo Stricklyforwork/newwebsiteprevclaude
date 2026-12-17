@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Check,
+  ChevronRight,
   ExternalLink,
   Eye,
   Globe,
@@ -35,7 +36,8 @@ import { readPref, writePref } from '../lib/storage'
 import { hostOf, normalizeUrl, suggestBrandName } from '../lib/url'
 import { StepIndicator } from '../pages/NewPreview'
 import { Inspector } from './Inspector'
-import { HubSettings, LandingSettings, Outline, ViewSettings } from './Outline'
+import { HubSettings, LandingSettings, Outline, Switch, ViewSettings, type StudioPage } from './Outline'
+import { Landing } from './Landing'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
 import { HUB_ID, LANDING_ID, VIEW_ID, allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
@@ -118,6 +120,14 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   const [design, setDesign] = useState('A')
   const [pins, setPins] = useState<Array<{ id: string; x: number; y: number; design: string; text: string; name: string }>>([])
   const [openSignal, setOpenSignal] = useState({ id: '', n: 0 })
+  const [page, setPageState] = useState<StudioPage>('website')
+  const setPage = (p: StudioPage) => {
+    setPageState(p)
+    if (p !== 'website') {
+      api.select(null)
+      if (mode === 'test' || mode === 'compare') setModeState('browse')
+    }
+  }
 
   useEffect(() => {
     if (mode !== 'feedback') return
@@ -177,6 +187,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
     const c = createComponent(item, api.doc.components)
     if (at) c.anchor = nearestAnchor(c.container, at.x, at.y)
     api.update((d) => ({ ...d, components: [...d.components, c] }))
+    setPageState('website')
     setModeState('design')
     api.select(c.id)
     if (!right) setRight(true)
@@ -246,6 +257,28 @@ function Studio({ initial }: { initial: PreviewDetail }) {
     window.setTimeout(() => setOpenSignal((s) => ({ id, n: s.n + 1 })), 80)
   }
   const saving = api.save === 'saving' || metaSaving
+  const pages: Array<{ id: StudioPage; label: string; emoji: string; on: boolean }> = [
+    { id: 'welcome', label: 'Welcome', emoji: '👋', on: api.doc.landing.enabled },
+    { id: 'website', label: 'Website', emoji: '🌐', on: true },
+    { id: 'pricing', label: 'Pricing', emoji: '💳', on: api.doc.landing.enabled },
+  ]
+  const devices = (
+    <div className="flex items-center gap-0.5 rounded-full bg-surface p-0.5">
+      {(
+        [
+          ['desktop', Monitor, 'Desktop'],
+          ['tablet', Tablet, 'Tablet'],
+          ['mobile', Smartphone, 'Mobile'],
+        ] as const
+      ).map(([d, Icon, label]) => (
+        <Tooltip key={d} label={label}>
+          <button onClick={() => setDevice(d)} aria-pressed={device === d} aria-label={label} className={cn('grid size-6 place-items-center rounded-full', device === d ? 'bg-[#D2E3FC] text-[#174EA6]' : 'text-ink-2 hover:text-ink')}>
+            <Icon size={13} />
+          </button>
+        </Tooltip>
+      ))}
+    </div>
+  )
   const onComments = (fn: (c: Comment[]) => Comment[]) => api.update((d) => ({ ...d, comments: fn(d.comments) }))
 
   const site = (url: string, key: string | number, title: string) =>
@@ -286,26 +319,10 @@ function Studio({ initial }: { initial: PreviewDetail }) {
           />
         </div>
 
-        <div className="mx-auto hidden items-center gap-1 rounded-sm bg-app p-1 sm:flex">
-          {(
-            [
-              ['desktop', Monitor, 'Desktop'],
-              ['tablet', Tablet, 'Tablet'],
-              ['mobile', Smartphone, 'Mobile'],
-            ] as const
-          ).map(([d, Icon, label]) => (
-            <Tooltip key={d} label={label}>
-              <button
-                onClick={() => setDevice(d)}
-                aria-pressed={device === d}
-                aria-label={label}
-                className={cn('grid size-8 place-items-center rounded-[6px]', device === d ? 'bg-surface text-action shadow-card' : 'text-ink-2 hover:text-ink')}
-              >
-                <Icon size={16} />
-              </button>
-            </Tooltip>
-          ))}
+        <div className="mx-auto hidden min-w-0 overflow-x-auto xl:block">
+          <StepIndicator active={1} compact nowrap />
         </div>
+        <span className="flex-1 xl:hidden" />
 
         <div className="hidden items-center lg:flex">
           <Tooltip label="Undo (Ctrl+Z)">
@@ -342,18 +359,33 @@ function Studio({ initial }: { initial: PreviewDetail }) {
         />
       </header>
 
-      {/* Steps and panel toggles */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-2 sm:px-3">
+      {/* Pages the customer walks through, and panel toggles */}
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-2 sm:px-3">
         <Tooltip label={left ? 'Hide components' : 'Show components'}>
           <button onClick={() => togglePanel('left')} aria-pressed={left} className={cn('hidden size-8 place-items-center rounded-sm hover:bg-hover md:grid', left ? 'text-action' : 'text-ink-2')} aria-label="Toggle components panel">
             <PanelLeft size={16} />
           </button>
         </Tooltip>
-        <div className="min-w-0 overflow-x-auto">
-          <StepIndicator active={1} compact nowrap />
-        </div>
-        <Tooltip label={right ? 'Hide properties' : 'Show properties'}>
-          <button onClick={() => togglePanel('right')} aria-pressed={right} className={cn('hidden size-8 place-items-center rounded-sm hover:bg-hover lg:grid', right ? 'text-action' : 'text-ink-2')} aria-label="Toggle properties panel">
+        <nav aria-label="Pages" className="flex min-w-0 items-center gap-1 overflow-x-auto">
+          <span className="mr-1 hidden text-[11px] font-semibold tracking-wider text-ink-3 uppercase lg:inline">Pages</span>
+          {pages.map((p, i) => (
+            <span key={p.id} className="flex shrink-0 items-center gap-1">
+              {i > 0 && <ChevronRight size={14} className="text-ink-3" />}
+              <button
+                onClick={() => setPage(p.id)}
+                aria-current={page === p.id ? 'page' : undefined}
+                className={cn('flex h-9 items-center gap-2 rounded-full border pr-3 pl-1.5 text-[13px] font-semibold transition-colors', page === p.id ? 'border-[#D2E3FC] bg-[#D2E3FC] text-[#174EA6]' : 'border-line text-ink-2 hover:bg-hover hover:text-ink', !p.on && page !== p.id && 'border-dashed')}
+              >
+                <span className={cn('grid size-6 place-items-center rounded-full text-[11px] font-bold', page === p.id ? 'bg-action text-white' : 'bg-[#E8EAED] text-ink-2')}>{i + 1}</span>
+                <span aria-hidden>{p.emoji}</span>
+                {p.label}
+                {!p.on && <span className="rounded-full bg-[#E8EAED] px-1.5 py-px text-[10px] font-semibold text-ink-2">Off</span>}
+              </button>
+            </span>
+          ))}
+        </nav>
+        <Tooltip label={right ? 'Hide settings' : 'Show settings'}>
+          <button onClick={() => togglePanel('right')} aria-pressed={right} className={cn('hidden size-8 place-items-center rounded-sm hover:bg-hover lg:grid', right ? 'text-action' : 'text-ink-2')} aria-label="Toggle settings panel">
             <PanelRight size={16} />
           </button>
         </Tooltip>
@@ -363,6 +395,8 @@ function Studio({ initial }: { initial: PreviewDetail }) {
         {left && mode !== 'test' && <Library api={api} onAdd={(item) => addComponent(item)} onDragState={setLibDrag} workspaceId={preview.workspace_id} />}
 
         <section className="flex min-w-0 flex-1 flex-col bg-[#EEF0F2]">
+          {page === 'website' ? (
+            <>
           {/* Mode bar */}
           <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 pt-3">
             <div role="radiogroup" aria-label="Editor mode" className="flex rounded-sm border border-line bg-surface p-0.5 shadow-card">
@@ -405,9 +439,60 @@ function Studio({ initial }: { initial: PreviewDetail }) {
               </span>
             )}
           </div>
+            </>
+          ) : (
+            <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-2 px-3 pt-3">
+              <div className="flex items-center gap-3 rounded-full border border-line bg-surface py-1 pr-1.5 pl-4 text-[13px] shadow-card">
+                <span className="text-ink-2">
+                  <span className="font-semibold text-ink">{page === 'welcome' ? 'Welcome page.' : 'Pricing page.'}</span> {page === 'welcome' ? 'Customers land here first, then open the website.' : 'Add-ons and a live receipt. Customers reach it from the welcome page.'}
+                </span>
+                <label className="flex items-center gap-2 rounded-full bg-app py-1 pr-1 pl-3 text-xs font-semibold text-ink">
+                  {api.doc.landing.enabled ? 'On' : 'Off'}
+                  <Switch on={api.doc.landing.enabled} onChange={(enabled) => api.update((d) => ({ ...d, landing: { ...d.landing, enabled } }))} label="Show the welcome and pricing pages" />
+                </label>
+              </div>
+            </div>
+          )}
 
           {/* Canvas */}
-          {mode === 'compare' ? (
+          {page !== 'website' ? (
+            <Canvas device={device}>
+              <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-app px-3">
+                <span className="hidden gap-1.5 sm:flex">
+                  <span className="size-2.5 rounded-full bg-[#E2E6EA]" />
+                  <span className="size-2.5 rounded-full bg-[#E2E6EA]" />
+                  <span className="size-2.5 rounded-full bg-[#E2E6EA]" />
+                </span>
+                <span className="mx-auto flex min-w-0 items-center gap-1.5 rounded-full bg-surface px-3 py-0.5 text-xs text-ink-2">
+                  <span aria-hidden>{page === 'welcome' ? '👋' : '💳'}</span> <span className="truncate">{page === 'welcome' ? 'Welcome page' : 'Pricing page'}</span>
+                </span>
+                <span className="hidden sm:block">{devices}</span>
+              </div>
+              <div className="relative min-h-0 flex-1 overflow-y-auto">
+                {!api.doc.landing.enabled && (
+                  <div className="sticky top-0 z-20 flex flex-wrap items-center justify-center gap-3 bg-[#FEF7E0] px-4 py-2 text-[13px] text-[#7A4F01]">
+                    Customers do not see this page yet. Their link opens the website.
+                    <button onClick={() => api.update((d) => ({ ...d, landing: { ...d.landing, enabled: true } }))} className="rounded-full bg-[#7A4F01] px-3 py-1 text-xs font-semibold text-white hover:bg-black">
+                      Turn it on
+                    </button>
+                  </div>
+                )}
+                <Landing
+                  key={`${page}-${api.doc.landing.addons.length}`}
+                  landing={api.doc.landing}
+                  theme={api.doc.theme}
+                  brandName={brand.name}
+                  branding={{}}
+                  who={{ name: '', email: '' }}
+                  designCount={designs.length}
+                  picked={null}
+                  startAt={page === 'pricing' ? 'review' : 'intro'}
+                  onOpenSite={() => setPage('website')}
+                  onResponse={() => true}
+                />
+              </div>
+            </Canvas>
+          ) : mode === 'compare' ? (
             !oldUrl && !DEMO_MODE ? (
               <div className="grid min-h-0 flex-1 place-items-center p-6 text-center">
                 <div>
@@ -462,6 +547,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                 <span className="mx-auto flex min-w-0 items-center gap-1.5 rounded-full bg-surface px-3 py-0.5 text-xs text-ink-2">
                   <Globe size={12} className="shrink-0" /> <span className="truncate">{hostOf(shown.url)}</span>
                 </span>
+                <span className="hidden sm:block">{devices}</span>
                 <Tooltip label="Reload">
                   <button onClick={() => setFrameKey((k) => k + 1)} className="grid size-6 place-items-center rounded-[4px] text-ink-2 hover:bg-hover" aria-label="Reload website">
                     <RotateCw size={13} />
@@ -504,6 +590,23 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                         {i + 1}
                       </span>
                     ))}
+                {mode !== 'test' && (
+                  <button
+                    onClick={() => setMode(mode === 'feedback' ? 'browse' : 'feedback')}
+                    className={cn(
+                      'absolute bottom-4 left-4 z-[60] flex h-11 items-center gap-2 rounded-full px-4 text-sm font-bold text-white ring-4 ring-white/90 transition-transform hover:scale-[1.03] active:scale-[.98]',
+                      mode === 'feedback' ? 'bg-[#202124] shadow-[0_8px_24px_-6px_rgb(0_0_0/.5)]' : 'bg-[#FF6D00] shadow-[0_8px_24px_-6px_rgb(255_109_0/.7)]',
+                    )}
+                  >
+                    {mode === 'feedback' ? <Check size={17} strokeWidth={3} /> : <MessageSquarePlus size={17} strokeWidth={2.5} />}
+                    {mode === 'feedback' ? 'Done commenting' : 'Comment'}
+                  </button>
+                )}
+                {mode === 'feedback' && (
+                  <div className="pointer-events-none absolute top-3 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#FF6D00] px-4 py-2 text-[13px] font-semibold whitespace-nowrap text-white shadow-pop">
+                    <MessageSquarePlus size={15} /> Click anywhere on the website to pin a comment
+                  </div>
+                )}
                 {check === 'checking' && (
                   <div className="absolute top-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#3c4043] px-3 py-1.5 text-xs text-white shadow-pop">
                     <Loader2 size={13} className="animate-spin" /> Checking the website…
@@ -525,8 +628,15 @@ function Studio({ initial }: { initial: PreviewDetail }) {
               <HubSettings api={api} onTry={() => tryIt(HUB_ID)} />
             ) : api.selectedId === VIEW_ID ? (
               <ViewSettings api={api} mainUrl={preview.website_url} />
-            ) : api.selectedId === LANDING_ID ? (
-              <LandingSettings api={api} workspaceId={preview.workspace_id} />
+            ) : api.selectedId === LANDING_ID || page !== 'website' ? (
+              <LandingSettings
+                api={api}
+                workspaceId={preview.workspace_id}
+                onClose={() => {
+                  api.select(null)
+                  setPageState('website')
+                }}
+              />
             ) : mode === 'feedback' ? (
               <div className="flex h-full flex-col">
                 {pins.length > 0 && (
@@ -551,11 +661,17 @@ function Studio({ initial }: { initial: PreviewDetail }) {
               <div className="h-full overflow-y-auto">
                 <Outline
                   api={api}
+                  page={page}
+                  onPage={setPage}
                   onPick={(id) => {
+                    setPageState('website')
                     setModeState('design')
                     api.select(id)
                   }}
-                  onTry={tryIt}
+                  onTry={(id) => {
+                    setPageState('website')
+                    tryIt(id)
+                  }}
                 />
                 <details className="border-t border-line">
                   <summary className="cursor-pointer px-4 py-3 text-[13px] font-semibold text-ink hover:bg-hover">Website details</summary>

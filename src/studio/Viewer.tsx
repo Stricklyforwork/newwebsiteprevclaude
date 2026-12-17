@@ -161,10 +161,10 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
               done?.()
             }}
             aria-pressed={mode === 'comment'}
-            className={cls(mode === 'comment')}
+            className={cn('flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-bold whitespace-nowrap text-white transition-transform hover:scale-[1.03]', mode === 'comment' ? 'bg-white !text-[#202124]' : 'bg-[#FF6D00] shadow-[0_4px_14px_-4px_rgb(255_109_0/.8)]')}
             title="Comment on the screen"
           >
-            <MessageSquarePlus size={14} className="shrink-0" /> <span className={cn(vertical && !inWidget && 'hidden')}>Comment</span>
+            <MessageSquarePlus size={15} strokeWidth={2.4} className="shrink-0" /> <span className={cn(vertical && !inWidget && 'hidden')}>{mode === 'comment' ? 'Done' : 'Comment'}</span>
           </button>
         )}
       </>

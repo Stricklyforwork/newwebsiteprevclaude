@@ -109,6 +109,7 @@ export function Stage(props: Props) {
   return (
     <div
       ref={stage}
+      data-stage=""
       className="relative size-full overflow-hidden"
       onMouseLeave={(e) => {
         const r = stage.current?.getBoundingClientRect()
@@ -252,7 +253,36 @@ function anchorPos(a: Anchor, gap = 16): CSSProperties {
   }
 }
 
-const shadows = { none: 'none', soft: '0 4px 16px rgb(0 0 0 / .12)', strong: '0 16px 48px rgb(0 0 0 / .28)' }
+/** Where a closing popup flies to: the Next Step button, or the bottom of the page. */
+function genieTarget(el: HTMLElement, doc: StudioDoc) {
+  const stage = el.closest('[data-stage]')?.getBoundingClientRect()
+  const r = el.getBoundingClientRect()
+  if (!stage) return { gx: '0px', gy: '120px' }
+  const tx = !doc.hub.enabled ? stage.left + stage.width / 2 : doc.hub.position === 'bottom-left' ? stage.left + 70 : stage.right - 70
+  const ty = stage.bottom - 30
+  return { gx: `${Math.round(tx - (r.left + r.width / 2))}px`, gy: `${Math.round(ty - (r.top + r.height / 2))}px` }
+}
+
+/** Popup chrome shared by every popup, card, drawer and sheet, and by the library thumbnails. */
+export function surfaceStyle(c: StudioComponent, doc: StudioDoc): CSSProperties {
+  const L = look(c, doc.theme)
+  return { background: L.bg, color: L.text, boxShadow: L.shadow, border: L.border, fontFamily: L.font }
+}
+
+function CloseX({ c, doc, onClick }: { c: StudioComponent; doc: StudioDoc; onClick: () => void }) {
+  const L = look(c, doc.theme)
+  const onDark = L.style === 'dark' || L.style === 'bold'
+  return (
+    <button
+      onClick={onClick}
+      className={cn('absolute top-3 right-3 z-10 grid size-7 place-items-center rounded-full transition-colors', onDark ? 'bg-white/10 hover:bg-white/20' : 'bg-black/[.05] hover:bg-black/10')}
+      style={{ color: L.text }}
+      aria-label="Close"
+    >
+      <X size={15} strokeWidth={2.2} />
+    </button>
+  )
+}
 
 function Placed({
   c,
@@ -273,30 +303,39 @@ function Placed({
 }) {
   const L = look(c, doc.theme)
   const design = mode === 'design'
+  const ref = useRef<HTMLDivElement>(null)
+  const [closing, setClosing] = useState<CSSProperties | null>(null)
   const anim = c.design.animation ?? 'slide'
-  const animCls = !design && anim !== 'none' ? `nwp-anim-${anim}` : ''
-  const shadow = shadows[c.design.shadow ?? (c.container === 'bar' ? 'soft' : 'strong')]
+  const animCls = closing ? 'nwp-genie' : !design && anim !== 'none' ? `nwp-anim-${anim}` : ''
   const outline = design ? cn('outline-offset-2', selected ? 'outline-2 outline-action' : 'hover:outline-2 hover:outline-action/50 outline-dashed') : ''
 
-  const closeBtn = c.showClose && !design && (
-    <button onClick={rt.close} className="absolute top-3 right-3 z-10 grid size-8 place-items-center rounded-full bg-black/5 hover:bg-black/10" style={{ color: L.text }} aria-label="Close">
-      <X size={16} />
-    </button>
-  )
+  /** Animate back into the launcher, then really close. */
+  const close = () => {
+    if (closing) return
+    const el = ref.current
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return rt.close()
+    const { gx, gy } = genieTarget(el, doc)
+    setClosing({ ['--gx' as string]: gx, ['--gy' as string]: gy })
+    window.setTimeout(rt.close, 400)
+  }
+  const liveRt: Runtime = { ...rt, close }
+
+  const closeBtn = c.showClose && !design && <CloseX c={c} doc={doc} onClick={close} />
   const body = (
     <div className={design ? 'pointer-events-none' : ''}>
-      <WidgetBody c={c} theme={doc.theme} rt={rt} />
+      <WidgetBody c={c} theme={doc.theme} rt={liveRt} />
     </div>
   )
   const label = design && selected && (
     <span className="absolute -top-6 left-0 z-10 rounded-[4px] bg-action px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-white">{c.name}</span>
   )
-  const common = { onPointerDown, 'data-component': c.id, style: { fontFamily: L.font } }
-  const z = design ? 20 : 20
+  const common = { ref, onPointerDown, 'data-component': c.id, style: { fontFamily: L.font, ...closing } }
+  const z = 20
+  const backdrop = (onClick: () => void) => !design && <div className={cn('absolute inset-0 bg-[#0B0F17]/40', closing ? 'nwp-fade-out' : 'nwp-anim-fade')} onClick={onClick} />
 
   if (c.container === 'bar') {
     return (
-      <div {...common} className={cn('absolute right-0 left-0', animCls, outline, design && 'cursor-move', dimmed && 'opacity-40')} style={{ ...common.style, zIndex: z, [c.anchor === 'bottom' ? 'bottom' : 'top']: 0, boxShadow: shadow }}>
+      <div {...common} className={cn('absolute right-0 left-0', animCls, outline, design && 'cursor-move', dimmed && 'opacity-40')} style={{ ...common.style, zIndex: z, [c.anchor === 'bottom' ? 'bottom' : 'top']: 0, boxShadow: c.design.shadow === 'none' ? 'none' : '0 1px 0 rgb(16 24 40 / .08), 0 4px 14px -6px rgb(16 24 40 / .18)' }}>
         {label}
         {body}
       </div>
@@ -312,7 +351,7 @@ function Placed({
     )
   }
 
-  const panel: CSSProperties = { background: L.bg, color: L.text, boxShadow: shadow }
+  const panel = surfaceStyle(c, doc)
   const minH = c.design.height === 'full' ? '85%' : c.design.height === 'tall' ? '60%' : undefined
 
   if (c.container === 'card') {
@@ -333,11 +372,11 @@ function Placed({
     const left = c.anchor === 'left'
     return (
       <div className="absolute inset-0" style={{ zIndex: z + 5 }}>
-        {!design && <div className="nwp-anim-fade absolute inset-0 bg-black/30" onClick={rt.close} />}
+        {backdrop(close)}
         <div
           {...common}
-          className={cn('absolute top-0 bottom-0 overflow-y-auto p-6', !design && (left ? 'nwp-drawer-left' : 'nwp-drawer-right'), outline)}
-          style={{ ...common.style, ...panel, [left ? 'left' : 'right']: 0, width: `min(${c.design.width ?? 400}px, 92%)` }}
+          className={cn('absolute top-0 bottom-0 overflow-y-auto p-6', closing ? 'nwp-genie' : !design && (left ? 'nwp-drawer-left' : 'nwp-drawer-right'), outline)}
+          style={{ ...common.style, ...panel, border: undefined, [left ? 'borderRight' : 'borderLeft']: panel.border, [left ? 'left' : 'right']: 0, width: `min(${c.design.width ?? 400}px, 92%)` }}
         >
           {label}
           {closeBtn}
@@ -350,15 +389,15 @@ function Placed({
   if (c.container === 'sheet') {
     return (
       <div className="absolute inset-0" style={{ zIndex: z + 5 }}>
-        {!design && <div className="nwp-anim-fade absolute inset-0 bg-black/30" onClick={rt.close} />}
+        {backdrop(close)}
         <div
           {...common}
-          className={cn('absolute right-0 bottom-0 left-0 mx-auto max-h-[80%] overflow-y-auto p-6', !design && 'nwp-anim-slide', outline)}
-          style={{ ...common.style, ...panel, maxWidth: c.design.width ?? 720, minHeight: minH, borderTopLeftRadius: L.radius + 4, borderTopRightRadius: L.radius + 4 }}
+          className={cn('absolute right-0 bottom-0 left-0 mx-auto max-h-[80%] overflow-y-auto px-6 pt-3 pb-6', closing ? 'nwp-genie' : !design && 'nwp-anim-slide', outline)}
+          style={{ ...common.style, ...panel, borderBottom: 'none', maxWidth: c.design.width ?? 720, minHeight: minH, borderTopLeftRadius: L.radius + 6, borderTopRightRadius: L.radius + 6 }}
         >
           {label}
           {closeBtn}
-          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-black/15" />
+          <div className="mx-auto mb-4 h-1 w-10 rounded-full" style={{ background: L.line }} />
           {body}
         </div>
       </div>
@@ -368,10 +407,10 @@ function Placed({
   // modal
   return (
     <div className="absolute inset-0 grid place-items-center p-4" style={{ zIndex: z + 5 }}>
-      <div className={cn('absolute inset-0 bg-black/45', !design && 'nwp-anim-fade')} onClick={() => !design && rt.close()} />
+      {backdrop(close)}
       <div
         {...common}
-        className={cn('relative max-h-[88%] w-full overflow-y-auto p-6', animCls || (!design ? 'nwp-anim-pop' : ''), outline)}
+        className={cn('relative max-h-[88%] w-full overflow-y-auto p-7', animCls || (!design ? 'nwp-anim-pop' : ''), outline)}
         style={{ ...common.style, ...panel, maxWidth: c.design.width ?? 480, minHeight: minH, borderRadius: L.radius + 4 }}
       >
         {label}

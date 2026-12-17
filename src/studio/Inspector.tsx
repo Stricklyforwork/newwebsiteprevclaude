@@ -1,7 +1,8 @@
 import { Play, Plus, Trash2, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
-import { anchorLabel, anchorsFor, defaultWidth, isStandalone, sizePresets, triggerLabel, type Container, type Content, type Design, type StudioComponent, type Trigger } from './model'
+import { anchorLabel, anchorsFor, defaultWidth, isStandalone, popupStyles, sizePresets, triggerLabel, type Anchor, type Container, type Content, type Design, type PopupStyle, type StudioComponent, type Trigger } from './model'
+import { look } from './render/Widgets'
 import type { StudioApi } from './useStudioDoc'
 
 const tabs = ['Content', 'Design', 'Behavior', 'Advanced'] as const
@@ -299,10 +300,10 @@ function CompareEditor({ c, set }: { c: StudioComponent; set: (p: Partial<Conten
 /* ---------- Design ---------- */
 
 const containerOptions: Array<[Container, string]> = [
-  ['modal', 'Modal (center)'],
-  ['drawer', 'Side drawer'],
-  ['sheet', 'Bottom sheet'],
-  ['card', 'Floating card'],
+  ['modal', 'Center'],
+  ['drawer', 'Side'],
+  ['sheet', 'Bottom'],
+  ['card', 'Corner'],
 ]
 
 function ColorRow({ label, value, fallback, onChange }: { label: string; value?: string; fallback: string; onChange: (v?: string) => void }) {
@@ -312,7 +313,7 @@ function ColorRow({ label, value, fallback, onChange }: { label: string; value?:
       <div className="flex items-center gap-2">
         {value && (
           <button onClick={() => onChange(undefined)} className="text-xs text-ink-2 hover:text-action">
-            Use theme
+            Reset
           </button>
         )}
         <input type="color" value={value ?? fallback} onChange={(e) => onChange(e.target.value)} className="h-8 w-10 cursor-pointer rounded-sm border border-line" aria-label={label} />
@@ -321,92 +322,205 @@ function ColorRow({ label, value, fallback, onChange }: { label: string; value?:
   )
 }
 
+/** A small picture of a page with the popup drawn where it would show. */
+function ContainerPic({ kind, on }: { kind: Container; on: boolean }) {
+  const fill = on ? '#1A73E8' : '#9AA0A6'
+  return (
+    <svg viewBox="0 0 64 44" className="h-11 w-full" aria-hidden>
+      <rect x="1" y="1" width="62" height="42" rx="5" fill="#F1F3F4" stroke="#DADCE0" />
+      <rect x="7" y="7" width="26" height="3" rx="1.5" fill="#DADCE0" />
+      <rect x="7" y="13" width="18" height="3" rx="1.5" fill="#DADCE0" />
+      {kind === 'modal' && <rect x="18" y="11" width="28" height="22" rx="3" fill="#fff" stroke={fill} strokeWidth="1.5" />}
+      {kind === 'drawer' && <rect x="40" y="1" width="23" height="42" rx="2" fill="#fff" stroke={fill} strokeWidth="1.5" />}
+      {kind === 'sheet' && <rect x="8" y="26" width="48" height="17" rx="3" fill="#fff" stroke={fill} strokeWidth="1.5" />}
+      {kind === 'card' && <rect x="38" y="24" width="20" height="14" rx="3" fill="#fff" stroke={fill} strokeWidth="1.5" />}
+    </svg>
+  )
+}
+
+/** Mini popup drawn in one of the shared styles. */
+function StylePic({ c, style, theme }: { c: StudioComponent; style: PopupStyle; theme: StudioApi['doc']['theme'] }) {
+  const L = look({ ...c, design: { ...c.design, style, bg: undefined, text: undefined, border: undefined, borderColor: undefined, shadow: undefined } }, theme)
+  return (
+    <div className="grid h-16 place-items-center rounded-sm bg-[#EEF0F2] px-2">
+      <div className="w-full p-2" style={{ background: L.bg, border: L.border, boxShadow: style === 'pop' ? '3px 3px 0 #111318' : '0 4px 10px -4px rgb(0 0 0 / .3)', borderRadius: 7 }}>
+        <div className="h-1.5 w-3/4 rounded-full" style={{ background: L.text, opacity: 0.85 }} />
+        <div className="mt-1 h-1 w-1/2 rounded-full" style={{ background: L.muted, opacity: 0.6 }} />
+        <div className="mt-1.5 h-2.5 w-8 rounded-[3px]" style={{ background: L.accent, border: style === 'pop' ? '1px solid #111318' : undefined }} />
+      </div>
+    </div>
+  )
+}
+
+const grid: Array<Array<Anchor[]>> = [
+  [['top-left'], ['top'], ['top-right']],
+  [['left'], ['center'], ['right']],
+  [['bottom-left'], ['bottom-center', 'bottom'], ['bottom-right']],
+]
+
+/** 3 by 3 position picker. Spots that do not fit this kind of popup are greyed out. */
+function PositionGrid({ c, onPick }: { c: StudioComponent; onPick: (a: Anchor) => void }) {
+  const allowed = anchorsFor(c.container)
+  return (
+    <div className="grid w-full grid-cols-3 gap-1 rounded-md border border-line bg-[#F1F3F4] p-1.5" role="radiogroup" aria-label="Position">
+      {grid.flat().map((cands, i) => {
+        const a = cands.find((x) => allowed.includes(x))
+        const on = !!a && a === c.anchor
+        return (
+          <button
+            key={i}
+            role="radio"
+            aria-checked={on}
+            disabled={!a}
+            onClick={() => a && onPick(a)}
+            title={a ? anchorLabel[a] : 'Not available for this layout'}
+            aria-label={a ? anchorLabel[a] : 'Not available'}
+            className={cn('grid h-9 place-items-center rounded-[6px] transition-colors', on ? 'bg-action' : a ? 'bg-white hover:bg-selected' : 'cursor-not-allowed bg-transparent')}
+          >
+            <span className={cn('block rounded-[2px]', on ? 'h-2.5 w-4 bg-white' : a ? 'h-2 w-3 bg-[#BDC1C6]' : 'h-1 w-1 rounded-full bg-[#DADCE0]')} />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function Chips<T extends string>({ value, options, onChange }: { value: T; options: Array<[T, string]>; onChange: (v: T) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {options.map(([v, l]) => (
+        <button key={v} onClick={() => onChange(v)} aria-pressed={value === v} className={cn('h-8 rounded-full border px-3 text-[12px] font-medium', value === v ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')}>
+          {l}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', on ? 'bg-action' : 'bg-[#BDC1C6]')}>
+      <span className={cn('absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left]', on ? 'left-[18px]' : 'left-0.5')} />
+    </button>
+  )
+}
+
 function DesignTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Design>) => void; api: StudioApi }) {
   const t = api.doc.theme
   const canSwitch = !['bar', 'floating'].includes(c.container)
   const anchors = anchorsFor(c.container)
+  const L = look(c, t)
+  const borderOn = L.border !== 'none'
   return (
     <>
       {canSwitch && (
-        <Label text="Display as">
-          <select
-            value={c.container}
-            onChange={(e) => {
-              const container = e.target.value as Container
-              api.updateComponent(c.id, { container, anchor: anchorsFor(container).includes(c.anchor) ? c.anchor : anchorsFor(container).at(-1)! })
-            }}
-            className={inputCls}
-          >
+        <Section title="LAYOUT">
+          <div className="grid grid-cols-4 gap-1.5">
             {containerOptions.map(([v, l]) => (
-              <option key={v} value={v}>
+              <button
+                key={v}
+                onClick={() => api.updateComponent(c.id, { container: v, anchor: anchorsFor(v).includes(c.anchor) ? c.anchor : anchorsFor(v).at(-1)! })}
+                aria-pressed={c.container === v}
+                className={cn('rounded-md border p-1 text-[11px] font-medium', c.container === v ? 'border-action bg-selected/60 text-action' : 'border-line text-ink-2 hover:border-line-strong')}
+              >
+                <ContainerPic kind={v} on={c.container === v} />
                 {l}
-              </option>
+              </button>
             ))}
-          </select>
-        </Label>
+          </div>
+        </Section>
+      )}
+      {canSwitch && (
+        <Section title="STYLE">
+          <div className="grid grid-cols-3 gap-1.5">
+            {popupStyles.map((ps) => (
+              <button
+                key={ps.id}
+                onClick={() => set({ style: ps.id, bg: undefined, text: undefined, border: undefined, borderColor: undefined, shadow: undefined })}
+                aria-pressed={L.style === ps.id}
+                title={ps.note}
+                className={cn('rounded-md border p-1 text-[11px] font-medium', L.style === ps.id ? 'border-action ring-2 ring-action/20 text-action' : 'border-line text-ink-2 hover:border-line-strong')}
+              >
+                <StylePic c={c} style={ps.id} theme={t} />
+                <span className="mt-1 block">{ps.label}</span>
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-ink-2">Every popup on this preview can share one style. Pick it here, then fine tune below.</p>
+        </Section>
       )}
       {anchors.length > 1 && (
         <Section title="POSITION">
-          <div className="grid grid-cols-3 gap-1">
-            {anchors.map((a) => (
-              <button key={a} onClick={() => api.updateComponent(c.id, { anchor: a })} className={cn('rounded-sm border px-1 py-1.5 text-[11px] font-medium', c.anchor === a ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')}>
-                {anchorLabel[a]}
-              </button>
-            ))}
-          </div>
-          <p className="text-xs text-ink-2">Tip: in Design mode you can drag it on the website too.</p>
+          <PositionGrid c={c} onPick={(anchor) => api.updateComponent(c.id, { anchor })} />
+          <p className="text-xs text-ink-2">Or drag it on the website in Design mode.</p>
         </Section>
       )}
       <Section title="COLORS">
-        <ColorRow label="Background" value={c.design.bg} fallback={t.dark ? '#202124' : '#ffffff'} onChange={(bg) => set({ bg })} />
-        <ColorRow label="Text" value={c.design.text} fallback={t.dark ? '#f1f3f4' : '#202124'} onChange={(text) => set({ text })} />
+        <ColorRow label="Background" value={c.design.bg} fallback={L.bg.startsWith('#') ? L.bg : '#ffffff'} onChange={(bg) => set({ bg })} />
+        <ColorRow label="Text" value={c.design.text} fallback={L.text.startsWith('#') ? L.text : '#202124'} onChange={(text) => set({ text })} />
         <ColorRow label="Accent" value={c.design.accent} fallback={t.accent} onChange={(accent) => set({ accent })} />
       </Section>
-      <Section title="SHAPE">
-        <Label text={`Corner roundness: ${c.design.radius ?? t.radius}px`}>
-          <input type="range" min={0} max={28} value={c.design.radius ?? t.radius} onChange={(e) => set({ radius: Number(e.target.value) })} className="w-full accent-[#1967D2]" />
-        </Label>
-      </Section>
       {canSwitch && (
-        <Section title="SIZE">
-          <div className="grid grid-cols-2 gap-1">
-            {sizePresets[c.container as keyof typeof sizePresets].map(([label, w]) => (
-              <button key={label} onClick={() => set({ width: w })} className={cn('rounded-sm border px-1 py-1.5 text-[12px] font-medium', (c.design.width ?? defaultWidth(c.container)) === w ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')}>
-                {label}
-              </button>
-            ))}
+        <Section title="BORDER AND CORNERS">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium">Border</span>
+            <Switch on={borderOn} label="Border" onChange={(border) => set({ border })} />
           </div>
-          <Num label="Exact width" value={c.design.width ?? defaultWidth(c.container)} onChange={(width) => set({ width: Math.max(200, width) })} suffix="px" />
-          {c.container !== 'drawer' && (
-            <Label text="Height">
-              <select value={c.design.height ?? 'auto'} onChange={(e) => set({ height: e.target.value as Design['height'] })} className={inputCls}>
-                <option value="auto">Fit the content</option>
-                <option value="tall">Tall</option>
-                <option value="full">Almost full screen</option>
-              </select>
-            </Label>
-          )}
-          <p className="text-xs text-ink-2">On phones a popup never goes wider than the screen.</p>
+          {borderOn && <ColorRow label="Border color" value={c.design.borderColor} fallback={L.style === 'pop' ? '#111318' : '#E4E7EC'} onChange={(borderColor) => set({ borderColor })} />}
+          <div>
+            <div className="mb-1 flex items-center justify-between text-[13px] font-medium">
+              Corners <span className="text-xs font-normal text-ink-2">{c.design.radius ?? t.radius}px</span>
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {[0, 8, 16, 24].map((r) => (
+                <button key={r} onClick={() => set({ radius: r })} aria-pressed={(c.design.radius ?? t.radius) === r} className={cn('grid h-10 place-items-center rounded-sm border', (c.design.radius ?? t.radius) === r ? 'border-action bg-selected/60' : 'border-line hover:border-line-strong')} aria-label={`${r}px corners`}>
+                  <span className="block size-5 border-2 border-ink-2" style={{ borderRadius: r / 2.4, borderColor: (c.design.radius ?? t.radius) === r ? '#1A73E8' : undefined }} />
+                </button>
+              ))}
+            </div>
+            <input type="range" min={0} max={28} value={c.design.radius ?? t.radius} onChange={(e) => set({ radius: Number(e.target.value) })} className="mt-2 w-full accent-[#1A73E8]" aria-label="Exact corner roundness" />
+          </div>
         </Section>
       )}
-      <Section title="EFFECTS">
-        <Label text="Shadow">
-          <select value={c.design.shadow ?? ''} onChange={(e) => set({ shadow: (e.target.value || undefined) as Design['shadow'] })} className={inputCls}>
-            <option value="">Default</option>
-            <option value="none">None</option>
-            <option value="soft">Soft</option>
-            <option value="strong">Strong</option>
-          </select>
-        </Label>
-        <Label text="Animation">
-          <select value={c.design.animation ?? 'slide'} onChange={(e) => set({ animation: e.target.value as Design['animation'] })} className={inputCls}>
-            <option value="slide">Slide up</option>
-            <option value="fade">Fade in</option>
-            <option value="pop">Pop</option>
-            <option value="none">None</option>
-          </select>
-        </Label>
+      {canSwitch && (
+        <Section title="SIZE">
+          <Chips
+            value={String(c.design.width ?? defaultWidth(c.container))}
+            options={sizePresets[c.container as keyof typeof sizePresets].map(([label, w]) => [String(w), label] as [string, string])}
+            onChange={(w) => set({ width: Number(w) })}
+          />
+          {c.container !== 'drawer' && <Chips value={c.design.height ?? 'auto'} options={[['auto', 'Fit content'], ['tall', 'Tall'], ['full', 'Full screen']]} onChange={(height) => set({ height })} />}
+          <Num label="Exact width" value={c.design.width ?? defaultWidth(c.container)} onChange={(width) => set({ width: Math.max(200, width) })} suffix="px" />
+        </Section>
+      )}
+      <Section title="SHADOW">
+        <div className="grid grid-cols-4 gap-1">
+          {([['', 'Style'], ['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']] as const).map(([v, l]) => {
+            const on = (c.design.shadow ?? '') === v
+            return (
+              <button key={l} onClick={() => set({ shadow: (v || undefined) as Design['shadow'] })} aria-pressed={on} className={cn('rounded-sm border pt-2 pb-1 text-[11px] font-medium', on ? 'border-action bg-selected/60 text-action' : 'border-line text-ink-2 hover:border-line-strong')}>
+                <span className="mx-auto block h-4 w-7 rounded-[4px] bg-white" style={{ boxShadow: v === 'none' ? 'inset 0 0 0 1px #DADCE0' : v === 'soft' ? '0 2px 5px rgb(0 0 0/.18)' : v === 'strong' ? '0 5px 12px rgb(0 0 0/.35)' : '0 3px 8px rgb(0 0 0/.25)' }} />
+                <span className="mt-1.5 block">{l}</span>
+              </button>
+            )
+          })}
+        </div>
       </Section>
+      <Section title="OPENS WITH">
+        <Chips value={c.design.animation ?? 'slide'} options={[['slide', 'Slide up'], ['pop', 'Pop'], ['fade', 'Fade'], ['none', 'None']]} onChange={(animation) => set({ animation })} />
+        {canSwitch && <p className="text-xs text-ink-2">Closing shrinks it back into the Next Step button.</p>}
+      </Section>
+      {canSwitch && api.doc.components.filter((x) => x.id !== c.id && !['bar', 'floating'].includes(x.container)).length > 0 && (
+        <button
+          onClick={() => {
+            const d = { style: L.style, border: c.design.border, borderColor: c.design.borderColor, radius: c.design.radius, shadow: c.design.shadow, bg: c.design.bg, text: c.design.text, accent: c.design.accent }
+            api.update((doc) => ({ ...doc, components: doc.components.map((x) => (['bar', 'floating'].includes(x.container) ? x : { ...x, design: { ...x.design, ...d } })) }))
+          }}
+          className="w-full rounded-sm border border-dashed border-line-strong py-2 text-[13px] font-medium text-action hover:bg-selected/40"
+        >
+          Use this style on every popup
+        </button>
+      )}
     </>
   )
 }

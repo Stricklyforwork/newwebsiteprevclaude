@@ -1,6 +1,6 @@
 import { Check, ChevronLeft, Copy, FileText, Gift, MessageCircle, Phone, Play, Send, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import type { StudioComponent, Theme } from '../model'
+import type { PopupStyle, StudioComponent, Theme } from '../model'
 
 export type Runtime = {
   /** Interactive widgets respond to clicks. False while designing. */
@@ -69,35 +69,75 @@ export type Emitted = 'form' | 'feedback' | 'approval' | 'changes' | 'prize' | '
 
 const money = (n: number) => n.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 
-/** Colors and shape for a component: its own overrides, else the project theme. */
+/** Blend a hex color toward white. amount 0..1 is how much of the color stays. */
+export function tint(hex: string, amount: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!m) return '#F8F9FA'
+  const n = parseInt(m[1], 16)
+  const ch = (v: number) => Math.round(255 - (255 - v) * amount).toString(16).padStart(2, '0')
+  return `#${ch((n >> 16) & 255)}${ch((n >> 8) & 255)}${ch(n & 255)}`
+}
+
+const shadowByStyle: Record<PopupStyle, string> = {
+  clean: '0 1px 2px rgb(16 24 40 / .06), 0 18px 44px -14px rgb(16 24 40 / .28)',
+  soft: '0 12px 36px -12px rgb(16 24 40 / .30)',
+  bold: '0 1px 2px rgb(16 24 40 / .08), 0 20px 48px -14px rgb(16 24 40 / .35)',
+  dark: '0 24px 56px -14px rgb(0 0 0 / .6)',
+  pop: '6px 6px 0 #111318',
+}
+const shadowOverride = { none: 'none', soft: '0 6px 20px -6px rgb(16 24 40 / .22)', strong: '0 28px 64px -12px rgb(16 24 40 / .45)' }
+
+/** Colors and shape for a component: its own overrides, else the shared style, else the project theme. */
 export function look(c: StudioComponent, t: Theme) {
-  const dark = t.dark
+  const style: PopupStyle = c.design.style ?? (t.dark ? 'dark' : 'clean')
+  const accent = c.design.accent || t.accent
+  const dark = style === 'dark'
+  const bold = style === 'bold'
+  const base = {
+    clean: { bg: '#FFFFFF', text: '#111318', muted: '#5F6368', line: '#E4E7EC', soft: '#F6F7F9' },
+    soft: { bg: tint(accent, 0.07), text: '#111318', muted: '#4B5563', line: tint(accent, 0.22), soft: '#FFFFFF' },
+    bold: { bg: accent, text: '#FFFFFF', muted: 'rgba(255,255,255,.82)', line: 'rgba(255,255,255,.28)', soft: 'rgba(255,255,255,.14)' },
+    dark: { bg: '#15171C', text: '#F3F4F6', muted: '#A1A7B0', line: '#2C3038', soft: '#1E2128' },
+    pop: { bg: '#FFFFFF', text: '#111318', muted: '#4B5563', line: '#111318', soft: tint(accent, 0.1) },
+  }[style]
+  const bg = c.design.bg || base.bg
+  const text = c.design.text || base.text
+  const borderOn = c.design.border ?? (style === 'clean' || style === 'dark' || style === 'pop')
+  const borderColor = c.design.borderColor || (style === 'pop' ? '#111318' : base.line)
   return {
-    accent: c.design.accent || t.accent,
-    bg: c.design.bg || (dark ? '#202124' : '#FFFFFF'),
-    text: c.design.text || (dark ? '#F1F3F4' : '#202124'),
-    muted: dark ? '#BDC1C6' : '#5F6368',
-    line: dark ? '#3C4043' : '#E2E6EA',
-    soft: dark ? '#2D2F31' : '#F8F9FA',
+    style,
+    accent: bold ? '#FFFFFF' : accent,
+    /** Text on top of an accent button. */
+    onAccent: bold ? accent : '#FFFFFF',
+    bg,
+    text,
+    muted: c.design.text ? text : base.muted,
+    line: base.line,
+    soft: base.soft,
+    field: bold ? { bg: '#FFFFFF', text: '#111318', line: 'transparent' } : { bg: dark ? '#1E2128' : '#FFFFFF', text, line: style === 'pop' ? '#111318' : base.line },
     radius: c.design.radius ?? t.radius,
+    border: borderOn ? `${style === 'pop' ? 2 : 1}px solid ${borderColor}` : 'none',
+    shadow: c.design.shadow ? shadowOverride[c.design.shadow] : shadowByStyle[style],
     font: t.font,
   }
 }
 type Look = ReturnType<typeof look>
 
 function Btn({ L, children, onClick, full, ghost, type = 'button', disabled }: { L: Look; children: ReactNode; onClick?: () => void; full?: boolean; ghost?: boolean; type?: 'button' | 'submit'; disabled?: boolean }) {
+  const pop = L.style === 'pop'
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
+      className="inline-flex h-10 items-center justify-center gap-2 px-4 text-sm font-semibold tracking-[-0.005em] transition-[transform,filter] duration-150 hover:brightness-[1.06] active:scale-[.98] disabled:opacity-50"
       style={{
-        borderRadius: Math.min(L.radius, 999),
+        borderRadius: Math.min(L.radius, 10),
         width: full ? '100%' : undefined,
         background: ghost ? 'transparent' : L.accent,
-        color: ghost ? L.accent : '#fff',
-        border: ghost ? `1px solid ${L.line}` : 'none',
+        color: ghost ? L.text : L.onAccent,
+        border: ghost ? `1px solid ${L.line}` : pop ? '2px solid #111318' : 'none',
+        boxShadow: pop && !ghost ? '3px 3px 0 #111318' : ghost ? 'none' : '0 1px 2px rgb(16 24 40 / .12)',
       }}
     >
       {children}
@@ -107,16 +147,16 @@ function Btn({ L, children, onClick, full, ghost, type = 'button', disabled }: {
 
 function Heading({ children, L }: { children?: string; L: Look }) {
   if (!children) return null
-  return <h3 className="text-lg leading-snug font-semibold" style={{ color: L.text, fontFamily: L.font }}>{children}</h3>
+  return <h3 className="pr-8 text-[19px] leading-[1.25] font-semibold tracking-[-0.015em]" style={{ color: L.text, fontFamily: L.font }}>{children}</h3>
 }
 
 function Body({ children, L }: { children?: string; L: Look }) {
   if (!children) return null
-  return <p className="mt-1 text-sm leading-relaxed" style={{ color: L.muted }}>{children}</p>
+  return <p className="mt-1.5 text-[14px] leading-[1.55]" style={{ color: L.muted }}>{children}</p>
 }
 
 function inputStyle(L: Look): CSSProperties {
-  return { borderRadius: Math.min(L.radius, 10), border: `1px solid ${L.line}`, background: L.bg, color: L.text }
+  return { borderRadius: Math.min(L.radius, 8), border: `${L.style === 'pop' ? 2 : 1}px solid ${L.field.line}`, background: L.field.bg, color: L.field.text }
 }
 
 function Success({ text, L }: { text?: string; L: Look }) {
@@ -359,6 +399,7 @@ function useCountdown(id: string, minutes: number) {
 
 function CountdownW({ c, L, rt }: P) {
   const act = useAction(c, rt)
+  const total = (c.content.minutes ?? 60) * 60
   const [h, m, s, left] = useCountdown(c.id, c.content.minutes ?? 60)
   if (left === 0 && rt.live)
     return (
@@ -367,23 +408,30 @@ function CountdownW({ c, L, rt }: P) {
         <p className="mt-1 text-[13px]" style={{ color: L.muted }}>Ask us if you would still like it.</p>
       </div>
     )
+  const d = Math.floor(h / 24)
+  const units: [number, string][] = left > 86400 ? [[d, 'days'], [h % 24, 'hrs'], [m, 'min']] : [[h, 'hrs'], [m, 'min'], [s, 'sec']]
   return (
     <div className="text-center">
-      <p className="text-sm font-semibold" style={{ color: L.text }}>{c.content.heading}</p>
-      <div className="mt-2 flex justify-center gap-2">
-        {[
-          [h, 'hrs'],
-          [m, 'min'],
-          [s, 'sec'],
-        ].map(([v, l]) => (
-          <div key={l} className="min-w-14 px-2 py-1.5" style={{ background: L.soft, borderRadius: Math.min(L.radius, 10) }}>
-            <div className="font-mono text-xl font-bold tabular-nums" style={{ color: L.accent }}>{String(v).padStart(2, '0')}</div>
-            <div className="text-[10px] uppercase" style={{ color: L.muted }}>{l}</div>
+      <p className="text-[13px] font-semibold tracking-wide uppercase" style={{ color: L.muted }}>{c.content.heading}</p>
+      <div className="mt-3 flex items-start justify-center gap-1.5">
+        {units.map(([v, l], i) => (
+          <div key={l} className="flex items-start gap-1.5">
+            {i > 0 && <span className="pt-2 text-2xl font-bold" style={{ color: L.muted }}>:</span>}
+            <div>
+              <div className="relative min-w-[58px] overflow-hidden px-2 py-2" style={{ background: L.soft, border: `1px solid ${L.line}`, borderRadius: Math.min(L.radius, 10) }}>
+                <span key={v} className="nwp-anim-slide block text-[30px] leading-none font-bold tracking-tight tabular-nums" style={{ color: L.text }}>{String(v).padStart(2, '0')}</span>
+                <span className="absolute inset-x-0 top-1/2 h-px" style={{ background: L.line }} />
+              </div>
+              <div className="mt-1 text-[10px] font-semibold tracking-wider uppercase" style={{ color: L.muted }}>{l}</div>
+            </div>
           </div>
         ))}
       </div>
+      <div className="mx-auto mt-3 h-1.5 w-full overflow-hidden rounded-full" style={{ background: L.line }}>
+        <div className="h-full rounded-full transition-[width] duration-1000" style={{ width: `${Math.max(2, (left / total) * 100)}%`, background: L.accent }} />
+      </div>
       {c.content.buttonText && (
-        <div className="mt-3">
+        <div className="mt-4">
           <Btn L={L} full onClick={act}>{c.content.buttonText}</Btn>
         </div>
       )}
@@ -561,7 +609,7 @@ function MysteryW({ c, L, rt }: P) {
               rt.emit?.('prize', { prize: p })
             }}
             className="grid size-20 place-items-center transition-transform hover:-translate-y-1"
-            style={{ borderRadius: Math.min(L.radius, 14), background: picked === i ? L.accent : `${L.accent}1A`, color: picked === i ? '#fff' : L.accent, opacity: picked !== null && picked !== i ? 0.4 : 1 }}
+            style={{ borderRadius: Math.min(L.radius, 14), background: picked === i ? L.accent : `${L.accent}1A`, color: picked === i ? L.onAccent : L.accent, opacity: picked !== null && picked !== i ? 0.4 : 1 }}
           >
             <Gift size={30} />
           </button>
@@ -584,7 +632,7 @@ function PackagesW({ c, L, rt }: P) {
       <div className="mt-4 grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(170px, 1fr))` }}>
         {tiers.map((t) => (
           <div key={t.name} className="flex flex-col p-4" style={{ borderRadius: Math.min(L.radius, 14), border: `${t.highlight ? 2 : 1}px solid ${t.highlight ? L.accent : L.line}`, background: L.bg }}>
-            {t.highlight && <span className="mb-2 self-start rounded-full px-2 py-0.5 text-[11px] font-semibold text-white" style={{ background: L.accent }}>Most popular</span>}
+            {t.highlight && <span className="mb-2 self-start rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: L.accent, color: L.onAccent }}>Most popular</span>}
             <div className="text-sm font-semibold" style={{ color: L.text }}>{t.name}</div>
             <div className="mt-1 text-2xl font-bold" style={{ color: L.text }}>{t.price}</div>
             <ul className="mt-3 flex-1 space-y-1.5">
@@ -748,7 +796,7 @@ function ChatW({ c, L, rt }: P) {
     )
   return (
     <div className={rt.embedded ? 'flex h-80 w-full flex-col overflow-hidden border' : 'flex h-96 w-80 flex-col overflow-hidden shadow-[0_12px_40px_rgb(0_0_0/0.25)]'} style={{ borderColor: L.line, background: L.bg, borderRadius: Math.min(L.radius, 16), fontFamily: L.font }}>
-      <div className="flex items-center justify-between px-4 py-3 text-white" style={{ background: L.accent }}>
+      <div className="flex items-center justify-between px-4 py-3" style={{ background: L.accent, color: L.onAccent }}>
         <span className="font-semibold">{c.content.heading || 'Chat'}</span>
         {!rt.embedded && (
           <button onClick={() => setOpen(false)} aria-label="Close chat">
@@ -759,7 +807,7 @@ function ChatW({ c, L, rt }: P) {
       <div className="flex-1 space-y-2 overflow-y-auto p-3">
         {msgs.map((m, i) => (
           <div key={i} className={m.me ? 'text-right' : ''}>
-            <span className="inline-block max-w-[85%] px-3 py-2 text-sm" style={{ borderRadius: 14, background: m.me ? L.accent : L.soft, color: m.me ? '#fff' : L.text }}>
+            <span className="inline-block max-w-[85%] px-3 py-2 text-sm" style={{ borderRadius: 14, background: m.me ? L.accent : L.soft, color: m.me ? L.onAccent : L.text }}>
               {m.text}
             </span>
           </div>
@@ -786,7 +834,7 @@ function ChatW({ c, L, rt }: P) {
           <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message" aria-label="Message" className="h-10 px-3 text-sm outline-none" style={inputStyle(L)} />
           <Failed show={failed} />
         </div>
-        <button type="submit" disabled={busy} className="grid size-10 shrink-0 self-end place-items-center text-white" style={{ background: L.accent, borderRadius: 10 }} aria-label="Send">
+        <button type="submit" disabled={busy} className="grid size-10 shrink-0 self-end place-items-center" style={{ background: L.accent, color: L.onAccent, borderRadius: 10 }} aria-label="Send">
           <Send size={16} />
         </button>
       </form>

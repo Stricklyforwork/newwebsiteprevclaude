@@ -80,7 +80,21 @@ export type Design = {
   animation?: 'none' | 'fade' | 'slide' | 'pop'
   /** Popup height: fit the content, or fill most of the screen. */
   height?: 'auto' | 'tall' | 'full'
+  /** One of the shared popup styles. Every popup, card, drawer and sheet uses the same set. */
+  style?: PopupStyle
+  /** Thin outline around the popup. Each style has its own default. */
+  border?: boolean
+  borderColor?: string
 }
+
+export type PopupStyle = 'clean' | 'soft' | 'bold' | 'dark' | 'pop'
+export const popupStyles: { id: PopupStyle; label: string; note: string }[] = [
+  { id: 'clean', label: 'Clean', note: 'White with a thin border' },
+  { id: 'soft', label: 'Soft', note: 'Tinted with your color' },
+  { id: 'bold', label: 'Bold', note: 'Color header band' },
+  { id: 'dark', label: 'Dark', note: 'Night mode' },
+  { id: 'pop', label: 'Pop', note: 'Thick outline, playful' },
+]
 
 export type StudioComponent = {
   id: string
