@@ -1,4 +1,4 @@
-import { Building2, Globe, Plus, Search, Star } from 'lucide-react'
+import { Building2, Globe, Heart, Plus, Search } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
@@ -135,7 +135,7 @@ function BrandCard({ brand }: { brand: BrandRow }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <h3 className="truncate text-base font-semibold text-ink">{brand.name}</h3>
-            {brand.is_favorite && <Star size={14} className="shrink-0 fill-yellow text-yellow" aria-label="Favorite" />}
+            {brand.is_favorite && <Heart size={14} className="shrink-0 fill-[#EA4335] text-[#EA4335]" aria-label="Favorite" />}
           </div>
           {brand.website_url ? (
             <p className="mt-0.5 flex items-center gap-1 truncate text-[13px] text-ink-2">

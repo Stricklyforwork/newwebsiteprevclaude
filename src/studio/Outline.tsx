@@ -1,4 +1,4 @@
-import { ChevronRight, Eye, EyeOff, LayoutTemplate, MonitorSmartphone, Play, Sparkles, Trash2, X } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, LayoutTemplate, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { listProducts } from '../data/api'
 import type { ProductRow } from '../lib/database.types'
@@ -70,7 +70,7 @@ export function Outline({ api, onPick, onTry }: { api: StudioApi; onPick: (id: s
         className={cn('mt-3 flex w-full items-center gap-3 rounded-md border p-3 text-left transition-colors hover:border-action', doc.hub.enabled ? 'border-action/40 bg-selected/50' : 'border-line')}
       >
         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-action text-white">
-          <Sparkles size={16} />
+          <SquareArrowRight size={16} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">

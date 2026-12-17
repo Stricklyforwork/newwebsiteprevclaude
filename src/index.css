@@ -98,3 +98,15 @@
 .nwp-anim-pop { animation: nwp-pop .25s cubic-bezier(.2,.8,.2,1) both }
 .nwp-drawer-left { animation: nwp-left .3s cubic-bezier(.2,.8,.2,1) both }
 .nwp-drawer-right { animation: nwp-right .3s cubic-bezier(.2,.8,.2,1) both }
+
+/* Homepage backdrop */
+@keyframes nwp-drift {
+  0% { transform: translate(0, 0) scale(1) }
+  33% { transform: translate(80px, 60px) scale(1.08) }
+  66% { transform: translate(-60px, 40px) scale(0.95) }
+  100% { transform: translate(0, 0) scale(1) }
+}
+.nwp-orb { animation: nwp-drift 26s ease-in-out infinite }
+.nwp-orb-2 { animation-duration: 32s; animation-direction: reverse }
+.nwp-orb-3 { animation-duration: 38s; animation-delay: -12s }
+@media (prefers-reduced-motion: reduce) { .nwp-orb { animation: none } }

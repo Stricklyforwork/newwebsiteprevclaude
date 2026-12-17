@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Globe, Heart, PartyPopper, Play, Plus, Receipt, ShoppingBag, Sparkles } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Globe, Heart, PartyPopper, Play, Plus, Receipt, ShoppingBag, Tag, Hand } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { billingSuffix, money } from '../lib/money'
@@ -34,7 +34,7 @@ type Props = {
 /** The welcome page: a short walkthrough with a receipt that updates as the customer adds extras. */
 export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse }: Props) {
   const steps: { id: StepId; label: string; icon: typeof Globe }[] = [
-    { id: 'intro', label: 'Welcome', icon: Sparkles },
+    { id: 'intro', label: 'Welcome', icon: Hand },
     { id: 'website', label: 'Your website', icon: Globe },
     ...(landing.preferences ? [{ id: 'style' as const, label: 'Your style', icon: Heart }] : []),
     ...(landing.addons.length ? [{ id: 'addons' as const, label: 'Add-ons', icon: ShoppingBag }] : []),
@@ -191,7 +191,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
                 <p className="mt-3 max-w-2xl text-base whitespace-pre-line text-[#5F6368]">{landing.message}</p>
                 {branding.offer && (
                   <p className="mt-5 flex items-start gap-2 rounded-xl bg-[#FEF7E0] px-4 py-3 text-sm font-medium text-[#8A5A00]">
-                    <Sparkles size={16} className="mt-0.5 shrink-0" /> {branding.offer}
+                    <Tag size={16} className="mt-0.5 shrink-0" /> {branding.offer}
                   </p>
                 )}
                 {video ? (
