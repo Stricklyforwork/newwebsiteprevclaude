@@ -103,8 +103,8 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
     <div className="absolute" style={{ zIndex: 40, [side]: 16, bottom, fontFamily: doc.theme.font }} data-hub>
       {showPanel && (
         <div
-          className={cn('absolute bottom-[calc(100%+10px)] flex max-h-[min(70vh,520px)] w-[min(340px,calc(100vw-32px))] flex-col overflow-hidden shadow-[0_12px_40px_rgb(0_0_0/0.28)]', !design && 'nwp-anim-pop', side === 'left' ? 'left-0' : 'right-0', design && 'pointer-events-none')}
-          style={{ background: bg, color: text, borderRadius: Math.min(doc.theme.radius + 4, 20) }}
+          className={cn('absolute bottom-[calc(100%+10px)] flex max-h-[min(70vh,520px)] w-[min(340px,calc(100vw-32px))] flex-col overflow-hidden shadow-[0_1px_2px_rgb(16_24_40/.06),0_24px_56px_-16px_rgb(16_24_40/.38)]', !design && 'nwp-anim-pop', side === 'left' ? 'left-0' : 'right-0', design && 'pointer-events-none')}
+          style={{ background: bg, color: text, border: `1px solid ${line}`, borderRadius: Math.min(doc.theme.radius + 4, 20), transformOrigin: side === 'left' ? 'bottom left' : 'bottom right' }}
           role="dialog"
           aria-label={hub.label}
         >

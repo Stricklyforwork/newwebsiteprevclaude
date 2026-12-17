@@ -29,10 +29,12 @@ type Props = {
   picked: string | null
   onOpenSite: () => void
   onResponse: (r: StageResponse) => Sent
+  /** Open on this step (the Studio uses it to show the pricing page). */
+  startAt?: 'intro' | 'review'
 }
 
 /** The welcome page: a short walkthrough with a receipt that updates as the customer adds extras. */
-export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse }: Props) {
+export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse, startAt }: Props) {
   const steps: { id: StepId; label: string; icon: typeof Globe }[] = [
     { id: 'intro', label: 'Welcome', icon: Hand },
     { id: 'website', label: 'Your website', icon: Globe },
@@ -40,7 +42,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
     ...(landing.addons.length ? [{ id: 'addons' as const, label: 'Add-ons', icon: ShoppingBag }] : []),
     { id: 'review', label: 'Review', icon: Receipt },
   ]
-  const [at, setAt] = useState(0)
+  const [at, setAt] = useState(() => (startAt === 'review' ? Math.max(0, steps.findIndex((s) => s.id === (landing.addons.length ? 'addons' : 'review'))) : 0))
   const [chosen, setChosen] = useState<string[]>([])
   const [open, setOpen] = useState<string | null>(null)
   const [ranks, setRanks] = useState<string[]>([])

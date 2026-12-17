@@ -90,15 +90,26 @@
 
 /* Studio component entrance animations */
 @keyframes nwp-fade { from { opacity: 0 } to { opacity: 1 } }
-@keyframes nwp-up { from { opacity: 0; transform: translateY(16px) } to { opacity: 1; transform: none } }
-@keyframes nwp-pop { from { opacity: 0; transform: scale(.92) } to { opacity: 1; transform: none } }
-@keyframes nwp-left { from { transform: translateX(-100%) } to { transform: none } }
-@keyframes nwp-right { from { transform: translateX(100%) } to { transform: none } }
+@keyframes nwp-up { from { opacity: 0; translate: 0 18px } to { opacity: 1; translate: 0 0 } }
+@keyframes nwp-pop { 0% { opacity: 0; scale: .9 } 60% { opacity: 1; scale: 1.015 } 100% { opacity: 1; scale: 1 } }
+@keyframes nwp-left { from { translate: -100% 0 } to { translate: 0 0 } }
+@keyframes nwp-right { from { translate: 100% 0 } to { translate: 0 0 } }
+/* Closing: the popup shrinks back into its launcher (the Next Step button). */
+@keyframes nwp-genie {
+  0% { opacity: 1; translate: 0 0; scale: 1 1 }
+  45% { opacity: .95; translate: calc(var(--gx, 0) * .3) calc(var(--gy, 120px) * .3); scale: .55 .75 }
+  100% { opacity: 0; translate: var(--gx, 0) var(--gy, 120px); scale: .04 .02 }
+}
+@keyframes nwp-fade-out { to { opacity: 0 } }
 .nwp-anim-fade { animation: nwp-fade .25s ease-out both }
-.nwp-anim-slide { animation: nwp-up .3s cubic-bezier(.2,.8,.2,1) both }
-.nwp-anim-pop { animation: nwp-pop .25s cubic-bezier(.2,.8,.2,1) both }
-.nwp-drawer-left { animation: nwp-left .3s cubic-bezier(.2,.8,.2,1) both }
-.nwp-drawer-right { animation: nwp-right .3s cubic-bezier(.2,.8,.2,1) both }
+.nwp-anim-slide { animation: nwp-up .34s cubic-bezier(.2,.8,.2,1) both }
+.nwp-anim-pop { animation: nwp-pop .38s cubic-bezier(.2,.8,.2,1) both }
+.nwp-drawer-left { animation: nwp-left .32s cubic-bezier(.2,.8,.2,1) both }
+.nwp-drawer-right { animation: nwp-right .32s cubic-bezier(.2,.8,.2,1) both }
+.nwp-genie { animation: nwp-genie .42s cubic-bezier(.55,0,.75,.2) both !important; pointer-events: none }
+.nwp-fade-out { animation: nwp-fade-out .3s ease-in both !important; pointer-events: none }
+.nwp-lift { transition: translate .18s ease, box-shadow .18s ease }
+.nwp-lift:hover { translate: 0 -2px }
 
 /* Homepage backdrop */
 @keyframes nwp-drift {

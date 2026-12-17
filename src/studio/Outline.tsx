@@ -1,13 +1,13 @@
-import { ChevronRight, Eye, EyeOff, LayoutTemplate, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
+import { ChevronRight, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { listProducts } from '../data/api'
 import type { ProductRow } from '../lib/database.types'
 import { billingSuffix, money } from '../lib/money'
 import { cn } from '../lib/cn'
-import { HUB_ID, LANDING_ID, VIEW_ID, anchorLabel, embedVideoUrl, isStandalone, uid, type Addon, type Hub, type Landing, type HubAction, type StudioComponent, type ViewerBar } from './model'
+import { HUB_ID, VIEW_ID, anchorLabel, embedVideoUrl, isStandalone, uid, type Addon, type Hub, type Landing, type HubAction, type StudioComponent, type ViewerBar } from './model'
 import type { StudioApi } from './useStudioDoc'
+import { groupOf, groups } from './componentCatalog'
 
-const containerLabel: Record<StudioComponent['container'], string> = { bar: 'Bar', floating: 'Floating button', modal: 'Popup', drawer: 'Side drawer', sheet: 'Bottom sheet', card: 'Floating card' }
 const inputCls = 'h-9 w-full rounded-sm border border-line bg-surface px-2.5 text-sm text-ink hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none'
 
 function actionSummary(a: HubAction, comps: StudioComponent[]): string {
@@ -18,136 +18,142 @@ function actionSummary(a: HubAction, comps: StudioComponent[]): string {
   return t ? `${a.label}: opens ${t.name}` : `${a.label}: pick what it opens`
 }
 
-/**
- * Everything on this preview in one place, grouped by when the customer sees it.
- * Click a row to edit it.
- */
-export function Outline({ api, onPick, onTry }: { api: StudioApi; onPick: (id: string) => void; onTry: (id: string) => void }) {
-  const { doc } = api
-  const comps = doc.components
-  const page = comps.filter(isStandalone)
-  const groups: [string, string, StudioComponent[]][] = [
-    ['Always on the page', 'Visible as soon as the site loads.', page.filter((c) => c.trigger === 'load')],
-    ['Shows after a delay', 'Appears by itself after a few seconds.', page.filter((c) => c.trigger === 'delay')],
-    ['Shows when they try to leave', 'Appears when the mouse heads for the close button.', page.filter((c) => c.trigger === 'exit')],
-    ['Opens from a button', 'Hidden until something opens it.', page.filter((c) => c.trigger === 'manual' && !c.inHub)],
-  ]
-  const inHub = comps.filter((c) => c.inHub)
-  const off = comps.filter((c) => !isStandalone(c) && !c.inHub)
-  const openers = (c: StudioComponent) => comps.filter((x) => x.content.action === 'open' && x.content.targetId === c.id).map((x) => x.name)
+export type StudioPage = 'welcome' | 'website' | 'pricing'
 
-  const row = (c: StudioComponent, note: string, warn?: boolean) => (
-    <li key={c.id} className="group flex items-center gap-1">
-      <button onClick={() => onPick(c.id)} className={cn('flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-hover', !c.enabled && 'opacity-50')}>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium text-ink">{c.name}</span>
-          <span className={cn('block truncate text-[11px]', warn ? 'text-yellow-ink' : 'text-ink-2')}>{note}</span>
-        </span>
-        <ChevronRight size={14} className="shrink-0 text-ink-3" />
-      </button>
-      <button onClick={() => onTry(c.id)} title="Try it" aria-label={`Try ${c.name}`} className="grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-action">
-        <Play size={13} />
-      </button>
-      <button
-        onClick={() => api.updateComponent(c.id, { enabled: !c.enabled })}
-        title={c.enabled ? 'Hide from customers' : 'Show to customers'}
-        aria-label={c.enabled ? `Hide ${c.name}` : `Show ${c.name}`}
-        className="grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-ink"
-      >
-        {c.enabled ? <Eye size={14} /> : <EyeOff size={14} />}
-      </button>
-    </li>
-  )
-  const where = (c: StudioComponent) => `${containerLabel[c.container]} · ${anchorLabel[c.anchor]}`
-
+/** On and off switch used across the Studio. */
+export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
-    <div className="p-4">
-      <h2 className="font-sans text-sm font-semibold tracking-normal">On this preview</h2>
-      <p className="mt-0.5 text-xs text-ink-2">Everything the customer gets, grouped by when they see it. Click a row to edit.</p>
-
-      <button
-        onClick={() => onPick(HUB_ID)}
-        className={cn('mt-3 flex w-full items-center gap-3 rounded-md border p-3 text-left transition-colors hover:border-action', doc.hub.enabled ? 'border-action/40 bg-selected/50' : 'border-line')}
-      >
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-action text-white">
-          <SquareArrowRight size={16} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-            Next Step widget
-            <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-semibold', doc.hub.enabled ? 'bg-[#E6F4EA] text-green-ink' : 'bg-hover text-ink-2')}>{doc.hub.enabled ? 'On' : 'Off'}</span>
-          </span>
-          <span className={cn('block truncate text-[11px]', doc.hub.action.kind === 'none' ? 'text-yellow-ink' : 'text-ink-2')}>{actionSummary(doc.hub.action, comps)}</span>
-        </span>
-        <ChevronRight size={14} className="shrink-0 text-ink-3" />
-      </button>
-
-      <button onClick={() => onPick(VIEW_ID)} className="mt-2 flex w-full items-center gap-3 rounded-md border border-line p-3 text-left transition-colors hover:border-action">
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#202124] text-white">
-          <MonitorSmartphone size={16} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-semibold text-ink">Customer view</span>
-          <span className="block truncate text-[11px] text-ink-2">
-            {1 + doc.variants.filter((v) => v.url.trim()).length} design{doc.variants.some((v) => v.url.trim()) ? 's' : ''}
-            {doc.compareUrl.trim() ? ' + current website' : ''} · bar {doc.bar.enabled ? (doc.bar.position === 'widget' ? 'inside the widget' : `on the ${doc.bar.position}`) : 'off'}
-          </span>
-        </span>
-        <ChevronRight size={14} className="shrink-0 text-ink-3" />
-      </button>
-
-      <button onClick={() => onPick(LANDING_ID)} className="mt-2 flex w-full items-center gap-3 rounded-md border border-line p-3 text-left transition-colors hover:border-action">
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#34A853] text-white">
-          <LayoutTemplate size={16} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-            Landing page
-            <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-semibold', doc.landing.enabled ? 'bg-[#E6F4EA] text-green-ink' : 'bg-hover text-ink-2')}>{doc.landing.enabled ? 'On' : 'Off'}</span>
-          </span>
-          <span className="block truncate text-[11px] text-ink-2">{doc.landing.enabled ? `Customer starts here · ${doc.landing.addons.length} add-on${doc.landing.addons.length === 1 ? '' : 's'}` : 'Customer goes straight to the website'}</span>
-        </span>
-        <ChevronRight size={14} className="shrink-0 text-ink-3" />
-      </button>
-
-      {comps.length === 0 && <p className="mt-4 rounded-sm bg-app p-3 text-xs text-ink-2">Nothing else added yet. Pick a component on the left. It will show up in this list with a note on when the customer sees it.</p>}
-
-      {inHub.length > 0 && (
-        <Group title="Inside the Next Step widget" hint="The customer opens the widget and picks one.">
-          {inHub.map((c) => row(c, !isStandalone(c) ? 'Only in the widget' : c.trigger === 'manual' ? `Opens as a ${containerLabel[c.container].toLowerCase()}` : `Also on the page · ${where(c)}`, !doc.hub.enabled))}
-        </Group>
-      )}
-      {groups.map(
-        ([title, hint, list]) =>
-          list.length > 0 && (
-            <Group key={title} title={title} hint={hint}>
-              {list.map((c) => {
-                if (c.trigger === 'manual') {
-                  const o = openers(c)
-                  const ok = o.length > 0 || c.inHub || (doc.hub.action.kind === 'component' && doc.hub.action.targetId === c.id)
-                  return row(c, ok ? `${where(c)} · opened by ${[...o, ...(c.inHub ? ['Next Step widget'] : [])].join(', ') || 'the main action'}` : 'Nothing opens this yet. Add it to the widget or link a button.', !ok)
-                }
-                return row(c, c.trigger === 'delay' ? `${where(c)} · after ${c.delay}s` : where(c))
-              })}
-            </Group>
-          ),
-      )}
-      {off.length > 0 && (
-        <Group title="Turned off" hint="Not on the page and not in the widget.">
-          {off.map((c) => row(c, 'Customer never sees this', true))}
-        </Group>
-      )}
-    </div>
+    <button
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation()
+        onChange(!on)
+      }}
+      className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', on ? 'bg-action' : 'bg-[#BDC1C6]')}
+    >
+      <span className={cn('absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left]', on ? 'left-[18px]' : 'left-0.5')} />
+    </button>
   )
 }
 
-function Group({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+/**
+ * The summary panel. Pages first (what the customer walks through), then the
+ * Next Step button, then every widget grouped by what it does, each with a switch.
+ */
+export function Outline({ api, onPick, onTry, onPage, page }: { api: StudioApi; onPick: (id: string) => void; onTry: (id: string) => void; onPage: (p: StudioPage) => void; page: StudioPage }) {
+  const { doc } = api
+  const comps = doc.components
+  const openers = (c: StudioComponent) => comps.filter((x) => x.content.action === 'open' && x.content.targetId === c.id).map((x) => x.name)
+  const setLanding = (enabled: boolean) => api.update((d) => ({ ...d, landing: { ...d.landing, enabled } }))
+  const designs = 1 + doc.variants.filter((v) => v.url.trim()).length
+  const onCount = comps.filter((c) => c.enabled).length
+
+  const note = (c: StudioComponent): [string, boolean] => {
+    if (!c.enabled) return ['Off. Customers do not see it.', false]
+    if (!isStandalone(c)) return c.inHub ? [doc.hub.enabled ? 'Inside the Next Step button' : 'Inside the Next Step button, which is off', !doc.hub.enabled] : ['Not shown anywhere', true]
+    if (c.trigger === 'manual') {
+      const o = openers(c)
+      const ok = o.length > 0 || c.inHub || (doc.hub.action.kind === 'component' && doc.hub.action.targetId === c.id)
+      return ok ? [`Opens from ${[...o, ...(c.inHub ? ['Next Step'] : [])].join(', ') || 'the main action'}`, false] : ['Nothing opens this yet', true]
+    }
+    if (c.trigger === 'delay') return [`Shows after ${c.delay}s · ${anchorLabel[c.anchor]}`, false]
+    if (c.trigger === 'exit') return ['Shows when they try to leave', false]
+    return [`Always on · ${anchorLabel[c.anchor]}`, false]
+  }
+
+  const pageRow = (id: StudioPage, n: number, emoji: string, title: string, sub: string, sw?: ReactNode) => (
+    <li className={cn('flex items-center gap-2 rounded-md pr-2.5 transition-colors', page === id ? 'bg-[#D2E3FC]/70' : 'hover:bg-hover')}>
+      <button onClick={() => onPage(id)} className="flex min-w-0 flex-1 items-center gap-3 py-2 pl-2.5 text-left">
+        <span className={cn('grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold', page === id ? 'bg-action text-white' : 'bg-[#E8EAED] text-ink-2')}>{n}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-semibold text-ink">
+            <span aria-hidden>{emoji}</span> {title}
+          </span>
+          <span className="block truncate text-[11px] text-ink-2">{sub}</span>
+        </span>
+      </button>
+      {sw}
+    </li>
+  )
+
+  const active = groups.map((g) => ({ g, list: comps.filter((c) => groupOf(c.type).id === g.id) })).filter((x) => x.list.length)
+
   return (
-    <section className="mt-4">
-      <h3 className="font-sans text-[11px] font-semibold tracking-wide text-ink-2 uppercase">{title}</h3>
-      <p className="text-[11px] text-ink-3">{hint}</p>
-      <ul className="mt-1 space-y-0.5">{children}</ul>
-    </section>
+    <div className="p-4">
+      <h2 className="text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Customer journey</h2>
+      <ul className="mt-2 space-y-0.5">
+        {pageRow('welcome', 1, '👋', 'Welcome page', doc.landing.enabled ? 'On · customers start here' : 'Off · the link opens the website', <Switch on={doc.landing.enabled} onChange={setLanding} label="Show the welcome page" />)}
+        {pageRow('website', 2, '🌐', 'Website', `${designs} design${designs > 1 ? 's' : ''} · ${onCount} widget${onCount === 1 ? '' : 's'} on top`)}
+        {pageRow('pricing', 3, '💳', 'Pricing and checkout', doc.landing.enabled ? `${doc.landing.addons.length} add-on${doc.landing.addons.length === 1 ? '' : 's'} · live receipt` : 'Part of the welcome page, which is off')}
+      </ul>
+
+      <h2 className="mt-5 text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Always available</h2>
+      <ul className="mt-2 space-y-1.5">
+        <li className={cn('flex items-center gap-3 rounded-md border px-2.5 py-2', doc.hub.enabled ? 'border-action/30 bg-selected/40' : 'border-line')}>
+          <button onClick={() => onPick(HUB_ID)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-action text-white">
+              <SquareArrowRight size={15} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-semibold text-ink">Next Step button</span>
+              <span className={cn('block truncate text-[11px]', doc.hub.action.kind === 'none' ? 'text-yellow-ink' : 'text-ink-2')}>{actionSummary(doc.hub.action, comps)}</span>
+            </span>
+          </button>
+          <Switch on={doc.hub.enabled} onChange={(enabled) => api.update((d) => ({ ...d, hub: { ...d.hub, enabled } }))} label="Show the Next Step button" />
+        </li>
+        <li>
+          <button onClick={() => onPick(VIEW_ID)} className="flex w-full items-center gap-3 rounded-md border border-line px-2.5 py-2 text-left hover:border-line-strong">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#202124] text-white">
+              <MonitorSmartphone size={15} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-semibold text-ink">Customer toolbar</span>
+              <span className="block truncate text-[11px] text-ink-2">{doc.bar.enabled ? `Designs, compare and comment · ${doc.bar.position === 'widget' ? 'inside Next Step' : `on the ${doc.bar.position}`}` : 'Off'}</span>
+            </span>
+            <ChevronRight size={14} className="shrink-0 text-ink-3" />
+          </button>
+        </li>
+      </ul>
+
+      <h2 className="mt-5 text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Widgets on the website</h2>
+      {active.length === 0 ? (
+        <div className="mt-2 rounded-md border border-dashed border-line-strong p-4 text-center">
+          <p className="text-2xl" aria-hidden>✨</p>
+          <p className="mt-1 text-[13px] font-semibold text-ink">No widgets yet</p>
+          <p className="mt-0.5 text-xs text-ink-2">Pick one on the left, like a countdown or a spin wheel. Click it or drag it onto the website.</p>
+        </div>
+      ) : (
+        active.map(({ g, list }) => (
+          <section key={g.id} className="mt-3">
+            <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
+              <span aria-hidden>{g.emoji}</span> {g.label}
+            </h3>
+            <ul className="mt-1 space-y-0.5">
+              {list.map((c) => {
+                const [text, warn] = note(c)
+                return (
+                  <li key={c.id} className="group flex items-center gap-1.5 rounded-md pr-1 hover:bg-hover">
+                    <button onClick={() => onPick(c.id)} className={cn('flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left', !c.enabled && 'opacity-55')}>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-medium text-ink">{c.name}</span>
+                        <span className={cn('block truncate text-[11px]', warn ? 'text-yellow-ink' : 'text-ink-2')}>{text}</span>
+                      </span>
+                    </button>
+                    <button onClick={() => onTry(c.id)} title="Try it" aria-label={`Try ${c.name}`} className="grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-surface hover:text-action focus:opacity-100">
+                      <Play size={13} />
+                    </button>
+                    <Switch on={c.enabled} onChange={(enabled) => api.updateComponent(c.id, { enabled })} label={c.enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`} />
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        ))
+      )}
+    </div>
   )
 }
 
@@ -359,7 +365,7 @@ export function ViewSettings({ api, mainUrl }: { api: StudioApi; mainUrl: string
 }
 
 /** The welcome page the customer gets before the website. */
-export function LandingSettings({ api, workspaceId }: { api: StudioApi; workspaceId: string }) {
+export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi; workspaceId: string; onClose?: () => void }) {
   const l = api.doc.landing
   const set = (patch: Partial<Landing>) => api.update((d) => ({ ...d, landing: { ...d.landing, ...patch } }))
   const setAddon = (id: string, patch: Partial<Addon>) => set({ addons: l.addons.map((a) => (a.id === id ? { ...a, ...patch } : a)) })
@@ -384,7 +390,7 @@ export function LandingSettings({ api, workspaceId }: { api: StudioApi; workspac
           <div className="truncate text-sm font-semibold">Landing page</div>
           <div className="text-xs text-ink-2">Welcome, video, add-ons and a live summary</div>
         </div>
-        <button onClick={() => api.select(null)} className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label="Close editor">
+        <button onClick={() => (onClose ? onClose() : api.select(null))} className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label="Close editor">
           <X size={16} />
         </button>
       </div>

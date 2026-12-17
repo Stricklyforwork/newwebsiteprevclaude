@@ -1,39 +1,24 @@
-import {
-  BadgePercent,
-  Bookmark,
-  Calculator,
-  FileCheck2,
-  FormInput,
-  Gift,
-  Image,
-  Layers,
-  LayoutPanelTop,
-  MessageCircle,
-  MessageSquarePlus,
-  MousePointerClick,
-  Palette,
-  PanelBottom,
-  Puzzle,
-  type LucideIcon,
-} from 'lucide-react'
+/**
+ * Studio component library, grouped the way an agency thinks about selling:
+ * say hello, create urgency, play a game, show prices, talk, collect feedback.
+ */
+export type Group = { id: string; emoji: string; label: string; note: string; types: string[] }
 
-export type Category = { id: string; label: string; icon: LucideIcon; items: string[] }
-
-/** Studio component library (spec section 09). Items become real components in the next build. */
-export const categories: Category[] = [
-  { id: 'layout', label: 'Layout', icon: LayoutPanelTop, items: ['Header', 'Footer', 'Toolbar', 'Pitch navigation'] },
-  { id: 'buttons', label: 'Buttons', icon: MousePointerClick, items: ['Purchase', 'Pricing', 'Feedback', 'Custom CTA'] },
-  { id: 'forms', label: 'Forms', icon: FormInput, items: ['Contact', 'Multi-step', 'Qualification', 'Custom'] },
-  { id: 'popups', label: 'Popups', icon: PanelBottom, items: ['Modal', 'Side drawer', 'Bottom sheet', 'Floating card'] },
-  { id: 'promotions', label: 'Promotions', icon: BadgePercent, items: ['Countdown', 'Discount', 'Announcement'] },
-  { id: 'games', label: 'Games', icon: Gift, items: ['Spin wheel', 'Scratch card', 'Mystery reward'] },
-  { id: 'pricing', label: 'Pricing', icon: Calculator, items: ['Packages', 'Calculator', 'Pricing comparison'] },
-  { id: 'proposals', label: 'Proposals', icon: FileCheck2, items: ['Service selector', 'Receipt', 'Approval'] },
-  { id: 'communication', label: 'Communication', icon: MessageCircle, items: ['Chat', 'Video', 'Calendar', 'SMS'] },
-  { id: 'media', label: 'Media', icon: Image, items: ['Video introduction', 'Images', 'Documents'] },
-  { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus, items: ['Comments', 'Screenshots', 'Approvals'] },
-  { id: 'embeds', label: 'Embeds', icon: Puzzle, items: ['External forms', 'Widgets', 'Integrations'] },
-  { id: 'saved', label: 'Saved', icon: Bookmark, items: [] },
-  { id: 'layers', label: 'Layers', icon: Layers, items: [] },
-  { id: 'theme', label: 'Theme', icon: Palette, items: [] },
+export const groups: Group[] = [
+  { id: 'welcome', emoji: '👋', label: 'Welcome', note: 'Say hello and set the scene.', types: ['modal', 'videointro', 'announcement', 'floatcard'] },
+  { id: 'urgency', emoji: '⏳', label: 'Urgency offers', note: 'Reward a quick yes.', types: ['countdown', 'discount'] },
+  { id: 'games', emoji: '🎁', label: 'Games', note: 'One game per preview.', types: ['spinwheel', 'scratch', 'mystery'] },
+  { id: 'pricing', emoji: '💳', label: 'Plans and pricing', note: 'Packages, quotes and a live receipt.', types: ['packages', 'comparison', 'calculator', 'services', 'receipt', 'purchase', 'pricingbtn'] },
+  { id: 'talk', emoji: '💬', label: 'Talk to us', note: 'Chat, calls and booking.', types: ['chat', 'calendar', 'sms', 'videocall', 'cta'] },
+  { id: 'feedback', emoji: '📝', label: 'Feedback', note: 'Comments, screenshots and approval.', types: ['comments', 'screenshots', 'approvals', 'approval', 'feedbackbtn'] },
+  { id: 'forms', emoji: '📋', label: 'Forms', note: 'Collect details step by step.', types: ['contactform', 'multistep', 'qualify', 'customform'] },
+  { id: 'layout', emoji: '🧭', label: 'Bars and panels', note: 'Headers, footers, drawers and sheets.', types: ['header', 'pitchnav', 'footer', 'toolbar', 'drawer', 'sheet'] },
+  { id: 'embeds', emoji: '🧩', label: 'Embeds and media', note: 'Outside forms, widgets, images and files.', types: ['extform', 'widget', 'integration', 'images', 'documents'] },
 ]
+
+export const gameArchetypes = new Set(['spinwheel', 'scratch', 'mystery'])
+
+/** Which group a component belongs to, for the summary panel. */
+export function groupOf(type: string): Group {
+  return groups.find((g) => g.types.includes(type)) ?? groups[groups.length - 1]
+}

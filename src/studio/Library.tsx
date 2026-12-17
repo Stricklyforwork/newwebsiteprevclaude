@@ -1,13 +1,14 @@
-import { ArrowDown, ArrowUp, BookmarkPlus, Copy, Eye, EyeOff, Layers as LayersIcon, Lock, Monitor, Palette, Plus, Smartphone, Tablet, Trash2, Unlock } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ArrowDown, ArrowUp, BookmarkPlus, Copy, Eye, EyeOff, Layers as LayersIcon, Lock, Monitor, Palette, Plus, Search, Smartphone, Tablet, Trash2, Unlock } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { deleteSaved, listSaved, saveSaved, type Saved } from '../data/api'
 import { savedKindOf } from '../pages/SavedLibrary'
 import { Tooltip } from '../components/ui/Tooltip'
 import { cn } from '../lib/cn'
-import { categories } from './componentCatalog'
+import { gameArchetypes, groups } from './componentCatalog'
+import { WidgetBody, look } from './render/Widgets'
 import { DRAG_TYPE } from './Stage'
-import { anchorLabel, catalog, fonts, summary, type CatalogItem, type StudioComponent } from './model'
+import { allCatalogItems, anchorLabel, createComponent, fonts, summary, type CatalogItem, type StudioComponent, type Theme } from './model'
 import type { StudioApi } from './useStudioDoc'
 
 type Props = {
@@ -17,101 +18,175 @@ type Props = {
   workspaceId: string
 }
 
-/** Left panel: icon rail with component categories, Layers and Theme. */
 const libraryTabs = [
-  { id: 'components', label: 'Components', icon: Plus },
+  { id: 'components', label: 'Add', icon: Plus },
   { id: 'layers', label: 'Layers', icon: LayersIcon },
   { id: 'theme', label: 'Theme', icon: Palette },
 ] as const
 type LibraryTab = (typeof libraryTabs)[number]['id']
-const componentCategories = categories.filter((c) => c.id !== 'layers' && c.id !== 'theme')
+const byType = new Map(allCatalogItems.map((i) => [i.type, i]))
 
-/** Left panel with three clear areas: Components to add, Layers already added, and the Theme. */
+/** Left panel: every component as a live mini preview, grouped by what it does for the sale. */
 export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
   const [tab, setTab] = useState<LibraryTab>('components')
-  const [active, setActive] = useState(componentCategories[0].id)
-  const cat = componentCategories.find((c) => c.id === active)!
+  const [q, setQ] = useState('')
+  const [only, setOnly] = useState<string | null>(null)
   const count = api.doc.components.length
+  const hasGame = api.doc.components.some((c) => gameArchetypes.has(c.archetype))
+  const needle = q.trim().toLowerCase()
+  const shownGroups = groups
+    .filter((g) => !only || g.id === only)
+    .map((g) => ({ g, items: g.types.map((t) => byType.get(t)!).filter((i) => i && (!needle || i.label.toLowerCase().includes(needle) || g.label.toLowerCase().includes(needle))) }))
+    .filter((x) => x.items.length)
 
   return (
-    <aside aria-label="Components" className="hidden w-[288px] shrink-0 flex-col border-r border-line bg-surface md:flex">
-      <div role="tablist" aria-label="Left panel" className="grid shrink-0 grid-cols-3 gap-1 border-b border-line p-2">
+    <aside aria-label="Components" className="hidden w-[300px] shrink-0 flex-col border-r border-line bg-surface md:flex">
+      <div role="tablist" aria-label="Left panel" className="flex shrink-0 gap-1 border-b border-line px-2 pt-2">
         {libraryTabs.map((t) => (
           <button
             key={t.id}
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={cn('relative flex flex-col items-center gap-1 rounded-md py-2 text-xs font-medium', tab === t.id ? 'bg-selected text-action' : 'text-ink-2 hover:bg-hover hover:text-ink')}
+            className={cn('relative -mb-px flex flex-1 items-center justify-center gap-1.5 border-b-2 px-2 pt-1.5 pb-2.5 text-[13px] font-semibold', tab === t.id ? 'border-action text-action' : 'border-transparent text-ink-2 hover:text-ink')}
           >
-            <t.icon size={17} strokeWidth={1.9} />
+            <t.icon size={15} strokeWidth={2.2} />
             {t.label}
-            {t.id === 'layers' && count > 0 && <span className="absolute top-1 right-3 min-w-4 rounded-full bg-action px-1 text-[10px] leading-4 font-semibold text-white">{count}</span>}
+            {t.id === 'layers' && count > 0 && <span className="min-w-4 rounded-full bg-action px-1 text-[10px] leading-4 font-semibold text-white">{count}</span>}
           </button>
         ))}
       </div>
       {tab === 'layers' ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <h2 className="px-1 font-sans text-sm font-semibold tracking-normal">Layers</h2>
+          <p className="px-1 text-xs text-ink-2">Top of the list sits on top. Double-click a name to rename it.</p>
           <Layers api={api} />
         </div>
       ) : tab === 'theme' ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <h2 className="px-1 font-sans text-sm font-semibold tracking-normal">Theme</h2>
           <ThemePanel api={api} />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1">
-          <nav aria-label="Component types" className="flex w-14 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line py-2">
-            {componentCategories.map((c) => (
-              <Tooltip key={c.id} label={c.label} side="right">
-                <button
-                  onClick={() => setActive(c.id)}
-                  aria-pressed={c.id === active}
-                  aria-label={c.label}
-                  className={cn('grid size-10 shrink-0 place-items-center rounded-sm', c.id === active ? 'bg-selected text-action' : 'text-ink-2 hover:bg-hover hover:text-ink')}
-                >
-                  <c.icon size={18} strokeWidth={1.9} />
-                </button>
-              </Tooltip>
-            ))}
-          </nav>
-          <div className="min-w-0 flex-1 overflow-y-auto p-3">
-            <h2 className="px-1 font-sans text-sm font-semibold tracking-normal">{cat.label}</h2>
-            {active === 'saved' ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="shrink-0 space-y-2 border-b border-line p-3">
+            <label className="flex h-9 items-center gap-2 rounded-full border border-line bg-app px-3 focus-within:border-action focus-within:bg-surface">
+              <Search size={15} className="text-ink-3" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search components" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" />
+            </label>
+            <div className="-mx-3 flex gap-1 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none]">
+              <GroupChip on={!only} onClick={() => setOnly(null)}>All</GroupChip>
+              {groups.map((g) => (
+                <GroupChip key={g.id} on={only === g.id} onClick={() => setOnly(only === g.id ? null : g.id)} title={g.label}>
+                  <span aria-hidden>{g.emoji}</span> {g.label.split(' ')[0]}
+                </GroupChip>
+              ))}
+              <GroupChip on={only === 'saved'} onClick={() => setOnly(only === 'saved' ? null : 'saved')}>
+                <span aria-hidden>⭐</span> Saved
+              </GroupChip>
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            {only === 'saved' ? (
               <SavedPanel api={api} onAdd={onAdd} workspaceId={workspaceId} />
+            ) : shownGroups.length === 0 ? (
+              <p className="px-1 py-6 text-center text-sm text-ink-2">Nothing matches "{q}".</p>
             ) : (
-              <>
-                <p className="mt-0.5 px-1 text-xs text-ink-2">Click to add, or drag onto the website.</p>
-                <ul className="mt-3 space-y-2">
-                  {(catalog[active] ?? []).map((item) => (
-                    <li key={item.type}>
-                      <button
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData(DRAG_TYPE, item.type)
-                          e.dataTransfer.effectAllowed = 'copy'
-                          onDragState(true)
-                        }}
-                        onDragEnd={() => onDragState(false)}
-                        onClick={() => onAdd(item)}
-                        className="group w-full cursor-grab rounded-sm border border-line p-2 text-left transition-colors hover:border-action hover:bg-selected/40 active:cursor-grabbing"
-                      >
-                        <Thumb item={item} />
-                        <div className="mt-2 flex items-center justify-between text-[13px] font-medium text-ink">
-                          {item.label}
-                          <span className="text-xs font-normal text-action opacity-0 group-hover:opacity-100">Add</span>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
+              shownGroups.map(({ g, items }) => (
+                <section key={g.id} className="mb-5">
+                  <h3 className="flex items-center gap-1.5 px-0.5 text-[13px] font-semibold text-ink">
+                    <span aria-hidden>{g.emoji}</span> {g.label}
+                  </h3>
+                  <p className="px-0.5 text-[11px] text-ink-2">{g.note}</p>
+                  <ul className="mt-2 grid grid-cols-2 gap-2">
+                    {items.map((item) => {
+                      const blocked = gameArchetypes.has(item.archetype) && hasGame
+                      return (
+                        <li key={item.type}>
+                          <button
+                            draggable={!blocked}
+                            disabled={blocked}
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData(DRAG_TYPE, item.type)
+                              e.dataTransfer.effectAllowed = 'copy'
+                              onDragState(true)
+                            }}
+                            onDragEnd={() => onDragState(false)}
+                            onClick={() => onAdd(item)}
+                            title={blocked ? 'One game per preview. Remove the current game first.' : `Add ${item.label}. Or drag it onto the website.`}
+                            className="group nwp-lift w-full cursor-grab rounded-md border border-line bg-surface p-1 text-left hover:border-action hover:shadow-[0_6px_16px_-8px_rgb(26_115_232/.5)] active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0"
+                          >
+                            <LiveThumb item={item} theme={api.doc.theme} />
+                            <div className="flex items-center justify-between gap-1 px-1 pt-1.5 pb-0.5 text-[12px] font-semibold text-ink">
+                              <span className="truncate">{item.label}</span>
+                              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-action text-white opacity-0 transition-opacity group-hover:opacity-100" aria-hidden>
+                                <Plus size={12} strokeWidth={3} />
+                              </span>
+                            </div>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              ))
             )}
           </div>
         </div>
       )}
     </aside>
+  )
+}
+
+function GroupChip({ on, onClick, children, title }: { on: boolean; onClick: () => void; children: React.ReactNode; title?: string }) {
+  return (
+    <button onClick={onClick} title={title} aria-pressed={on} className={cn('h-7 shrink-0 rounded-full border px-2.5 text-[12px] font-medium whitespace-nowrap', on ? 'border-[#D2E3FC] bg-[#D2E3FC] text-[#174EA6]' : 'border-line text-ink-2 hover:bg-hover')}>
+      {children}
+    </button>
+  )
+}
+
+const thumbWidth: Record<string, number> = { modal: 460, card: 320, drawer: 340, sheet: 600, bar: 820, floating: 260 }
+
+/** The real component, shrunk down: what you see is what the customer gets. */
+function LiveThumb({ item, theme }: { item: CatalogItem; theme: Theme }) {
+  const c = useMemo(() => createComponent(item, []), [item])
+  const L = look(c, theme)
+  const W = c.design.width ?? thumbWidth[c.container]
+  const scale = c.container === 'floating' ? 0.42 : Math.min(0.34, 124 / (W + 32))
+  const rt = { live: false, open: () => {}, close: () => {} }
+  const place: React.CSSProperties =
+    c.container === 'bar'
+      ? { left: 0, right: 0, [c.anchor === 'bottom' ? 'bottom' : 'top']: 0 }
+      : c.container === 'drawer'
+        ? { top: 0, bottom: 0, [c.anchor === 'left' ? 'left' : 'right']: 0 }
+        : c.container === 'sheet'
+          ? { left: '50%', bottom: 0, translate: '-50% 0' }
+          : c.container === 'floating' || c.container === 'card'
+            ? { [c.anchor.includes('left') ? 'left' : 'right']: 6, [c.anchor.startsWith('top') ? 'top' : 'bottom']: 6 }
+            : { left: '50%', top: 8, translate: '-50% 0' }
+  const surface = c.container !== 'bar' && c.container !== 'floating'
+  return (
+    <div className="pointer-events-none relative h-[88px] overflow-hidden rounded-[6px] bg-[#EEF0F2]" aria-hidden>
+      <div className="absolute inset-x-2.5 top-2.5 space-y-1">
+        <div className="h-1.5 w-2/3 rounded bg-[#DADCE0]" />
+        <div className="h-1.5 w-1/2 rounded bg-[#DADCE0]" />
+        <div className="h-1.5 w-3/5 rounded bg-[#DADCE0]" />
+      </div>
+      {(c.container === 'modal' || c.container === 'drawer' || c.container === 'sheet') && <div className="absolute inset-0 bg-[#0B0F17]/25" />}
+      <div className="absolute" style={{ ...place }}>
+        <div
+          style={{
+            width: c.container === 'bar' ? `${100 / scale}%` : c.container === 'floating' ? undefined : W,
+            height: c.container === 'drawer' ? `${100 / scale}%` : undefined,
+            transform: `scale(${scale})`,
+            transformOrigin: c.container === 'bar' ? (c.anchor === 'bottom' ? 'bottom left' : 'top left') : c.container === 'drawer' ? `top ${c.anchor === 'left' ? 'left' : 'right'}` : c.container === 'sheet' ? 'bottom center' : c.container === 'modal' ? 'top center' : `${c.anchor.startsWith('top') ? 'top' : 'bottom'} ${c.anchor.includes('left') ? 'left' : 'right'}`,
+            ...(surface ? { background: L.bg, color: L.text, border: L.border, boxShadow: L.shadow, borderRadius: c.container === 'drawer' ? 0 : L.radius + 4, padding: 24 } : {}),
+            fontFamily: L.font,
+          }}
+        >
+          <WidgetBody c={c} theme={theme} rt={rt} />
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -170,67 +245,6 @@ function SavedPanel({ api, onAdd, workspaceId }: { api: StudioApi; onAdd: (item:
         </ul>
       )}
     </>
-  )
-}
-
-/** Tiny visual preview of what a component looks like on a page. */
-function Thumb({ item }: { item: CatalogItem }) {
-  const acc = '#1967D2'
-  const page = 'relative h-14 overflow-hidden rounded-[6px] bg-[#F1F3F4]'
-  const lines = (
-    <div className="absolute inset-x-3 top-3 space-y-1.5 opacity-60">
-      <div className="h-1.5 w-2/3 rounded bg-[#DADCE0]" />
-      <div className="h-1.5 w-1/2 rounded bg-[#DADCE0]" />
-    </div>
-  )
-  const pos: Record<string, string> = {
-    'bottom-right': 'right-2 bottom-2',
-    'bottom-left': 'left-2 bottom-2',
-    'bottom-center': 'bottom-2 left-1/2 -translate-x-1/2',
-    'top-right': 'right-2 top-2',
-    'top-left': 'left-2 top-2',
-    right: 'right-2 top-1/2 -translate-y-1/2',
-    left: 'left-2 top-1/2 -translate-y-1/2',
-    center: 'left-1/2 top-1/2 -translate-1/2',
-  }
-  let inner
-  switch (item.container) {
-    case 'bar':
-      inner = <div className={cn('absolute inset-x-0 h-3.5', item.anchor === 'top' ? 'top-0' : 'bottom-0')} style={{ background: item.design?.bg ?? '#fff', boxShadow: '0 1px 3px rgb(0 0 0/.15)' }}><div className="absolute top-1 right-1.5 h-1.5 w-5 rounded-full" style={{ background: acc }} /></div>
-      break
-    case 'floating':
-      inner = item.archetype === 'chat' ? <div className={cn('absolute size-5 rounded-full', pos[item.anchor])} style={{ background: acc }} /> : <div className={cn('absolute h-3 w-12 rounded-full', pos[item.anchor])} style={{ background: item.design?.bg ?? acc, border: item.design?.bg ? '1px solid #DADCE0' : undefined }} />
-      break
-    case 'drawer':
-      inner = <><div className="absolute inset-0 bg-black/15" /><div className={cn('absolute inset-y-0 w-2/5 bg-white p-1.5', item.anchor === 'left' ? 'left-0' : 'right-0')}><div className="h-1.5 w-3/4 rounded bg-[#DADCE0]" /><div className="mt-1 h-1.5 w-1/2 rounded" style={{ background: acc }} /></div></>
-      break
-    case 'sheet':
-      inner = <><div className="absolute inset-0 bg-black/15" /><div className="absolute inset-x-3 bottom-0 h-1/2 rounded-t-md bg-white" /></>
-      break
-    case 'card':
-      inner = <div className={cn('absolute h-7 w-14 rounded-[4px] bg-white p-1 shadow', pos[item.anchor])}><div className="h-1 w-3/4 rounded bg-[#DADCE0]" /><div className="mt-1 h-1.5 w-1/2 rounded" style={{ background: acc }} /></div>
-      break
-    default:
-      inner = (
-        <>
-          <div className="absolute inset-0 bg-black/25" />
-          <div className="absolute top-1/2 left-1/2 grid h-9 w-16 -translate-1/2 place-items-center rounded-[4px] bg-white">
-            {item.archetype === 'spinwheel' ? (
-              <div className="size-7 rounded-full" style={{ background: 'conic-gradient(#4285F4 0 90deg,#34A853 0 180deg,#FBBC04 0 270deg,#EA4335 0)' }} />
-            ) : item.archetype === 'packages' || item.archetype === 'comparison' ? (
-              <div className="flex gap-0.5">{[0, 1, 2].map((i) => <div key={i} className="h-6 w-4 rounded-[2px] border" style={{ borderColor: i === 1 ? acc : '#DADCE0' }} />)}</div>
-            ) : (
-              <div className="w-11 space-y-1"><div className="h-1 rounded bg-[#DADCE0]" /><div className="h-1 w-2/3 rounded bg-[#DADCE0]" /><div className="h-1.5 w-1/2 rounded" style={{ background: acc }} /></div>
-            )}
-          </div>
-        </>
-      )
-  }
-  return (
-    <div className={page} aria-hidden>
-      {lines}
-      {inner}
-    </div>
   )
 }
 

@@ -37,7 +37,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: Props) {
     <nav
       aria-label="Main"
       className={cn(
-        'flex h-full flex-col border-r border-line bg-surface transition-[width] duration-200 ease-out',
+        'flex h-full flex-col bg-[#F0F4F9] transition-[width] duration-200 ease-out',
         collapsed ? 'w-16' : 'w-[232px]',
       )}
     >
@@ -124,9 +124,9 @@ function NavRow({ item, collapsed, onNavigate, badge }: { item: NavItem; collaps
         aria-label={collapsed ? item.label : undefined}
         className={({ isActive }) =>
           cn(
-            'flex h-9 items-center gap-3 rounded-sm text-sm font-medium transition-colors',
-            collapsed ? 'justify-center' : 'px-2.5',
-            isActive ? 'bg-selected font-semibold text-action' : 'text-[#3C4043] hover:bg-hover hover:text-ink',
+            'flex h-9 items-center gap-3 rounded-full text-sm font-medium transition-colors',
+            collapsed ? 'justify-center' : 'px-3',
+            isActive ? 'bg-[#D3E3FD] font-semibold text-[#041E49]' : 'text-[#3C4043] hover:bg-[#E1E6ED] hover:text-ink',
           )
         }
       >
@@ -223,7 +223,7 @@ function BottomBar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?:
   const iconBtn = 'relative grid size-9 place-items-center rounded-sm text-ink-2 hover:bg-hover hover:text-ink'
 
   return (
-    <div className={cn('shrink-0 border-t border-line p-3', collapsed ? 'space-y-1' : '')}>
+    <div className={cn('shrink-0 p-3', collapsed ? 'space-y-1' : '')}>
       <div className={cn('flex gap-1', collapsed ? 'flex-col items-center' : 'items-center')}>
         <Tooltip label="Help" side={collapsed ? 'right' : 'top'}>
           <a href="https://github.com/Stricklyforwork/newwebsiteprevclaude#readme" target="_blank" rel="noreferrer" className={iconBtn} aria-label="Help">
