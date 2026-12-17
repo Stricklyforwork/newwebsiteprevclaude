@@ -523,6 +523,36 @@ export async function setResponseStatus(id: string, status: ResponseRow['status'
   fail(error)
 }
 
+/** Saves the team's reply. The customer sees it under "Your comments" on their link. */
+export async function replyToResponse(id: string, reply: string) {
+  const text = reply.trim().slice(0, 2000) || null
+  if (!supabase) {
+    const r = demo.responses.find((x) => x.id === id)
+    if (r) Object.assign(r, { reply: text, replied_at: text ? nowIso() : null })
+    return
+  }
+  const { error } = await supabase.from('preview_responses').update({ reply: text, replied_at: text ? nowIso() : null, replied_by: text ? await userId() : null }).eq('id', id)
+  fail(error)
+}
+
+export type MyFeedback = { id: string; kind: string; message: string | null; created_at: string; reply: string | null; replied_at: string | null; resolved: boolean }
+
+/** A customer's own comments on one link, with the team's replies. Never throws. */
+export async function myFeedback(shareSlug: string, visitorId: string): Promise<MyFeedback[]> {
+  try {
+    if (!supabase) {
+      const v = demo.previews.find((x) => x.share_slug === shareSlug)
+      return demo.responses
+        .filter((r) => r.preview_id === v?.id && r.visitor_id === visitorId && ['comment', 'feedback', 'changes', 'chat', 'screenshot'].includes(r.kind))
+        .map((r) => ({ id: r.id, kind: r.kind, message: String((r.data as Record<string, unknown>)?.message ?? '') || null, created_at: r.created_at, reply: r.reply ?? null, replied_at: r.replied_at ?? null, resolved: r.status === 'resolved' }))
+    }
+    const { data, error } = await supabase.rpc('my_preview_feedback', { p_slug: shareSlug, p_visitor_id: visitorId })
+    return error || !Array.isArray(data) ? [] : (data as unknown as MyFeedback[])
+  } catch {
+    return []
+  }
+}
+
 export async function deleteResponse(id: string) {
   if (!supabase) {
     demo.responses = demo.responses.filter((x) => x.id !== id)

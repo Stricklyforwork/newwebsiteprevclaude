@@ -116,6 +116,9 @@ export type ResponseRow = {
   visitor_email: string | null
   data: Json
   status: 'new' | 'resolved'
+  reply?: string | null
+  replied_at?: string | null
+  replied_by?: string | null
   created_at: string
 }
 
@@ -254,6 +257,7 @@ export type Database = {
       find_shared_previews: { Args: { p_query: string; p_place?: string | null }; Returns: Json }
       can_send_email: { Args: { p_workspace_id: string }; Returns: boolean }
       name_share_link: { Args: { p_preview_id: string }; Returns: string }
+      my_preview_feedback: { Args: { p_slug: string; p_visitor_id: string }; Returns: Json }
       touch_preview_presence: { Args: { p_slug: string; p_visitor_id: string; p_visitor_name?: string | null; p_screen?: string | null; p_device?: string | null }; Returns: undefined }
       record_preview_response: {
         Args: {

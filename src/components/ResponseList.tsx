@@ -1,7 +1,7 @@
 import { Check, CheckCheck, Eye, FileSignature, FormInput, Gift, Image, type LucideIcon, Mail, MessageCircle, MessageSquareText, Package, PencilLine, Calculator, RotateCcw, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
-import { deleteResponse, feedbackImageUrls, setResponseStatus, type ResponseWithPreview } from '../data/api'
+import { deleteResponse, feedbackImageUrls, replyToResponse, setResponseStatus, type ResponseWithPreview } from '../data/api'
 import type { ResponseKind } from '../lib/database.types'
 import { timeAgo } from '../lib/time'
 
@@ -91,6 +91,54 @@ function Images({ paths }: { paths: string[] }) {
   )
 }
 
+const replyKinds = new Set<ResponseKind>(['comment', 'feedback', 'changes', 'chat', 'screenshot'])
+
+/** The team's reply. The customer sees it the next time they open their link. */
+function ReplyBox({ r, onSaved }: { r: ResponseWithPreview; onSaved: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState(r.reply ?? '')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  if (!open)
+    return r.reply ? (
+      <div className="mt-2 rounded-sm border-l-2 border-action bg-[#E8F0FE] px-3 py-2 text-sm text-ink">
+        <span className="block text-xs font-medium text-ink-2">Your reply · {timeAgo(r.replied_at ?? r.created_at)}</span>
+        <span className="whitespace-pre-wrap">{r.reply}</span>
+        <button onClick={() => setOpen(true)} className="ml-2 text-[13px] font-medium text-action hover:underline">Edit</button>
+      </div>
+    ) : (
+      <button onClick={() => setOpen(true)} className="flex items-center gap-1 text-[13px] font-medium text-action hover:underline">
+        <MessageCircle size={13} /> Reply on the preview
+      </button>
+    )
+  return (
+    <form
+      className="mt-2 basis-full space-y-2"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        setBusy(true)
+        setErr(null)
+        try {
+          await replyToResponse(r.id, text)
+          setOpen(false)
+          onSaved()
+        } catch (x) {
+          setErr(x instanceof Error ? x.message : 'Could not save the reply')
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={2000} aria-label="Reply" placeholder="Write a reply. They see it next time they open their link." className="w-full rounded-sm border border-line bg-surface px-3 py-2 text-sm focus:border-action focus:outline-none" />
+      {err && <p className="text-[13px] text-red-ink">{err}</p>}
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy} className="h-8 rounded-md bg-action px-3 text-[13px] font-semibold text-white hover:bg-action-hover disabled:opacity-60">{busy ? 'Saving…' : 'Save reply'}</button>
+        <button type="button" onClick={() => setOpen(false)} className="h-8 rounded-md px-3 text-[13px] font-medium text-ink-2 hover:bg-hover">Cancel</button>
+      </div>
+    </form>
+  )
+}
+
 /** Customer responses with resolve, reopen, reply and delete. */
 export function ResponseList({ items, onChanged, showPreview }: { items: ResponseWithPreview[]; onChanged: () => void; showPreview?: boolean }) {
   async function act(fn: () => Promise<void>) {
@@ -131,13 +179,15 @@ export function ResponseList({ items, onChanged, showPreview }: { items: Respons
                 )}
               </div>
               <Details r={r} />
+              {replyKinds.has(r.kind) && r.reply && <ReplyBox r={r} onSaved={onChanged} />}
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-medium">
                 <button onClick={() => act(() => setResponseStatus(r.id, done ? 'new' : 'resolved'))} className="flex items-center gap-1 text-action hover:underline">
                   {done ? <RotateCcw size={13} /> : <Check size={13} />} {done ? 'Reopen' : 'Mark resolved'}
                 </button>
+                {replyKinds.has(r.kind) && !r.reply && <ReplyBox r={r} onSaved={onChanged} />}
                 {r.visitor_email && (
                   <a href={`mailto:${r.visitor_email}?subject=${encodeURIComponent('About your website preview')}`} className="flex items-center gap-1 text-action hover:underline">
-                    <Mail size={13} /> Reply
+                    <Mail size={13} /> Email them
                   </a>
                 )}
                 <button onClick={() => act(() => deleteResponse(r.id))} className="flex items-center gap-1 text-red-ink hover:underline">

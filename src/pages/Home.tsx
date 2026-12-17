@@ -5,13 +5,29 @@ import { useAuth } from '../auth/AuthProvider'
 import { LogoMark } from '../components/ui/Logo'
 import { findSharedPreviews, type FoundPreview } from '../data/api'
 
-type Step = { kind: 'idle' } | { kind: 'verify'; places: string[]; error?: string } | { kind: 'pick'; previews: FoundPreview[] } | { kind: 'msg'; text: string }
+type Step = { kind: 'idle' } | { kind: 'verify'; places: string[]; near?: string; error?: string } | { kind: 'pick'; previews: FoundPreview[] } | { kind: 'msg'; text: string }
 
 const features = [
   { icon: MousePointerClick, tint: '#E8F0FE', ink: '#185ABC', title: 'Click through your site', body: 'Your designer built a new website for you. Open it and look around like a visitor.' },
   { icon: MessageSquareText, tint: '#FEF7E0', ink: '#7A4D00', title: 'Point out changes', body: 'Click any spot and leave a note. Your designer gets it right away.' },
   { icon: CheckCircle2, tint: '#E6F4EA', ink: '#137333', title: 'Pick and approve', body: 'Choose your favorite design, add extras, and approve when you are ready.' },
 ]
+
+/** Which of the places matches the visitor's approximate location, if any. Never throws. */
+async function nearestPlace(places: string[]): Promise<string | null> {
+  try {
+    const res = await fetch('https://ipapi.co/json/', { signal: AbortSignal.timeout(2500) })
+    if (!res.ok) return null
+    const geo = (await res.json()) as { city?: string; region_code?: string; country_code?: string }
+    if (geo.country_code && geo.country_code !== 'US') return null
+    const key = (v: string) => v.toLowerCase().replace(/[^a-z]/g, '')
+    const city = key(geo.city ?? '')
+    const state = (geo.region_code ?? '').toUpperCase()
+    return places.find((p) => city && key(p.split(',')[0]) === city) ?? places.find((p) => state && (p.toUpperCase().endsWith(`, ${state}`) || p.toUpperCase() === state)) ?? null
+  } catch {
+    return null
+  }
+}
 
 /** Public front page. Customers type their website or company name and open their preview. */
 export function Home() {
@@ -44,7 +60,14 @@ export function Home() {
       if (r.previews.length === 1) return navigate(`/p/${r.previews[0].slug}`)
       return setStep({ kind: 'pick', previews: r.previews })
     }
-    if (r.status === 'verify') return setStep({ kind: 'verify', places: r.places ?? [] })
+    if (r.status === 'verify') {
+      const list = r.places ?? []
+      setStep({ kind: 'verify', places: list })
+      // Rough location from the visitor's network, only to put the likely choice first.
+      if (list.length > 1)
+        nearestPlace(list).then((near) => near && setStep((s) => (s.kind === 'verify' && s.places === list ? { ...s, places: [near, ...list.filter((p) => p !== near)], near } : s)))
+      return
+    }
     if (r.status === 'limited') return setStep({ kind: 'msg', text: 'Too many tries. Wait 15 minutes, or open the link in the email your designer sent you.' })
     if (r.status === 'error') return setStep({ kind: 'msg', text: 'Something went wrong. Try again in a moment.' })
     if (asking) return setStep({ kind: 'verify', places, error: "We couldn't confirm that location. Check the city or state, or open the link in your designer's email." })
@@ -112,6 +135,7 @@ export function Home() {
                       {step.places.map((p) => (
                         <button key={p} type="button" disabled={busy} onClick={() => lookup(p)} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white px-4 text-sm font-medium text-[#202124] hover:border-[#185ABC] hover:bg-[#F8F9FA] focus-visible:outline-2 focus-visible:outline-[#185ABC]">
                           📍 {p}
+                          {step.near === p && <span className="ml-1 rounded-full bg-[#E6F4EA] px-2 py-0.5 text-[11px] font-semibold text-[#137333]">Near you</span>}
                         </button>
                       ))}
                     </div>

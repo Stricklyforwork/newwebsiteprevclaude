@@ -9,6 +9,7 @@ import type { StudioDoc } from './model'
 import { CompareSlider } from './parts'
 import { Stage, type Device, type Sent, type StageResponse } from './Stage'
 import { customerKey } from './render/Widgets'
+import type { MyFeedback } from '../data/api'
 
 export type Who = { name: string; email: string }
 export type Pin = { x: number; y: number; design: string; device: Device }
@@ -33,13 +34,15 @@ type Props = {
   onChoice: (design: string) => void
   /** Tells the page what the customer is looking at right now. */
   onScreen?: (label: string) => void
+  /** The customer's own earlier comments with the team's replies. */
+  loadMine?: () => Promise<MyFeedback[]>
 }
 
 /**
  * What the customer sees: the website with your components, plus a bar to switch
  * between design options, compare them, and pin comments on the screen.
  */
-export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onResponse, onComment, onChoice, onScreen }: Props) {
+export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onResponse, onComment, onChoice, onScreen, loadMine }: Props) {
   const [device, setDevice] = useState<Device>(() => deviceFor(window.innerWidth))
   const [mode, setMode] = useState<Mode>('browse')
   const [current, setCurrent] = useState('A')
@@ -215,7 +218,12 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
           },
         ]
       : []),
-    { id: 'comment', label: 'Leave a comment', icon: MessageSquareText, render: () => <CommentForm initial={who} onSend={(w, m) => onComment(w, m)} /> },
+    { id: 'comment', label: 'Leave a comment', icon: MessageSquareText, render: () => (
+        <>
+          {loadMine && <MyComments load={loadMine} />}
+          <CommentForm initial={who} onSend={(w, m) => onComment(w, m)} />
+        </>
+      ) },
   ]
 
   const shownPins = pins.filter((p) => p.design === design.label && p.device === device)
@@ -367,6 +375,37 @@ function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number };
         </div>
       </form>
     </>
+  )
+}
+
+/** Earlier comments from this customer, with replies from the team. */
+function MyComments({ load }: { load: () => Promise<MyFeedback[]> }) {
+  const [items, setItems] = useState<MyFeedback[] | null>(null)
+  useEffect(() => {
+    let live = true
+    load().then((l) => live && setItems(l))
+    return () => {
+      live = false
+    }
+  }, [load])
+  if (!items?.length) return null
+  return (
+    <div className="mb-3 max-h-64 space-y-2 overflow-y-auto border-b border-[#E8EAED] p-1 pb-3">
+      <p className="text-xs font-semibold text-[#5F6368]">Your comments</p>
+      {items.map((m) => (
+        <div key={m.id} className="rounded-lg bg-[#F8F9FA] px-3 py-2 text-sm text-[#202124]">
+          {m.message && <p className="whitespace-pre-wrap">{m.message}</p>}
+          {m.reply ? (
+            <p className="mt-1.5 border-l-2 border-[#185ABC] pl-2 text-[13px] whitespace-pre-wrap">
+              <span className="block text-[11px] font-semibold text-[#185ABC]">Reply</span>
+              {m.reply}
+            </p>
+          ) : (
+            <p className="mt-1 text-[11px] text-[#5F6368]">{m.resolved ? 'Done ✓' : 'Sent. Your designer will reply here.'}</p>
+          )}
+        </div>
+      ))}
+    </div>
   )
 }
 
