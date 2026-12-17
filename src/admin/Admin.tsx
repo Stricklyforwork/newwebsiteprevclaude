@@ -1,4 +1,4 @@
-import { ArrowRight, History, Loader2, Plus, Search } from 'lucide-react'
+import { ArrowRight, Loader2, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { SavedViewBar } from '../components/SavedViews'
@@ -7,8 +7,9 @@ import { Card } from '../components/ui/Card'
 import { Dialog } from '../components/ui/Dialog'
 import { Field } from '../components/ui/Field'
 import { Skeleton } from '../components/ui/Skeleton'
-import { addFoundation, adminAgencies, getDailyPromptCap, setDailyPromptCap, adminBuildQueue, completeBuild, setBuildStatus, listFoundation, listStyleGuides, saveStyleGuide, setAgencyBilling } from '../data/api'
-import type { AdminAgencyRow, AdminBuildRow, AgencyPlan, BillingStatus, BuildStatus, StyleGuideRow } from '../lib/database.types'
+import { adminAgencies, getDailyPromptCap, setDailyPromptCap, adminBuildQueue, completeBuild, setBuildStatus, setAgencyBilling } from '../data/api'
+import { CostsAdmin, CreditsAdmin, FoundationAdmin, GuideLibrary } from './PromptAdmin'
+import type { AdminAgencyRow, AdminBuildRow, AgencyPlan, BillingStatus, BuildStatus } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { timeAgo } from '../lib/time'
 import { useAsync } from '../lib/useAsync'
@@ -19,7 +20,9 @@ const tabs = [
   ['agencies', 'Agencies'],
   ['builds', 'Build queue'],
   ['foundation', 'Foundation prompt'],
-  ['styles', 'Style library'],
+  ['guides', 'Guide library'],
+  ['credits', 'Credits'],
+  ['costs', 'Costs'],
 ] as const
 type Tab = (typeof tabs)[number][0]
 
@@ -34,7 +37,7 @@ export function Admin() {
     return () => clearTimeout(t)
   }, [])
   if (!isPlatformAdmin) return checked ? <Navigate to="/dashboard" replace /> : null
-  const active = (tabs.find(([id]) => id === tab)?.[0] ?? 'agencies') as Tab
+  const active = (tabs.find(([id]) => id === (tab === 'styles' ? 'guides' : tab))?.[0] ?? 'agencies') as Tab
 
   return (
     <Page>
@@ -55,8 +58,10 @@ export function Admin() {
       <div className="mt-6">
         {active === 'agencies' && <Agencies />}
         {active === 'builds' && <BuildQueue />}
-        {active === 'foundation' && <Foundation />}
-        {active === 'styles' && <Styles />}
+        {active === 'foundation' && <FoundationAdmin />}
+        {active === 'guides' && <GuideLibrary />}
+        {active === 'credits' && <CreditsAdmin />}
+        {active === 'costs' && <CostsAdmin />}
       </div>
     </Page>
   )
@@ -73,7 +78,7 @@ const allFilters: AgencyFilters = { status: 'all', plan: 'all', q: '' }
 
 function Agencies() {
   const rows = useAsync(() => adminAgencies(), [])
-  const { select, workspaces, reload } = useWorkspace()
+  const { select, reload } = useWorkspace()
   const cap = useAsync(() => getDailyPromptCap(), [])
   const navigate = useNavigate()
   const [f, setF] = useState<AgencyFilters>(allFilters)
@@ -178,7 +183,7 @@ function Agencies() {
           <table className="w-full min-w-[1080px] text-sm">
             <thead className="border-b border-line text-left text-xs text-ink-2">
               <tr>
-                {['Agency', 'Status', 'Plan', 'Users', 'Reps', 'Brands', 'Projects', 'Prompt runs this month', 'Monthly prompt limit', 'Last activity', ''].map((h) => (
+                {['Agency', 'Status', 'Plan', 'Users', 'Reps', 'Brands', 'Projects', 'Prompt runs this month', 'Credits', 'Last activity', ''].map((h) => (
                   <th key={h} className="px-4 py-2.5 font-medium">
                     {h}
                   </th>
@@ -211,7 +216,9 @@ function Agencies() {
                   <td className="px-4 py-2.5 tabular-nums">{a.projects}</td>
                   <td className="px-4 py-2.5 tabular-nums">{a.prompt_runs_month}</td>
                   <td className="px-4 py-2.5">
-                    <LimitInput label={`Monthly prompt limit for ${a.name}`} value={workspaces.find((w) => w.id === a.id)?.prompt_limit_month ?? 100} onSave={(n) => change(a, { prompt_limit_month: n })} />
+                    <button onClick={() => navigate('/admin/credits')} className="text-[13px] font-medium text-action hover:underline">
+                      Manage credits
+                    </button>
                   </td>
                   <td className="px-4 py-2.5 text-ink-2">{a.last_activity ? timeAgo(a.last_activity) : 'Never'}</td>
                   <td className="px-4 py-2.5 text-right">
@@ -239,148 +246,6 @@ function Agencies() {
           </table>
         )}
       </Card>
-    </div>
-  )
-}
-
-function Foundation() {
-  const versions = useAsync(() => listFoundation(), [])
-  const latest = versions.data?.[0]
-  const [body, setBody] = useState('')
-  const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    if (latest) setBody(latest.body)
-  }, [latest])
-
-  async function save() {
-    setBusy(true)
-    setError(null)
-    try {
-      await addFoundation(body, note)
-      setNote('')
-      versions.reload()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-      <Card className="p-5">
-        <h2 className="text-sm font-semibold">Foundation prompt</h2>
-        <p className="mt-1 text-sm text-ink-2">Layer 1. The most important rules, used for every prompt on the platform. Agencies never see this text.</p>
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={18} maxLength={60000} aria-label="Foundation prompt" className="mt-3 w-full rounded-sm border border-line bg-surface px-3 py-2 font-mono text-[13px] leading-relaxed focus:border-action focus:outline-none" />
-        <div className="mt-3 flex flex-wrap items-end gap-3">
-          <Field label="What changed (optional)" value={note} onChange={(e) => setNote(e.target.value)} className="min-w-0 flex-1" placeholder="Added a rule about phone numbers" />
-          <Button onClick={save} disabled={busy || !body.trim() || body === latest?.body}>
-            {busy && <Loader2 size={16} className="animate-spin" />} Save as new version
-          </Button>
-        </div>
-        {error && <p role="alert" className="mt-2 rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
-      </Card>
-      <div>
-        <h2 className="mb-2 flex items-center gap-1.5 text-sm font-semibold">
-          <History size={16} /> Version history
-        </h2>
-        <ol className="space-y-1.5">
-          {(versions.data ?? []).map((v, i) => (
-            <li key={v.id} className="rounded-sm border border-line bg-surface px-3 py-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium">
-                  Version {(versions.data?.length ?? 0) - i}
-                  {i === 0 && <span className="ml-2 rounded-full bg-[#E6F4EA] px-2 py-0.5 text-[11px] text-[#137333]">Live</span>}
-                </span>
-                {i > 0 && (
-                  <button onClick={() => setBody(v.body)} className="text-[13px] font-medium text-action hover:underline">
-                    Load
-                  </button>
-                )}
-              </div>
-              <p className="text-xs text-ink-2">
-                {timeAgo(v.created_at)}
-                {v.note ? `. ${v.note}` : ''}
-              </p>
-            </li>
-          ))}
-        </ol>
-        <p className="mt-2 text-xs text-ink-2">Load an old version, then save it to make it live again.</p>
-      </div>
-    </div>
-  )
-}
-
-function Styles() {
-  const list = useAsync(() => listStyleGuides(true), [])
-  const [edit, setEdit] = useState<Partial<StyleGuideRow> | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function save() {
-    if (!edit?.industry?.trim() || !edit.name?.trim() || !edit.body?.trim()) {
-      setError('Fill in the industry, name and guide.')
-      return
-    }
-    setBusy(true)
-    setError(null)
-    try {
-      await saveStyleGuide({ industry: edit.industry.trim(), name: edit.name.trim(), body: edit.body, archived: edit.archived ?? false }, edit.id)
-      setEdit(null)
-      list.reload()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-ink-2">Layer 2. Agencies pick one of these for each website. They see the names, not the text.</p>
-        <Button onClick={() => setEdit({ industry: '', name: '', body: '' })}>
-          <Plus size={16} /> Add style guide
-        </Button>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {(list.data ?? []).map((s) => (
-          <button key={s.id} onClick={() => setEdit(s)} className={cn('rounded-sm border border-line bg-surface p-4 text-left hover:border-line-strong', s.archived && 'opacity-60')}>
-            <span className="block text-xs font-medium text-ink-2">{s.industry}</span>
-            <span className="block font-semibold">{s.name}</span>
-            <span className="mt-1 line-clamp-3 block text-xs text-ink-2">{s.body}</span>
-            {s.archived && <span className="mt-2 inline-block rounded-full bg-app px-2 py-0.5 text-[11px]">Hidden</span>}
-          </button>
-        ))}
-      </div>
-      <Dialog open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Edit style guide' : 'New style guide'}>
-        {edit && (
-          <div className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Industry" value={edit.industry ?? ''} onChange={(e) => setEdit({ ...edit, industry: e.target.value })} placeholder="Barbershops" />
-              <Field label="Style name" value={edit.name ?? ''} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Classic and bold" />
-            </div>
-            <label className="block">
-              <span className="mb-1.5 block text-[13px] font-medium">Guide</span>
-              <textarea value={edit.body ?? ''} onChange={(e) => setEdit({ ...edit, body: e.target.value })} rows={10} className="w-full rounded-sm border border-line px-3 py-2 text-sm focus:border-action focus:outline-none" />
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={!!edit.archived} onChange={(e) => setEdit({ ...edit, archived: e.target.checked })} /> Hide from agencies
-            </label>
-            {error && <p role="alert" className="rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setEdit(null)}>
-                Cancel
-              </Button>
-              <Button onClick={save} disabled={busy}>
-                {busy && <Loader2 size={16} className="animate-spin" />} Save
-              </Button>
-            </div>
-          </div>
-        )}
-      </Dialog>
     </div>
   )
 }

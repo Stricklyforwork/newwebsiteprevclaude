@@ -25,3 +25,7 @@ dist-ssr
 
 .env
 .env.local
+
+# Private prompt content (foundation, guides, engine). Applied to the database directly. Never commit.
+supabase/migrations/*_content*.sql
+private-content/
