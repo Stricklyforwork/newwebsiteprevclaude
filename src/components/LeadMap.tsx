@@ -1,6 +1,6 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { Search } from 'lucide-react'
+import { LocateFixed } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Lead } from '../data/api'
 
@@ -44,68 +44,116 @@ function popup(l: Lead, n: number, picked: boolean, onPick: () => void) {
   return el
 }
 
+const VIEW_KEY = 'nwp-lead-map-view'
+
+function areaOf(m: L.Map): MapArea {
+  const c = m.getCenter()
+  return { lat: c.lat, lng: c.lng, radius: Math.min(50000, Math.max(500, Math.round(c.distanceTo(m.getBounds().getNorthEast())))) }
+}
+
 /**
- * A map with one numbered pin per lead. Orange pins have no website. Blue pins have one.
- * Green pins are picked. Click a pin for details and a Pick button. Move the map to search that area.
+ * The main map of the lead finder. One numbered pin per lead. Orange pins have no website,
+ * blue pins have one, green pins are picked. It starts where you are, and reports the area
+ * you look at, so the finder can search right there.
  */
 export function LeadMap({
   leads,
   picked,
   focus,
+  open,
+  fitKey,
   onFocus,
   onToggle,
-  onSearchArea,
-  busy,
+  onView,
 }: {
   leads: Lead[]
   picked: Set<string>
   focus: string | null
+  /** Open this lead's card and move the map to it. */
+  open: { id: string; n: number } | null
+  /** Change this to fit the map around the current pins. */
+  fitKey: number
   onFocus: (id: string | null) => void
   onToggle: (id: string) => void
-  onSearchArea: (a: MapArea) => void
-  busy?: boolean
+  /** Called after you move the map yourself, and once when the start spot is known. */
+  onView: (a: MapArea, byUser: boolean) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
   const markers = useRef(new Map<string, L.Marker>())
-  const fitting = useRef(false)
-  const [moved, setMoved] = useState(false)
-  const handlers = useRef({ onFocus, onToggle, isPicked: (id: string) => picked.has(id) })
-  handlers.current = { onFocus, onToggle, isPicked: (id: string) => picked.has(id) }
+  const auto = useRef(0)
+  const [locating, setLocating] = useState(false)
+  const handlers = useRef({ onFocus, onToggle, onView, isPicked: (id: string) => picked.has(id) })
+  handlers.current = { onFocus, onToggle, onView, isPicked: (id: string) => picked.has(id) }
+
+  /** Moves the map without counting it as the user's move. */
+  const program = (fn: (m: L.Map) => void) => {
+    const m = map.current
+    if (!m) return
+    auto.current += 1
+    fn(m)
+    window.setTimeout(() => (auto.current = Math.max(0, auto.current - 1)), 900)
+  }
+
+  const locate = () => {
+    if (!navigator.geolocation) return
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false)
+        program((m) => m.setView([pos.coords.latitude, pos.coords.longitude], 13))
+        window.setTimeout(() => map.current && handlers.current.onView(areaOf(map.current), true), 400)
+      },
+      () => setLocating(false),
+      { timeout: 8000, maximumAge: 600000 },
+    )
+  }
 
   useEffect(() => {
     if (!box.current) return
+    let start: { lat: number; lng: number; z: number } | null = null
+    try {
+      start = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null')
+    } catch {
+      start = null
+    }
     const m = L.map(box.current, {
-      zoomControl: true,
+      zoomControl: false,
       attributionControl: true,
       // Keyboard focus on the map makes the page jump on click. Pins are reachable from the list.
       keyboard: false,
-    }).setView([39.5, -98.35], 4)
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors',
-    }).addTo(m)
+    }).setView(start ? [start.lat, start.lng] : [39.5, -98.35], start?.z ?? 4)
+    L.control.zoom({ position: 'bottomright' }).addTo(m)
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(m)
     layer.current = L.layerGroup().addTo(m)
+    let t = 0
     m.on('moveend', () => {
-      if (fitting.current) fitting.current = false
-      else setMoved(true)
+      const c = m.getCenter()
+      localStorage.setItem(VIEW_KEY, JSON.stringify({ lat: c.lat, lng: c.lng, z: m.getZoom() }))
+      const byUser = auto.current === 0
+      window.clearTimeout(t)
+      t = window.setTimeout(() => handlers.current.onView(areaOf(m), byUser), byUser ? 700 : 0)
     })
     map.current = m
+    // First visit: start where the user is.
+    if (!start) locate()
+    else handlers.current.onView(areaOf(m), false)
     return () => {
+      window.clearTimeout(t)
       m.remove()
       map.current = null
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Draw pins and fit the map whenever the result list changes.
+  // Draw pins whenever the result list changes.
   const ids = leads.map((l) => l.placeId).join()
   useEffect(() => {
     const m = map.current
     if (!m || !layer.current) return
     layer.current.clearLayers()
     markers.current.clear()
-    const pts: L.LatLngExpression[] = []
     leads.forEach((l, i) => {
       if (l.lat == null || l.lng == null) return
       const mk = L.marker([l.lat, l.lng], { icon: icon(i + 1, pinColor(l, false), false), keyboard: false, title: l.name })
@@ -116,26 +164,36 @@ export function LeadMap({
               handlers.current.onToggle(l.placeId)
               mk.closePopup()
             }),
-          { offset: [0, -8], minWidth: 240, maxWidth: 280 },
+          { offset: [0, -8], minWidth: 240, maxWidth: 280, autoPan: false },
         )
         .on('mouseover', () => handlers.current.onFocus(l.placeId))
         .on('mouseout', () => handlers.current.onFocus(null))
         .on('popupopen', () => mk.closeTooltip())
       mk.addTo(layer.current!)
       markers.current.set(l.placeId, mk)
-      pts.push([l.lat, l.lng])
     })
-    if (pts.length) {
-      fitting.current = true
-      m.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 14 })
-    }
-    setMoved(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids])
 
-  // Restyle pins for picks and the focused lead.
+  // Fit around the pins when asked (a search for a named place).
   useEffect(() => {
-    // Change the pin in place. Swapping the icon would swallow a click in progress.
+    if (!fitKey) return
+    const pts = leads.filter((l) => l.lat != null && l.lng != null).map((l) => [l.lat!, l.lng!] as L.LatLngTuple)
+    if (pts.length) program((m) => m.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 14 }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitKey])
+
+  // Open a lead's card from the list.
+  useEffect(() => {
+    const mk = open && markers.current.get(open.id)
+    if (!mk) return
+    program((m) => m.panTo(mk.getLatLng(), { animate: true }))
+    window.setTimeout(() => mk.openPopup(), 300)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  // Change pins in place. Swapping the icon would swallow a click in progress.
+  useEffect(() => {
     leads.forEach((l) => {
       const mk = markers.current.get(l.placeId)
       const dot = mk?.getElement()?.firstElementChild as HTMLElement | null | undefined
@@ -147,40 +205,17 @@ export function LeadMap({
     })
   }, [leads, picked, focus])
 
-  const noPins = leads.length > 0 && leads.every((l) => l.lat == null)
-
   return (
-    <div className="relative h-full min-h-[320px] overflow-hidden rounded-md border border-line bg-app">
-      <div ref={box} className="absolute inset-0" aria-label="Map of results" />
-      {moved && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            const m = map.current
-            if (!m) return
-            const c = m.getCenter()
-            const radius = Math.min(50000, Math.round(c.distanceTo(m.getBounds().getNorthEast())))
-            onSearchArea({ lat: c.lat, lng: c.lng, radius })
-            setMoved(false)
-          }}
-          className="absolute top-3 left-1/2 z-[500] inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-surface px-3.5 py-2 text-[13px] font-medium text-action shadow-md hover:bg-hover"
-        >
-          <Search size={14} /> Search this area
-        </button>
-      )}
+    <div className="relative isolate h-full w-full overflow-hidden bg-[#E8EAED]">
+      <div ref={box} className="absolute inset-0" aria-label="Map" />
+      <button type="button" onClick={locate} title="Go to my location" aria-label="Go to my location" className="absolute right-3 bottom-[92px] z-[500] grid size-[34px] place-items-center rounded-sm border-2 border-black/20 bg-white text-ink-2 hover:text-action">
+        <LocateFixed size={17} className={locating ? 'animate-pulse text-action' : ''} />
+      </button>
       <div className="absolute bottom-6 left-3 z-[500] flex gap-2 rounded-sm bg-surface/95 px-2.5 py-1.5 text-[11px] text-ink-2 shadow">
-        <span className="flex items-center gap-1">
-          <span className="size-2.5 rounded-full bg-[#FF6D01]" /> No website
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="size-2.5 rounded-full bg-[#4285F4]" /> Has website
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="size-2.5 rounded-full bg-[#137333]" /> Picked
-        </span>
+        <span className="flex items-center gap-1"><span className="size-2.5 rounded-full bg-[#FF6D01]" /> No website</span>
+        <span className="flex items-center gap-1"><span className="size-2.5 rounded-full bg-[#4285F4]" /> Has website</span>
+        <span className="flex items-center gap-1"><span className="size-2.5 rounded-full bg-[#137333]" /> Picked</span>
       </div>
-      {noPins && <p className="absolute inset-x-0 top-1/2 z-[500] text-center text-sm text-ink-2">Search again to see pins on the map.</p>}
     </div>
   )
 }

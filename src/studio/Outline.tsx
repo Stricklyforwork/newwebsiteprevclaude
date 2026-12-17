@@ -144,7 +144,7 @@ export function Outline({ api, onPick, onTry, part = 'all' }: { api: StudioApi; 
             const [text, warn] = note(c)
             const g = groupOf(c.type)
             return (
-              <li key={c.id} className="group rounded-md hover:bg-hover">
+              <li key={c.id} aria-current={api.selectedId === c.id ? 'true' : undefined} className={cn('group rounded-md', api.selectedId === c.id ? 'bg-selected ring-1 ring-action/40' : 'hover:bg-hover')}>
                 <div className="flex items-center gap-2 pr-1">
                   <button onClick={() => onPick(c.id)} className={cn('flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-1.5 text-left', !c.enabled && 'opacity-55')}>
                     <span className="grid size-8 shrink-0 place-items-center rounded-md bg-app text-[15px]" title={g.label} aria-hidden>

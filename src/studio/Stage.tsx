@@ -352,6 +352,21 @@ function Placed({
   }
   const liveRt: Runtime = { ...rt, close }
 
+  // Picked from Layers or the list: bring it into view and flash it so it is easy to spot.
+  useEffect(() => {
+    const el = ref.current
+    if (!design || !selected || !el) return
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+    el.animate(
+      [
+        { boxShadow: '0 0 0 0 rgb(26 115 232 / .55)' },
+        { boxShadow: '0 0 0 14px rgb(26 115 232 / 0)' },
+      ],
+      { duration: 700, iterations: 2, easing: 'ease-out' },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected])
+
   // Smooth dragging: the box follows the pointer, then glides into the spot it snaps to.
   const lastRect = useRef<DOMRect | null>(null)
   const dragging = !!offset

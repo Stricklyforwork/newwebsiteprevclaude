@@ -13,7 +13,7 @@ const pct = (list: number, now: number) => Math.round(((list - now) / list) * 10
 /** A small yellow pill like "20% OFF". */
 function OffPill({ list, now }: { list?: number; now: number }) {
   if (!list || list <= now || now <= 0) return null
-  return <span className="rounded-full bg-[#FBBC04] px-2 py-0.5 text-[11px] font-bold text-[#3B2A00]">{pct(list, now)}% OFF</span>
+  return <span className="rounded-full bg-[#FBBC04] px-2.5 py-1 text-xs font-extrabold text-[#3B2A00]">{pct(list, now)}% OFF</span>
 }
 
 /** One open-and-close card. Keeps the page short until the customer wants detail. */
@@ -87,7 +87,9 @@ export function PricingPage({
   const packages = landing.packages ?? []
   const diy = (landing.diy ?? []).filter((d) => d.label.trim() && d.price > 0)
   const deposit = Math.min(90, Math.max(0, landing.depositPct ?? 0))
-  const [open, setOpen] = useState<string | null>(terms.length ? null : 'details')
+  const [open, setOpen] = useState<string | null>(null)
+  // The customer's details stay open, so the form is ready to fill in.
+  const [detailsOpen, setDetailsOpen] = useState(true)
   const [checked, setChecked] = useState<boolean[]>(() => terms.map(() => false))
   const toggle = (id: string) => setOpen(open === id ? null : id)
 
@@ -112,13 +114,26 @@ export function PricingPage({
 
       {/* Summary */}
       <section className="overflow-hidden rounded-2xl border border-[#E8EAED] bg-white">
+        {saved > 0 && (
+          <div className="flex items-center gap-3 bg-[#E6F4EA] px-4 py-3 text-[#0D652D]">
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#34A853] text-lg font-bold text-white" aria-hidden>
+              %
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-base font-bold">You save {money(saved)}</span>
+              <span className="block text-[13px]">
+                {pct(listTotal, prices.oneTime)}% off the regular price of {money(listTotal)}
+              </span>
+            </span>
+          </div>
+        )}
         <ul className="divide-y divide-[#E8EAED] text-sm">
           {lines.length === 0 && <li className="px-4 py-3 text-[#5F6368]">Nothing picked yet.</li>}
           {lines.map((l) => (
             <li key={l.id} className="flex items-center gap-2 px-4 py-3">
               <span className="min-w-0 flex-1 text-[#3C4043]">{l.name}</span>
               <OffPill list={l.listPrice} now={l.price} />
-              {l.listPrice && l.listPrice > l.price && <s className="text-[13px] text-[#B3261E]">{money(l.listPrice)}</s>}
+              {l.listPrice && l.listPrice > l.price && <s className="text-sm font-medium text-[#B3261E]">{money(l.listPrice)}</s>}
               <span className="shrink-0 font-semibold text-[#202124] tabular-nums">{l.price > 0 ? `${money(l.price)}${billingSuffix[l.billing]}` : <span className="text-[#137333]">Free</span>}</span>
             </li>
           ))}
@@ -132,9 +147,11 @@ export function PricingPage({
         <div className="border-t border-[#E8EAED] px-4 py-4">
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-[15px] font-semibold">Due today</span>
-            <span className="text-2xl font-bold tabular-nums">{money(dueNow)}</span>
+            <span className="flex items-baseline gap-2">
+              {saved > 0 && pay === 'full' && <s className="text-base text-[#B3261E] tabular-nums">{money(listTotal)}</s>}
+              <span className="text-[28px] font-bold tabular-nums">{money(dueNow)}</span>
+            </span>
           </div>
-          {saved > 0 && <p className="mt-0.5 text-right text-[13px] font-semibold text-[#137333]">You save {money(saved)}</p>}
           {deposit > 0 && prices.dueToday > 0 && (
             <div role="radiogroup" aria-label="How to pay" className="mt-3 grid grid-cols-2 gap-1 rounded-full bg-[#F1F3F4] p-1 text-[13px] font-semibold">
               {(
@@ -273,8 +290,8 @@ export function PricingPage({
           </span>
         }
         sub={brandName}
-        open={open === 'details'}
-        onToggle={() => toggle('details')}
+        open={detailsOpen}
+        onToggle={() => setDetailsOpen(!detailsOpen)}
         action={terms.length ? 'Review and sign' : 'Fill in'}
         badge={
           terms.length ? (
@@ -314,7 +331,7 @@ export function PricingPage({
 
       {!ready && (
         <p className="text-center text-[13px] text-[#5F6368]">
-          {terms.length ? 'Open "Sign your agreement" above, check each box and add your name.' : 'Add your name and email above to finish.'}
+          {terms.length ? 'Check each box and add your name and email above.' : 'Add your name and email above to finish.'}
         </p>
       )}
       <button
@@ -323,7 +340,7 @@ export function PricingPage({
         onClick={(e) => {
           if (ready) return
           e.preventDefault()
-          setOpen('details')
+          setDetailsOpen(true)
         }}
         className="flex h-14 w-full items-center justify-center gap-2 rounded-full text-base font-bold text-white transition-opacity disabled:opacity-60"
         style={{ background: ready ? '#188038' : accent }}
