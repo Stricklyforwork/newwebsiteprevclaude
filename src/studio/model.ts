@@ -115,6 +115,8 @@ export type StudioComponent = {
   trigger: Trigger
   delay: number
   firstVisitOnly: boolean
+  /** How often it opens by itself: once per visit (default), once ever, or every time. */
+  frequency?: Frequency
   showClose: boolean
   content: Content
   design: Design
@@ -468,10 +470,13 @@ export function nearestAnchor(container: Container, x: number, y: number): Ancho
   }, allowed[0])
 }
 
+export type Frequency = 'visit' | 'ever' | 'always'
+
 export function summary(c: StudioComponent): string {
   if (!isStandalone(c)) return c.inHub ? 'In the Next Step widget' : 'Not shown anywhere'
   if (c.trigger === 'manual') return 'Opened by a button'
   if (c.trigger === 'exit') return 'Exit intent'
   if (c.trigger === 'delay') return `After ${c.delay} seconds`
-  return c.firstVisitOnly ? 'First visit' : 'Visible'
+  const f = c.frequency ?? (c.firstVisitOnly ? 'ever' : 'visit')
+  return f === 'ever' ? 'Once ever' : f === 'always' ? 'Every time' : 'Once per visit'
 }

@@ -2,10 +2,10 @@ import { Check, MessageSquare, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { readPref, writePref } from '../lib/storage'
-import { HUB_ID, anchorsFor, defaultRules, type PopupRules, isStandalone, nearestAnchor, uid, type Anchor, type Comment, type StudioComponent, type StudioDoc } from './model'
+import { HUB_ID, anchorsFor, defaultRules, type PopupRules, type Frequency, isStandalone, nearestAnchor, uid, type Anchor, type Comment, type StudioComponent, type StudioDoc } from './model'
 import { SiteVideo } from './SiteVideo'
 import { HubWidget, type HubExtra, type HubGate } from './Hub'
-import { pricingArchetypes } from './componentCatalog'
+import { hasPricing, pricingArchetypes } from './componentCatalog'
 import { WidgetBody, look, type Emitted, type Runtime } from './render/Widgets'
 
 export type StageMode = 'browse' | 'design' | 'feedback' | 'test' | 'customer'
@@ -32,6 +32,8 @@ type Props = {
   /** Lets the parent fire exit intent on demand. */
   exitSignal?: number
   libraryDragging?: boolean
+  /** Holds automatic popups, for example while the customer is commenting. */
+  paused?: boolean
   onEvent?: (text: string) => void
   /** Called when a visitor submits something in a live mode. */
   onResponse?: (r: StageResponse) => Sent
@@ -60,19 +62,21 @@ export function Stage(props: Props) {
   const enabled = doc.components.filter((c) => c.enabled && c.devices[device])
   const comps = enabled.filter(isStandalone)
   const hubItems = enabled.filter((c) => c.inHub)
-  const { visible, open, close, exitIntent, responded } = useTriggers(comps, live, props.runKey ?? 0, props.onEvent, mode === 'customer', doc.rules)
+  const { visible, open, close, exitIntent, responded } = useTriggers(comps, live, props.runKey ?? 0, props.onEvent, mode === 'customer', doc.rules, props.paused)
   const [hubSignal, setHubSignal] = useState({ id: '', n: 0 })
   useEffect(() => {
     if (props.openSignal?.n) setHubSignal((s) => ({ id: props.openSignal!.id, n: s.n + 1 }))
   }, [props.openSignal])
   /** "See pricing": the pricing page if there is one, else the first pricing widget, else the Next Step button. */
-  const pricing = () => {
+  const priced = hasPricing(doc)
+  const pricingFn = () => {
     if (props.onPricing?.()) return
     const p = enabled.find((c) => pricingArchetypes.has(c.archetype))
     if (p && isStandalone(p)) open(p.id)
     else if (p) setHubSignal((s) => ({ id: p.id, n: s.n + 1 }))
     else setHubSignal((s) => ({ id: HUB_ID, n: s.n + 1 }))
   }
+  const pricing = priced ? pricingFn : undefined
 
   useEffect(() => {
     if (props.openSignal?.n && comps.some((c) => c.id === props.openSignal!.id)) open(props.openSignal.id)
@@ -201,6 +205,7 @@ export function Stage(props: Props) {
           openSignal={hubSignal}
           onPricing={props.onPricing}
           gate={props.hubGate}
+          priced={priced}
         />
       )}
 
@@ -472,65 +477,127 @@ function Placed({
 }
 
 /** Runs load, delay, exit-intent and button-opened triggers. */
-function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number, onEvent?: (t: string) => void, customer?: boolean, rules: PopupRules = defaultRules) {
+/** How often a component opens by itself. Older docs used firstVisitOnly. */
+export function frequencyOf(c: StudioComponent): Frequency {
+  return c.frequency ?? (c.firstVisitOnly ? 'ever' : 'visit')
+}
+
+function seenKey(c: StudioComponent) {
+  return `nwp:seen-visit:${c.id}`
+}
+
+function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number, onEvent?: (t: string) => void, customer?: boolean, rules: PopupRules = defaultRules, paused = false) {
   // Popup rules: at most rules.maxAuto popups open by themselves per visit,
-  // and none after the customer answers anything.
+  // none after the customer answers anything, one at a time, and a quiet gap between them.
+  const GAP = customer ? 60_000 : 10_000
   const autoShown = useRef(0)
+  const lastAuto = useRef(0)
   const answered = useRef(false)
   const rulesRef = useRef(rules)
   rulesRef.current = rules
+  const pausedRef = useRef(paused)
+  pausedRef.current = paused
   const allowAuto = () => !(rulesRef.current.stopAfterResponse && answered.current) && autoShown.current < Math.max(1, rulesRef.current.maxAuto)
   const [visible, setVisible] = useState<Set<string>>(new Set())
-  // Customers see "first visit only" components once per browser. The list of
-  // already-seen ids is read once, and an id is marked seen only after it shows.
-  const [seenBefore] = useState(() => new Set(customer ? allComps.filter((c) => c.firstVisitOnly && readPref(`seen:${c.id}`, false)).map((c) => c.id) : []))
+  const visRef = useRef(visible)
+  visRef.current = visible
+  const commit = (n: Set<string>) => {
+    visRef.current = n
+    setVisible(n)
+    schedule()
+  }
+  // "Once ever" remembers per browser, "once per visit" per tab session.
+  const [seenBefore] = useState(
+    () =>
+      new Set(
+        customer
+          ? allComps
+              .filter((c) => {
+                const f = frequencyOf(c)
+                if (f === 'ever') return readPref(`seen:${c.id}`, false)
+                if (f === 'visit') {
+                  try {
+                    return sessionStorage.getItem(seenKey(c)) === '1'
+                  } catch {
+                    return false
+                  }
+                }
+                return false
+              })
+              .map((c) => c.id)
+          : [],
+      ),
+  )
   const comps = allComps.filter((c) => !seenBefore.has(c.id))
   const byId = useRef(new Map<string, StudioComponent>())
   byId.current = new Map(comps.map((c) => [c.id, c]))
-  // One popup, drawer or sheet at a time. Others wait their turn.
   const queue = useRef<string[]>([])
+  const drainTimer = useRef<number | undefined>(undefined)
   const exited = useRef(false)
   const key = comps.map((c) => `${c.id}:${c.trigger}:${c.delay}`).join('|')
 
   useEffect(() => {
     if (!customer) return
     visible.forEach((id) => {
-      if (byId.current.get(id)?.firstVisitOnly) writePref(`seen:${id}`, true)
+      const c = byId.current.get(id)
+      if (!c) return
+      const f = frequencyOf(c)
+      if (f === 'ever') writePref(`seen:${id}`, true)
+      if (f === 'visit') {
+        try {
+          sessionStorage.setItem(seenKey(c), '1')
+        } catch {
+          /* private mode */
+        }
+      }
     })
   }, [visible, customer])
 
   const isOverlay = (id: string) => overlayContainers.has(byId.current.get(id)?.container ?? '')
-  const show = useCallback((ids: string[]) => {
-    setVisible((v) => {
-      const n = new Set(v)
-      let busy = [...n].some(isOverlay)
-      for (const id of ids) {
-        if (n.has(id)) continue
-        if (isOverlay(id)) {
-          if (busy) {
-            if (!queue.current.includes(id)) queue.current.push(id)
-            continue
-          }
-          if (!allowAuto()) {
-            onEvent?.(`${byId.current.get(id)?.name ?? 'A popup'} held back by the popup rules`)
-            continue
-          }
-          autoShown.current += 1
-          busy = true
+  const isPopup = (id: string) => isOverlay(id) || byId.current.get(id)?.container === 'card'
+
+  /** Try again once the gap has passed. */
+  const schedule = () => {
+    window.clearTimeout(drainTimer.current)
+    if (!queue.current.length) return
+    const wait = Math.max(500, lastAuto.current + GAP - Date.now())
+    drainTimer.current = window.setTimeout(() => show([]), wait)
+  }
+
+  function show(ids: string[]) {
+    for (const id of ids) if (isPopup(id) && !queue.current.includes(id)) queue.current.push(id)
+    {
+      const n = new Set(visRef.current)
+      // Bars and floating buttons are not popups: they show right away.
+      for (const id of ids) if (!isPopup(id)) n.add(id)
+      const busy = [...n].some(isOverlay)
+      const quiet = Date.now() - lastAuto.current >= GAP || autoShown.current === 0
+      if (!pausedRef.current && !busy && quiet && queue.current.length) {
+        const next = queue.current.shift()!
+        if (n.has(next)) return commit(n)
+        if (!allowAuto()) {
+          onEvent?.(`${byId.current.get(next)?.name ?? 'A popup'} held back by the popup rules`)
+          queue.current = []
+          return commit(n)
         }
-        n.add(id)
+        autoShown.current += 1
+        lastAuto.current = Date.now()
+        n.add(next)
       }
-      return n
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+      commit(n)
+    }
+    schedule()
+  }
 
   useEffect(() => {
     exited.current = false
     queue.current = []
     autoShown.current = 0
+    lastAuto.current = 0
     answered.current = false
-    setVisible(new Set())
+    window.clearTimeout(drainTimer.current)
+    visRef.current = new Set()
+    setVisible(visRef.current)
     if (!live) return
     show(comps.filter((c) => c.trigger === 'load').map((c) => c.id))
     const timers = comps
@@ -538,15 +605,25 @@ function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number,
       .map((c) =>
         window.setTimeout(() => {
           show([c.id])
-          onEvent?.(`${c.name} appeared after ${c.delay}s`)
+          onEvent?.(`${c.name} is ready after ${c.delay}s`)
         }, Math.max(0, c.delay) * 1000),
       )
-    return () => timers.forEach((t) => window.clearTimeout(t))
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t))
+      window.clearTimeout(drainTimer.current)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live, runKey, key])
 
+  // Nothing opens by itself while the customer is commenting. Waiting popups resume after.
+  useEffect(() => {
+    if (!paused && live) show([])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused])
+
   const open = useCallback(
     (id: string) => {
+      queue.current = queue.current.filter((q) => q !== id)
       setVisible((v) => new Set(v).add(id))
       const c = byId.current.get(id)
       if (c) onEvent?.(`${c.name} opened by a button`)
@@ -557,15 +634,9 @@ function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number,
     setVisible((v) => {
       const n = new Set(v)
       n.delete(id)
-      if (isOverlay(id) && ![...n].some(isOverlay)) {
-        const next = queue.current.shift()
-        if (next && allowAuto()) {
-          autoShown.current += 1
-          n.add(next)
-        } else queue.current = []
-      }
       return n
     })
+    schedule()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const exitIntent = useCallback(() => {
@@ -573,7 +644,11 @@ function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number,
     const ex = comps.filter((c) => c.trigger === 'exit')
     if (!ex.length) return
     exited.current = true
-    show(ex.map((c) => c.id))
+    // Exit intent jumps the line: the customer is about to leave.
+    queue.current = [...ex.map((c) => c.id), ...queue.current.filter((q) => !ex.some((c) => c.id === q))]
+    lastAuto.current = 0
+    autoShown.current = Math.min(autoShown.current, Math.max(0, rulesRef.current.maxAuto - 1))
+    show([])
     onEvent?.('Exit intent fired')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, live, onEvent])

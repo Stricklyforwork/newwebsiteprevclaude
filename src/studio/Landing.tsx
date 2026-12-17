@@ -20,6 +20,8 @@ const feels = ['Clean and simple', 'Bold and loud', 'Warm and friendly', 'Luxury
 type StepId = 'intro' | 'website' | 'style' | 'addons' | 'review'
 
 type Props = {
+  /** The customer's top bar already shows the agency, so the page drops its own header. */
+  embedded?: boolean
   landing: LandingDoc
   theme: Theme
   brandName: string
@@ -36,7 +38,7 @@ type Props = {
 }
 
 /** The welcome page: a short walkthrough with a receipt that updates as the customer adds extras. */
-export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse, startAt, peek }: Props) {
+export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse, startAt, peek, embedded }: Props) {
   const steps: { id: StepId; label: string; icon: typeof Globe }[] = [
     { id: 'intro', label: 'Welcome', icon: Hand },
     { id: 'website', label: 'Your website', icon: Globe },
@@ -157,6 +159,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
         <div aria-hidden className="nwp-orb pointer-events-none absolute -top-48 right-[-12%] size-[620px] rounded-full opacity-35 blur-[110px]" style={{ background: accent }} />
         <div aria-hidden className="nwp-orb nwp-orb-2 pointer-events-none absolute bottom-[-30%] left-[-10%] size-[480px] rounded-full bg-[#9334E6] opacity-20 blur-[120px]" />
 
+        {!embedded && (
         <header className="relative flex shrink-0 items-center gap-3 px-5 py-4 sm:px-8">
           {branding.agencyLogo ? (
             <img src={branding.agencyLogo} alt="" className="size-9 shrink-0 rounded-xl bg-white object-contain p-1" />
@@ -170,6 +173,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
             Skip to the website <ArrowRight size={14} />
           </button>
         </header>
+        )}
 
         <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="mx-auto my-auto grid w-full max-w-6xl items-center gap-10 px-5 pt-6 pb-14 sm:px-8 @3xl:grid-cols-[1fr_1fr] @3xl:gap-10 @5xl:gap-14 @3xl:pt-12">
@@ -256,6 +260,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
 
   return (
     <div className="flex h-full flex-col bg-[#F6F8FB] text-[#202124]" style={{ fontFamily: theme.font }}>
+      {!embedded && (
       <header className="flex shrink-0 items-center gap-3 border-b border-[#E8EAED] bg-white px-4 py-3">
         {branding.agencyLogo ? (
           <img src={branding.agencyLogo} alt="" className="size-9 shrink-0 rounded-xl object-contain" />
@@ -273,6 +278,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
           <Globe size={14} /> <span className="hidden sm:inline">Go to the</span> website
         </button>
       </header>
+      )}
 
       {/* Steps */}
       <nav aria-label="Steps" className="flex shrink-0 gap-1 overflow-x-auto border-b border-[#E8EAED] bg-white px-3 py-2">

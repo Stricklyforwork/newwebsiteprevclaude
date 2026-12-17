@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { LogoMark } from '../components/ui/Logo'
-import { getSharedPreview, recordResponse, touchPresence, uploadFeedbackImages, type SharedPreview as Shared, myFeedback } from '../data/api'
+import { getSharedPreview, recordResponse, touchPresence, uploadFeedbackImages, uploadVoiceNote, type SharedPreview as Shared, myFeedback } from '../data/api'
 import { readPref, writePref } from '../lib/storage'
 import { parseDoc } from '../studio/model'
 import type { StageResponse } from '../studio/Stage'
@@ -77,9 +77,12 @@ export function SharedPreview() {
 
   const loadMine = useCallback(() => myFeedback(slug, visitorId()), [slug])
 
-  function onComment(w: Who, message: string, pin?: Pin) {
+  async function onComment(w: Who, message: string, pin?: Pin, voice?: Blob | null) {
     remember(w)
-    return send({ kind: 'comment', data: pin ? { message, design: pin.design, device: pin.device, x: Math.round(pin.x * 1000) / 1000, y: Math.round(pin.y * 1000) / 1000, ...(pin.w && pin.h ? { w: Math.round(pin.w * 1000) / 1000, h: Math.round(pin.h * 1000) / 1000 } : {}) } : { message } })
+    const audio = voice ? await uploadVoiceNote(slug, voice) : null
+    if (voice && !audio) return false
+    const spot = pin ? { design: pin.design, device: pin.device, x: Math.round(pin.x * 1000) / 1000, y: Math.round(pin.y * 1000) / 1000, ...(pin.w && pin.h ? { w: Math.round(pin.w * 1000) / 1000, h: Math.round(pin.h * 1000) / 1000 } : {}) } : {}
+    return send({ kind: 'comment', data: { message: message || 'Voice note', ...spot, ...(audio ? { audio } : {}) } })
   }
 
   if (preview === undefined)
@@ -110,7 +113,7 @@ export function SharedPreview() {
     <Viewer
       doc={parseDoc(preview.settings)}
       brandName={preview.brand_name}
-      branding={{ agencyName: preview.agency_name, agencyLogo: preview.agency_logo, agencyColor: preview.agency_color, splash: preview.agency_splash, brandLogo: preview.brand_logo, offer: preview.brand_offer }}
+      branding={{ agencyName: preview.agency_name, agencyLogo: preview.agency_logo, agencyColor: preview.agency_color, splash: preview.agency_splash, brandLogo: preview.brand_logo, offer: preview.brand_offer, city: preview.brand_city, state: preview.brand_state }}
       websiteUrl={preview.website_url}
       who={who.current}
       onResponse={onResponse}

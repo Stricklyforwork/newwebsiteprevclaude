@@ -4,7 +4,9 @@ import { DEMO_MODE } from '../lib/env'
 import { cn } from '../lib/cn'
 import { normalizeUrl } from '../lib/url'
 import { Landing } from './Landing'
+import { VoiceNote } from './VoiceNote'
 import { HUB_ID } from './model'
+import { landingHasPrices } from './componentCatalog'
 import { MockSite } from './MockSite'
 import type { StudioDoc } from './model'
 import { CompareSlider } from './parts'
@@ -16,7 +18,7 @@ export type Who = { name: string; email: string }
 /** A comment spot. w and h are set when the customer dragged a box around an area. */
 export type Pin = { x: number; y: number; w?: number; h?: number; design: string; device: Device }
 /** Who sent the preview (the agency) and who it is for (the customer's brand). */
-export type Branding = { agencyName?: string | null; agencyLogo?: string | null; agencyColor?: string | null; splash?: boolean | null; brandLogo?: string | null; offer?: string | null }
+export type Branding = { agencyName?: string | null; agencyLogo?: string | null; agencyColor?: string | null; splash?: boolean | null; brandLogo?: string | null; offer?: string | null; city?: string | null; state?: string | null }
 type Target = { key: string; label: string; url: string; tint?: string }
 type Mode = 'browse' | 'comment' | 'compare'
 
@@ -32,7 +34,7 @@ type Props = {
   who: Who
   onResponse: (r: StageResponse) => Sent
   /** Stores a comment. pin is set when the customer clicked a spot on the screen. */
-  onComment: (who: Who, message: string, pin?: Pin) => Promise<boolean | void>
+  onComment: (who: Who, message: string, pin?: Pin, voice?: Blob | null) => Promise<boolean | void>
   onChoice: (design: string) => void
   /** Tells the page what the customer is looking at right now. */
   onScreen?: (label: string) => void
@@ -123,10 +125,10 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
   function pick() {
     pickKey(current)
   }
-  const gate = designs.length > 1 && doc.hub.requirePick !== false && !picked ? { options: designs.map((d) => ({ key: d.key, label: d.label })), onPick: pickKey } : null
+  const gate = designs.length > 1 && doc.hub.requirePick !== false ? { options: designs.map((d) => ({ key: d.key, label: d.label })), onPick: pickKey, picked } : null
   /** "See pricing" goes to the pricing page when there is one. */
   const showPricing = () => {
-    if (!doc.landing.enabled) return false
+    if (!landingHasPrices(doc)) return false
     setLandingAt((s) => ({ at: 'review', n: s.n + 1 }))
     setScreen('landing')
     return true
@@ -195,25 +197,71 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
     </button>
   )
 
-  const barEl = hasBar && !inWidget && (
-    <div className={cn('z-[70] flex shrink-0 items-center gap-1.5 bg-[#202124] text-white', vertical ? 'w-14 flex-col px-1.5 py-3' : 'min-h-12 flex-wrap px-3 py-1.5')}>
-      {branding.agencyLogo ? (
-        <img src={branding.agencyLogo} alt={sender} title={sender} className="size-8 shrink-0 rounded-lg bg-white object-contain p-0.5" />
-      ) : (
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg text-sm font-bold" style={{ background: branding.agencyColor || 'rgba(255,255,255,0.15)' }} title={sender}>
-          {sender.charAt(0).toUpperCase()}
-        </span>
-      )}
-      {!vertical && <span className="mr-2 hidden max-w-40 truncate text-sm font-semibold md:inline">{sender}</span>}
+  /** Exactly one tab is selected at any time. */
+  const tab = screen === 'landing' ? 'overview' : mode === 'compare' ? 'compare' : mode === 'comment' ? 'comment' : current
+  const place = [branding.city, branding.state].filter(Boolean).join(', ')
+  const topBar = hasBar && !inWidget
+  const tabBtn = (on: boolean) =>
+    cn('flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap transition-colors', on ? 'bg-white text-[#202124] shadow-sm' : 'text-white/75 hover:bg-white/10 hover:text-white')
+  const tabs = (compact: boolean) => (
+    <div role="tablist" aria-label="Views" className={cn('flex items-center gap-1', compact ? 'flex-col' : 'min-w-0 overflow-x-auto rounded-full bg-white/[.08] p-1 [scrollbar-width:none]')}>
       {doc.landing.enabled && (
-        <button onClick={() => setScreen('landing')} className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-white/85 hover:bg-white/10 hover:text-white" title="Back to the overview">
-          <Home size={14} className="shrink-0" /> <span className={cn(vertical && 'hidden')}>Overview</span>
+        <button role="tab" aria-selected={tab === 'overview'} onClick={() => { setScreen('landing'); setMode('browse') }} className={tabBtn(tab === 'overview')} title="Overview">
+          <Home size={14} className="shrink-0" /> {!compact && 'Overview'}
         </button>
       )}
-      {controls(false)}
-      <span className="flex-1" />
-      {pickBtn}
+      {designs.map((d) => (
+        <button key={d.key} role="tab" aria-selected={tab === d.key} onClick={() => { setScreen('site'); setCurrent(d.key); setMode('browse') }} className={tabBtn(tab === d.key)} title={d.label}>
+          {compact ? d.key : designs.length > 1 ? d.label : 'Website'}
+          {picked === d.key && <Check size={13} className="shrink-0 text-[#34A853]" />}
+        </button>
+      ))}
+      {canCompare && (
+        <button role="tab" aria-selected={tab === 'compare'} onClick={() => { setScreen('site'); setMode('compare') }} className={tabBtn(tab === 'compare')} title="Compare">
+          <Columns2 size={14} className="shrink-0" /> {!compact && 'Compare'}
+        </button>
+      )}
+      {bar.comments && (
+        <button
+          role="tab"
+          aria-selected={tab === 'comment'}
+          onClick={() => { setScreen('site'); setMode('comment'); setDraft(null) }}
+          className={cn(tabBtn(tab === 'comment'), tab !== 'comment' && 'bg-[#FF6D01] text-white hover:bg-[#FF6D01] hover:brightness-110')}
+          title="Comment on the screen"
+        >
+          <MessageSquarePlus size={14} strokeWidth={2.4} className="shrink-0" /> {!compact && 'Comment'}
+        </button>
+      )}
     </div>
+  )
+  const logo = branding.agencyLogo ? (
+    <img src={branding.agencyLogo} alt={sender} title={sender} className="size-8 shrink-0 rounded-lg bg-white object-contain p-0.5" />
+  ) : (
+    <span className="grid size-8 shrink-0 place-items-center rounded-lg text-sm font-bold" style={{ background: branding.agencyColor || 'rgba(255,255,255,0.15)' }} title={sender}>
+      {sender.charAt(0).toUpperCase()}
+    </span>
+  )
+  const barEl = topBar && (
+    vertical && screen === 'site' ? (
+      <div className="z-[70] flex w-14 shrink-0 flex-col items-center gap-2 bg-[#202124] px-1.5 py-3 text-white">
+        {logo}
+        {tabs(true)}
+        <span className="flex-1" />
+        {pickBtn}
+      </div>
+    ) : (
+      <div className="z-[70] grid min-h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 bg-[#202124] px-3 py-1.5 text-white">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {logo}
+          <div className="hidden min-w-0 leading-tight sm:block">
+            <div className="truncate text-[13px] font-semibold">{sender}</div>
+            <div className="truncate text-[11px] text-white/60">For {brandName}{place ? ` · ${place}` : ''}</div>
+          </div>
+        </div>
+        {tabs(false)}
+        <div className="flex min-w-0 justify-end">{screen === 'site' && pickBtn}</div>
+      </div>
+    )
   )
 
   const extras = [
@@ -239,7 +287,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
     { id: 'comment', label: 'Leave a comment', icon: MessageSquareText, render: () => (
         <>
           {loadMine && <MyComments load={loadMine} />}
-          <CommentForm initial={who} onSend={(w, m) => onComment(w, m)} />
+          <CommentForm initial={who} onSend={(w, m, v) => onComment(w, m, undefined, v)} />
         </>
       ) },
   ]
@@ -270,6 +318,9 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
           </div>
         </div>
       )}
+      <div className={cn('flex h-full', screen === 'site' && vertical ? (bar.position === 'right' ? 'flex-row-reverse' : 'flex-row') : bar.position === 'bottom' && screen === 'site' ? 'flex-col-reverse' : 'flex-col')}>
+      {barEl}
+      <div className="relative min-h-0 min-w-0 flex-1">
       {doc.landing.enabled && (
         <div className={cn('h-full', screen !== 'landing' && 'hidden')}>
           <Landing
@@ -277,14 +328,14 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
             startAt={landingAt.at}
             landing={doc.landing} theme={doc.theme} brandName={brandName} branding={branding} who={who} designCount={designs.length} picked={pickedLabel}
             onOpenSite={() => setScreen('site')}
+            embedded={!!topBar}
             onResponse={onResponse}
             peek={DEMO_MODE ? <MockSite name={brandName} /> : <iframe src={websiteUrl} title="Website preview" tabIndex={-1} loading="lazy" className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin" />}
           />
         </div>
       )}
-    <div className={cn('flex h-full', screen !== 'site' && 'hidden', vertical ? (bar.position === 'right' ? 'flex-row-reverse' : 'flex-row') : bar.position === 'bottom' ? 'flex-col-reverse' : 'flex-col')}>
-      {barEl}
-      <div className="relative min-h-0 min-w-0 flex-1">
+    <div className={cn('h-full', screen !== 'site' && 'hidden')}>
+      <div className="relative size-full">
         {mode === 'compare' ? (
           <>
             <CompareSlider beforeLabel={byKey(left).label} afterLabel={byKey(right).label} before={site(byKey(left))} after={site(byKey(right))} />
@@ -298,7 +349,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
             </div>
           </>
         ) : (
-          <Stage doc={doc} device={device} mode="customer" onResponse={onResponse} hubExtras={extras} openSignal={hubOpen} onPricing={showPricing} hubGate={gate}>
+          <Stage doc={doc} device={device} mode="customer" paused={mode === 'comment'} onResponse={onResponse} hubExtras={extras} openSignal={hubOpen} onPricing={showPricing} hubGate={gate}>
             {site(design)}
           </Stage>
         )}
@@ -329,10 +380,10 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
                 at={draft}
                 who={who}
                 onCancel={() => setDraft(null)}
-                onSend={async (w, text) => {
+                onSend={async (w, text, voice) => {
                   const pin: Pin = { ...draft, design: design.label, device }
-                  if ((await onComment(w, text, pin)) === false) return false
-                  setPins((list) => [...list, { ...pin, text }])
+                  if ((await onComment(w, text, pin, voice)) === false) return false
+                  setPins((list) => [...list, { ...pin, text: text || 'Voice note' }])
                   setDraft(null)
                 }}
               />
@@ -341,6 +392,8 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
         )}
       </div>
     </div>
+      </div>
+      </div>
     </>
   )
 }
@@ -406,17 +459,18 @@ export function AreaBox({ at }: { at: { x: number; y: number; w?: number; h?: nu
   )
 }
 
-function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number; w?: number; h?: number }; who: Who; onCancel: () => void; onSend: (who: Who, text: string) => Promise<boolean | void> }) {
+function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number; w?: number; h?: number }; who: Who; onCancel: () => void; onSend: (who: Who, text: string, voice: Blob | null) => Promise<boolean | void> }) {
   const [name, setName] = useState(who.name)
   const [text, setText] = useState('')
+  const [voice, setVoice] = useState<Blob | null>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!text.trim()) return
+    if (!text.trim() && !voice) return
     setBusy(true)
     setFailed(false)
-    if ((await onSend({ name: name.trim(), email: who.email }, text.trim())) === false) {
+    if ((await onSend({ name: name.trim(), email: who.email }, text.trim(), voice)) === false) {
       setBusy(false)
       setFailed(true)
     }
@@ -431,7 +485,8 @@ function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number; w
         style={{ left: `clamp(8px, calc(${at.x * 100}% - 128px), calc(100% - 264px))`, top: at.y + (at.h ?? 0) > 0.6 ? undefined : `calc(${(at.y + (at.h ?? 0)) * 100}% + 8px)`, bottom: at.y + (at.h ?? 0) > 0.6 ? `calc(${(1 - at.y) * 100}% + 36px)` : undefined }}
       >
         {!who.name && <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Your name" className={`${input} h-9`} />}
-        <textarea autoFocus required value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="What should change here?" aria-label="Comment for this spot" className={`${input} py-2`} />
+        <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="What should change here?" aria-label="Comment for this spot" className={`${input} py-2`} />
+        <VoiceNote value={voice} onChange={setVoice} />
         {failed && <p className="text-[13px] text-[#B3261E]">Not sent. Check your connection and try again.</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onCancel} className="rounded-md px-3 py-1.5 text-[13px] font-medium text-[#5F6368] hover:bg-[#F1F3F4]">
@@ -477,7 +532,8 @@ function MyComments({ load }: { load: () => Promise<MyFeedback[]> }) {
   )
 }
 
-export function CommentForm({ initial, onSend }: { initial: Who; onSend: (who: Who, message: string) => Promise<boolean | void> }) {
+export function CommentForm({ initial, onSend }: { initial: Who; onSend: (who: Who, message: string, voice?: Blob | null) => Promise<boolean | void> }) {
+  const [voice, setVoice] = useState<Blob | null>(null)
   const [name, setName] = useState(initial.name)
   const [email, setEmail] = useState(initial.email)
   const [message, setMessage] = useState('')
@@ -485,10 +541,11 @@ export function CommentForm({ initial, onSend }: { initial: Who; onSend: (who: W
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!message.trim()) return
+    if (!message.trim() && !voice) return
     setState('sending')
-    if ((await onSend({ name: name.trim(), email: email.trim() }, message.trim())) === false) return setState('failed')
+    if ((await onSend({ name: name.trim(), email: email.trim() }, message.trim(), voice)) === false) return setState('failed')
     setMessage('')
+    setVoice(null)
     setState('sent')
   }
 
@@ -505,7 +562,8 @@ export function CommentForm({ initial, onSend }: { initial: Who; onSend: (who: W
     <form onSubmit={submit} className="space-y-2 p-1">
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Your name" className={`${input} h-9`} />
       <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email (optional)" aria-label="Email" className={`${input} h-9`} />
-      <textarea required value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder="What do you think? What should change?" aria-label="Comment" className={`${input} py-2`} />
+      <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder="What do you think? What should change?" aria-label="Comment" className={`${input} py-2`} />
+      <VoiceNote value={voice} onChange={setVoice} />
       {state === 'failed' && <p className="text-[13px] text-[#B3261E]">Not sent. Check your connection and try again.</p>}
       <button type="submit" disabled={state === 'sending'} className="h-9 w-full rounded-md bg-[#1A73E8] text-sm font-semibold text-white hover:bg-[#1967D2] disabled:opacity-60">
         {state === 'sending' ? 'Sending…' : 'Send comment'}

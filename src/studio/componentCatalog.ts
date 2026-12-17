@@ -2,6 +2,7 @@
  * Studio component library, grouped the way an agency thinks about selling:
  * say hello, create urgency, play a game, show prices, talk, collect feedback.
  */
+import type { StudioDoc } from './model'
 export type Group = { id: string; emoji: string; label: string; note: string; types: string[] }
 
 export const groups: Group[] = [
@@ -27,3 +28,13 @@ export function groupOf(type: string): Group {
 
 /** Widgets that show prices. "See pricing" opens the first of these. */
 export const pricingArchetypes = new Set<string>(['packages', 'calculator', 'comparison', 'services', 'receipt'])
+
+/** Prices on the pricing page: a base price or at least one add-on. */
+export function landingHasPrices(doc: StudioDoc): boolean {
+  return doc.landing.enabled && (doc.landing.basePrice > 0 || doc.landing.addons.length > 0)
+}
+
+/** True when the customer has something priced to look at. "See pricing" hides otherwise. */
+export function hasPricing(doc: StudioDoc): boolean {
+  return landingHasPrices(doc) || doc.components.some((c) => c.enabled && pricingArchetypes.has(c.archetype))
+}

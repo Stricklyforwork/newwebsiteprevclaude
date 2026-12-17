@@ -612,10 +612,21 @@ function BehaviorTab({ c, api }: { c: StudioComponent; api: StudioApi }) {
         </p>
         {c.inHub && !api.doc.hub.enabled && <p className="rounded-sm bg-[#FEF7E0] p-2 text-xs text-yellow-ink">The Next Step widget is turned off for this preview.</p>}
       </Section>
-      <label className="flex items-center justify-between text-[13px] font-medium">
-        Only on their first visit
-        <input type="checkbox" checked={c.firstVisitOnly} onChange={(e) => api.updateComponent(c.id, { firstVisitOnly: e.target.checked })} className="size-4 accent-[#1967D2]" />
-      </label>
+      {isStandalone(c) && c.trigger !== 'manual' && (
+        <Section title="HOW OFTEN">
+          <div className="grid grid-cols-3 gap-1">
+            {([['visit', 'Once per visit'], ['ever', 'Once ever'], ['always', 'Every time']] as const).map(([f, label]) => {
+              const on = (c.frequency ?? (c.firstVisitOnly ? 'ever' : 'visit')) === f
+              return (
+                <button key={f} onClick={() => api.updateComponent(c.id, { frequency: f, firstVisitOnly: f === 'ever' })} aria-pressed={on} className={cn('rounded-md border px-1 py-1.5 text-[11px] font-medium', on ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')}>
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+          <p className="text-xs text-ink-2">Only one popup shows at a time, at least a minute apart, and none while the customer is commenting. Set the most per visit in Theme, Popup rules.</p>
+        </Section>
+      )}
       {!['bar', 'floating'].includes(c.container) && (
         <label className="flex items-center justify-between text-[13px] font-medium">
           Show close button

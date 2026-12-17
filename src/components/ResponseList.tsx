@@ -48,11 +48,12 @@ function Details({ r }: { r: ResponseWithPreview }) {
   const message = entries.find(([k]) => k === 'message')
   const images = entries.find(([k]) => k === 'images')
   const hasImages = Array.isArray(images?.[1]) && (images![1] as unknown[]).length > 0
-  const rest = entries.filter(([k]) => k !== 'message' && k !== 'images' && k !== 'x' && k !== 'y' && !(k === 'files' && hasImages))
+  const rest = entries.filter(([k]) => k !== 'message' && k !== 'images' && k !== 'audio' && k !== 'x' && k !== 'y' && k !== 'w' && k !== 'h' && !(k === 'files' && hasImages))
   return (
     <div className="mt-1.5 space-y-1.5">
       {message && <p className="rounded-sm bg-app px-3 py-2 text-sm whitespace-pre-wrap text-ink">{String(message[1])}</p>}
       {hasImages && <Images paths={(images![1] as unknown[]).map(String)} />}
+      {typeof (r.data as Record<string, unknown> | null)?.audio === 'string' && <Voice path={String((r.data as Record<string, unknown>).audio)} />}
       {rest.length > 0 && (
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[13px]">
           {rest.map(([k, v]) => (
@@ -63,6 +64,25 @@ function Details({ r }: { r: ResponseWithPreview }) {
           ))}
         </dl>
       )}
+    </div>
+  )
+}
+
+function Voice({ path }: { path: string }) {
+  const [url, setUrl] = useState<string | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    feedbackImageUrls([path]).then((u) => live && setUrl(u[0] ?? null), () => live && setUrl(null))
+    return () => {
+      live = false
+    }
+  }, [path])
+  if (url === undefined) return <div className="h-9 w-64 animate-pulse rounded-full bg-app" />
+  if (!url) return <p className="text-xs text-ink-2">🎙️ Voice note attached. Could not load right now.</p>
+  return (
+    <div className="flex items-center gap-2">
+      <span aria-hidden>🎙️</span>
+      <audio src={url} controls className="h-9 max-w-full" />
     </div>
   )
 }

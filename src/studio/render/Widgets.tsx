@@ -187,7 +187,9 @@ function useAction(c: StudioComponent, rt: Runtime) {
 
 /* ---------- Widgets by archetype ---------- */
 
-export function WidgetBody({ c, theme, rt }: { c: StudioComponent; theme: Theme; rt: Runtime }) {
+export function WidgetBody({ c: raw, theme, rt }: { c: StudioComponent; theme: Theme; rt: Runtime }) {
+  // "See pricing" buttons hide when the project has nothing priced yet.
+  const c = raw.content.action === 'pricing' && !rt.pricing && rt.live ? { ...raw, content: { ...raw.content, buttonText: '', action: 'none' as const } } : raw
   const L = look(c, theme)
   switch (c.archetype) {
     case 'bar':
