@@ -131,7 +131,7 @@ export type Comment = {
   device: 'desktop' | 'tablet' | 'mobile'
 }
 
-export type Theme = { accent: string; font: string; radius: number; dark: boolean }
+export type Theme = { accent: string; font: string; radius: number; dark: boolean; /** Popup style every popup uses unless it picks its own. */ style?: PopupStyle }
 
 /** The one thing you want the customer to do. */
 export type HubAction = { kind: 'approve' | 'url' | 'component' | 'none'; label: string; url?: string; targetId?: string }
@@ -211,7 +211,13 @@ export type StudioDoc = {
   variants: Variant[]
   bar: ViewerBar
   landing: Landing
+  /** Keeps customers from being flooded with popups. */
+  rules: PopupRules
 }
+
+/** How many popups may open by themselves in one visit, and whether offers stop once the customer responds. */
+export type PopupRules = { maxAuto: number; stopAfterResponse: boolean }
+export const defaultRules: PopupRules = { maxAuto: 2, stopAfterResponse: true }
 
 export const isStandalone = (c: StudioComponent) => c.standalone !== false
 
@@ -229,7 +235,7 @@ export const defaultTheme: Theme = { accent: '#1967D2', font: 'DM Sans', radius:
 export const fonts = ['DM Sans', 'Archivo', 'Georgia', 'Inter', 'Trebuchet MS', 'Verdana']
 
 export function emptyDoc(): StudioDoc {
-  return { version: 1, components: [], theme: { ...defaultTheme }, comments: [], compareUrl: '', hub: structuredClone(defaultHub), variants: [], bar: { ...defaultBar }, landing: structuredClone(defaultLanding) }
+  return { version: 1, components: [], theme: { ...defaultTheme }, comments: [], compareUrl: '', hub: structuredClone(defaultHub), variants: [], bar: { ...defaultBar }, landing: structuredClone(defaultLanding), rules: { ...defaultRules } }
 }
 
 /** Read whatever is stored in previews.settings into a valid document. */
@@ -245,6 +251,7 @@ export function parseDoc(raw: unknown): StudioDoc {
     variants: Array.isArray(d.variants) ? d.variants.slice(0, 2) : [],
     bar: { ...defaultBar, ...(d.bar ?? {}) },
     landing: { ...defaultLanding, ...(d.landing ?? {}), addons: Array.isArray(d.landing?.addons) ? d.landing.addons : [] },
+    rules: { ...defaultRules, ...(d.rules ?? {}) },
   }
 }
 

@@ -153,6 +153,14 @@ function Studio({ initial }: { initial: PreviewDetail }) {
     }
   }
 
+  // Picking a widget anywhere (list, layers, canvas) opens it on the website in Design mode, so it never vanishes while you edit.
+  useEffect(() => {
+    if (!api.selected) return
+    setPageState('website')
+    setModeState((m) => (m === 'design' ? m : 'design'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api.selectedId])
+
   /** Check embedding, title and icon, then fill in anything still blank. */
   const runCheck = useCallback(async (p: PreviewDetail) => {
     setCheck('checking')
@@ -659,8 +667,6 @@ function Studio({ initial }: { initial: PreviewDetail }) {
               <div className="h-full overflow-y-auto">
                 <Outline
                   api={api}
-                  page={page}
-                  onPage={setPage}
                   onPick={(id) => {
                     setPageState('website')
                     setModeState('design')

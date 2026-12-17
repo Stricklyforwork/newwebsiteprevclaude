@@ -136,7 +136,11 @@ export function Stage(props: Props) {
       {(mode === 'design' || mode === 'feedback' || props.libraryDragging || drag) && (
         <div
           className={cn('absolute inset-0 z-10', mode === 'feedback' ? 'cursor-crosshair' : 'cursor-default', mode === 'design' && 'bg-[#1967D2]/[0.03]')}
-          onPointerDown={() => mode === 'design' && onSelect?.(null)}
+          onPointerDown={() => {
+            // Keep an open popup on screen while you edit it. Clicking the website only clears bars, buttons and cards.
+            const sel = doc.components.find((c) => c.id === selectedId)
+            if (mode === 'design' && !(sel && overlayContainers.has(sel.container))) onSelect?.(null)
+          }}
         />
       )}
 
@@ -331,7 +335,7 @@ function Placed({
   )
   const common = { ref, onPointerDown, 'data-component': c.id, style: { fontFamily: L.font, ...closing } }
   const z = 20
-  const backdrop = (onClick: () => void) => !design && <div className={cn('absolute inset-0 bg-[#0B0F17]/40', closing ? 'nwp-fade-out' : 'nwp-anim-fade')} onClick={onClick} />
+  const backdrop = (onClick: () => void) => design ? <div className="pointer-events-none absolute inset-0 bg-[#0B0F17]/15" /> : <div className={cn('absolute inset-0 bg-[#0B0F17]/40', closing ? 'nwp-fade-out' : 'nwp-anim-fade')} onClick={onClick} />
 
   if (c.container === 'bar') {
     return (

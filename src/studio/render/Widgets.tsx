@@ -90,7 +90,7 @@ const shadowOverride = { none: 'none', soft: '0 6px 20px -6px rgb(16 24 40 / .22
 
 /** Colors and shape for a component: its own overrides, else the shared style, else the project theme. */
 export function look(c: StudioComponent, t: Theme) {
-  const style: PopupStyle = c.design.style ?? (t.dark ? 'dark' : 'clean')
+  const style: PopupStyle = c.design.style ?? t.style ?? (t.dark ? 'dark' : 'clean')
   const accent = c.design.accent || t.accent
   const dark = style === 'dark'
   const bold = style === 'bold'

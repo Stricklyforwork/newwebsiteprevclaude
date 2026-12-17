@@ -1,4 +1,4 @@
-import { ChevronRight, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, Copy, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { listProducts } from '../data/api'
 import type { ProductRow } from '../lib/database.types'
@@ -6,7 +6,7 @@ import { billingSuffix, money } from '../lib/money'
 import { cn } from '../lib/cn'
 import { HUB_ID, VIEW_ID, anchorLabel, embedVideoUrl, isStandalone, uid, type Addon, type Hub, type Landing, type HubAction, type StudioComponent, type ViewerBar } from './model'
 import type { StudioApi } from './useStudioDoc'
-import { groupOf, groups } from './componentCatalog'
+import { groupOf } from './componentCatalog'
 
 const inputCls = 'h-9 w-full rounded-sm border border-line bg-surface px-2.5 text-sm text-ink hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none'
 
@@ -40,57 +40,50 @@ export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boo
 }
 
 /**
- * The summary panel. Pages first (what the customer walks through), then the
- * Next Step button, then every widget grouped by what it does, each with a switch.
+ * The summary panel: the always-available pieces, then every widget in layer
+ * order (top of the list sits on top), each with a switch and quick actions.
  */
-export function Outline({ api, onPick, onTry, onPage, page }: { api: StudioApi; onPick: (id: string) => void; onTry: (id: string) => void; onPage: (p: StudioPage) => void; page: StudioPage }) {
+export function Outline({ api, onPick, onTry }: { api: StudioApi; onPick: (id: string) => void; onTry: (id: string) => void }) {
   const { doc } = api
   const comps = doc.components
+  const list = [...comps].reverse()
   const openers = (c: StudioComponent) => comps.filter((x) => x.content.action === 'open' && x.content.targetId === c.id).map((x) => x.name)
-  const setLanding = (enabled: boolean) => api.update((d) => ({ ...d, landing: { ...d.landing, enabled } }))
   const designs = 1 + doc.variants.filter((v) => v.url.trim()).length
-  const onCount = comps.filter((c) => c.enabled).length
+  const auto = comps.filter((c) => c.enabled && isStandalone(c) && (c.trigger === 'delay' || c.trigger === 'exit' || c.trigger === 'load') && ['modal', 'drawer', 'sheet'].includes(c.container)).length
 
   const note = (c: StudioComponent): [string, boolean] => {
     if (!c.enabled) return ['Off. Customers do not see it.', false]
-    if (!isStandalone(c)) return c.inHub ? [doc.hub.enabled ? 'Inside the Next Step button' : 'Inside the Next Step button, which is off', !doc.hub.enabled] : ['Not shown anywhere', true]
+    if (!isStandalone(c)) return c.inHub ? [doc.hub.enabled ? 'Inside the Next Step button' : 'Inside Next Step, which is off', !doc.hub.enabled] : ['Not shown anywhere', true]
+    const hub = c.inHub ? ' · also in Next Step' : ''
     if (c.trigger === 'manual') {
       const o = openers(c)
       const ok = o.length > 0 || c.inHub || (doc.hub.action.kind === 'component' && doc.hub.action.targetId === c.id)
-      return ok ? [`Opens from ${[...o, ...(c.inHub ? ['Next Step'] : [])].join(', ') || 'the main action'}`, false] : ['Nothing opens this yet', true]
+      return ok ? [`Opens from ${[...o, ...(c.inHub ? ['Next Step'] : [])].join(', ') || 'the main action'}`, false] : ['Nothing opens this yet. Put it in Next Step.', true]
     }
-    if (c.trigger === 'delay') return [`Shows after ${c.delay}s · ${anchorLabel[c.anchor]}`, false]
-    if (c.trigger === 'exit') return ['Shows when they try to leave', false]
-    return [`Always on · ${anchorLabel[c.anchor]}`, false]
+    if (c.trigger === 'delay') return [`Pops up after ${c.delay}s${hub}`, false]
+    if (c.trigger === 'exit') return [`Pops up when they try to leave${hub}`, false]
+    return [`Always on · ${anchorLabel[c.anchor]}${hub}`, false]
   }
 
-  const pageRow = (id: StudioPage, n: number, emoji: string, title: string, sub: string, sw?: ReactNode) => (
-    <li className={cn('flex items-center gap-2 rounded-md pr-2.5 transition-colors', page === id ? 'bg-[#D2E3FC]/70' : 'hover:bg-hover')}>
-      <button onClick={() => onPage(id)} className="flex min-w-0 flex-1 items-center gap-3 py-2 pl-2.5 text-left">
-        <span className={cn('grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold', page === id ? 'bg-action text-white' : 'bg-[#E8EAED] text-ink-2')}>{n}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-semibold text-ink">
-            <span aria-hidden>{emoji}</span> {title}
-          </span>
-          <span className="block truncate text-[11px] text-ink-2">{sub}</span>
-        </span>
-      </button>
-      {sw}
-    </li>
-  )
-
-  const active = groups.map((g) => ({ g, list: comps.filter((c) => groupOf(c.type).id === g.id) })).filter((x) => x.list.length)
+  function move(id: string, dir: -1 | 1) {
+    api.update((d) => {
+      const arr = [...d.components]
+      const i = arr.findIndex((c) => c.id === id)
+      const j = i + dir
+      if (j < 0 || j >= arr.length) return d
+      ;[arr[i], arr[j]] = [arr[j], arr[i]]
+      return { ...d, components: arr }
+    })
+  }
+  function duplicate(c: StudioComponent) {
+    const copy = { ...structuredClone(c), id: uid(), name: `${c.name} copy` }
+    api.update((d) => ({ ...d, components: [...d.components, copy] }))
+  }
+  const act = 'grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-surface hover:text-ink'
 
   return (
     <div className="p-4">
-      <h2 className="text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Customer journey</h2>
-      <ul className="mt-2 space-y-0.5">
-        {pageRow('welcome', 1, '👋', 'Welcome page', doc.landing.enabled ? 'On · customers start here' : 'Off · the link opens the website', <Switch on={doc.landing.enabled} onChange={setLanding} label="Show the welcome page" />)}
-        {pageRow('website', 2, '🌐', 'Website', `${designs} design${designs > 1 ? 's' : ''} · ${onCount} widget${onCount === 1 ? '' : 's'} on top`)}
-        {pageRow('pricing', 3, '💳', 'Pricing and checkout', doc.landing.enabled ? `${doc.landing.addons.length} add-on${doc.landing.addons.length === 1 ? '' : 's'} · live receipt` : 'Part of the welcome page, which is off')}
-      </ul>
-
-      <h2 className="mt-5 text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Always available</h2>
+      <h2 className="text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Always available</h2>
       <ul className="mt-2 space-y-1.5">
         <li className={cn('flex items-center gap-3 rounded-md border px-2.5 py-2', doc.hub.enabled ? 'border-action/30 bg-selected/40' : 'border-line')}>
           <button onClick={() => onPick(HUB_ID)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
@@ -99,7 +92,9 @@ export function Outline({ api, onPick, onTry, onPage, page }: { api: StudioApi; 
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-[13px] font-semibold text-ink">Next Step button</span>
-              <span className={cn('block truncate text-[11px]', doc.hub.action.kind === 'none' ? 'text-yellow-ink' : 'text-ink-2')}>{actionSummary(doc.hub.action, comps)}</span>
+              <span className={cn('block truncate text-[11px]', doc.hub.action.kind === 'none' ? 'text-yellow-ink' : 'text-ink-2')}>
+                {comps.filter((c) => c.inHub).length} inside · {actionSummary(doc.hub.action, comps)}
+              </span>
             </span>
           </button>
           <Switch on={doc.hub.enabled} onChange={(enabled) => api.update((d) => ({ ...d, hub: { ...d.hub, enabled } }))} label="Show the Next Step button" />
@@ -110,48 +105,76 @@ export function Outline({ api, onPick, onTry, onPage, page }: { api: StudioApi; 
               <MonitorSmartphone size={15} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px] font-semibold text-ink">Customer toolbar</span>
-              <span className="block truncate text-[11px] text-ink-2">{doc.bar.enabled ? `Designs, compare and comment · ${doc.bar.position === 'widget' ? 'inside Next Step' : `on the ${doc.bar.position}`}` : 'Off'}</span>
+              <span className="block text-[13px] font-semibold text-ink">Designs and customer toolbar</span>
+              <span className="block truncate text-[11px] text-ink-2">
+                {designs} design{designs > 1 ? 's' : ''}
+                {doc.compareUrl.trim() ? ' + current site' : ''} · toolbar {doc.bar.enabled ? 'on' : 'off'}
+              </span>
             </span>
             <ChevronRight size={14} className="shrink-0 text-ink-3" />
           </button>
         </li>
       </ul>
 
-      <h2 className="mt-5 text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Widgets on the website</h2>
-      {active.length === 0 ? (
+      <div className="mt-5 flex items-baseline justify-between">
+        <h2 className="text-[11px] font-semibold tracking-wider text-ink-2 uppercase">On the website</h2>
+        {list.length > 1 && <span className="text-[11px] text-ink-3">Top of the list sits on top</span>}
+      </div>
+      {auto > (doc.rules.maxAuto) && (
+        <p className="mt-2 rounded-md bg-[#FEF7E0] px-3 py-2 text-[12px] text-[#7A4F01]">
+          {auto} popups open by themselves. Customers see at most {doc.rules.maxAuto} per visit, so the rest wait. Set the limit in Theme.
+        </p>
+      )}
+      {list.length === 0 ? (
         <div className="mt-2 rounded-md border border-dashed border-line-strong p-4 text-center">
           <p className="text-2xl" aria-hidden>✨</p>
           <p className="mt-1 text-[13px] font-semibold text-ink">No widgets yet</p>
           <p className="mt-0.5 text-xs text-ink-2">Pick one on the left, like a countdown or a spin wheel. Click it or drag it onto the website.</p>
         </div>
       ) : (
-        active.map(({ g, list }) => (
-          <section key={g.id} className="mt-3">
-            <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
-              <span aria-hidden>{g.emoji}</span> {g.label}
-            </h3>
-            <ul className="mt-1 space-y-0.5">
-              {list.map((c) => {
-                const [text, warn] = note(c)
-                return (
-                  <li key={c.id} className="group flex items-center gap-1.5 rounded-md pr-1 hover:bg-hover">
-                    <button onClick={() => onPick(c.id)} className={cn('flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left', !c.enabled && 'opacity-55')}>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium text-ink">{c.name}</span>
-                        <span className={cn('block truncate text-[11px]', warn ? 'text-yellow-ink' : 'text-ink-2')}>{text}</span>
-                      </span>
-                    </button>
-                    <button onClick={() => onTry(c.id)} title="Try it" aria-label={`Try ${c.name}`} className="grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-surface hover:text-action focus:opacity-100">
-                      <Play size={13} />
-                    </button>
-                    <Switch on={c.enabled} onChange={(enabled) => api.updateComponent(c.id, { enabled })} label={c.enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`} />
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        ))
+        <ul className="mt-2 space-y-0.5">
+          {list.map((c, i) => {
+            const [text, warn] = note(c)
+            const g = groupOf(c.type)
+            return (
+              <li key={c.id} className="group rounded-md hover:bg-hover">
+                <div className="flex items-center gap-2 pr-1">
+                  <button onClick={() => onPick(c.id)} className={cn('flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-1.5 text-left', !c.enabled && 'opacity-55')}>
+                    <span className="grid size-8 shrink-0 place-items-center rounded-md bg-app text-[15px]" title={g.label} aria-hidden>
+                      {g.emoji}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium text-ink">{c.name}</span>
+                      <span className={cn('block truncate text-[11px]', warn ? 'text-yellow-ink' : 'text-ink-2')}>{text}</span>
+                    </span>
+                  </button>
+                  <Switch on={c.enabled} onChange={(enabled) => api.updateComponent(c.id, { enabled })} label={c.enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`} />
+                </div>
+                <div className="hidden items-center gap-0.5 pb-1 pl-11 group-focus-within:flex group-hover:flex">
+                  <button onClick={() => onTry(c.id)} title="Try it like a customer" aria-label={`Try ${c.name}`} className={act}>
+                    <Play size={13} />
+                  </button>
+                  <button onClick={() => move(c.id, 1)} disabled={i === 0} title="Move up (in front)" aria-label="Move up" className={cn(act, 'disabled:opacity-30')}>
+                    <ArrowUp size={14} />
+                  </button>
+                  <button onClick={() => move(c.id, -1)} disabled={i === list.length - 1} title="Move down (behind)" aria-label="Move down" className={cn(act, 'disabled:opacity-30')}>
+                    <ArrowDown size={14} />
+                  </button>
+                  <button onClick={() => duplicate(c)} title="Duplicate" aria-label="Duplicate" className={act}>
+                    <Copy size={13} />
+                  </button>
+                  <button onClick={() => api.updateComponent(c.id, { inHub: !c.inHub })} title={c.inHub ? 'Remove from Next Step' : 'Put in Next Step'} aria-label={c.inHub ? 'Remove from Next Step' : 'Put in Next Step'} className={cn(act, c.inHub && 'text-action')}>
+                    <SquareArrowRight size={14} />
+                  </button>
+                  <span className="flex-1" />
+                  <button onClick={() => api.update((d) => ({ ...d, components: d.components.filter((x) => x.id !== c.id) }))} title="Delete" aria-label={`Delete ${c.name}`} className={cn(act, 'hover:text-red-ink')}>
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
       )}
     </div>
   )
