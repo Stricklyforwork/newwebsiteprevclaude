@@ -1,6 +1,7 @@
 import { ArrowLeft, Check, FolderKanban, Globe, Mail, MessageSquareText, Plus, Tag, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { PromptHistory, PromptWriter } from '../prompts/PromptWriter'
 import { ColorField, LogoField, fieldCls } from '../components/BrandingFields'
 import { ContactDialog } from '../components/ContactDialog'
 import { ResponseList } from '../components/ResponseList'
@@ -18,20 +19,22 @@ import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { ContactList } from './Contacts'
 import { ProjectTable } from './Projects'
 
-const tabs = ['Overview', 'Projects', 'Contacts', 'Feedback', 'Activity', 'Brand kit'] as const
+const tabs = ['Overview', 'Projects', 'Prompts', 'Contacts', 'Feedback', 'Activity', 'Brand kit'] as const
 type Tab = (typeof tabs)[number]
 
 export function BrandDetail() {
   const { brandId = '' } = useParams()
-  const { current } = useWorkspace()
+  const { current, isPlatformAdmin } = useWorkspace()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const [promptTick, setPromptTick] = useState(0)
   const wsId = current?.id
   const brand = useAsync(() => getBrand(brandId), [brandId])
   const projects = useAsync(() => (wsId ? listProjects(wsId, brandId) : Promise.resolve([])), [wsId, brandId])
   const stats = useAsync(() => (wsId ? getStats(wsId) : Promise.resolve<Record<string, PreviewStats>>({})), [wsId])
   const contacts = useAsync(() => (wsId ? listContacts(wsId, brandId) : Promise.resolve([])), [wsId, brandId])
   const responses = useAsync(() => (wsId ? listResponses(wsId, { withViews: true, limit: 500 }).then((l) => l.filter((r) => r.preview?.project?.brand?.id === brandId)) : Promise.resolve([])), [wsId, brandId])
-  const [tab, setTab] = useState<Tab>('Overview')
+  const [tab, setTab] = useState<Tab>(() => (tabs as readonly string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'Overview')
   const [contactOpen, setContactOpen] = useState(false)
 
   const b = brand.data
@@ -175,6 +178,17 @@ export function BrandDetail() {
           )}
         </Card>
       )}
+      {tab === 'Prompts' &&
+        (current?.plan === 'prompt_studio' || isPlatformAdmin ? (
+          <div className="space-y-8">
+            <Card className="p-5">
+              <PromptWriter brand={b} onDone={() => setPromptTick((t) => t + 1)} />
+            </Card>
+            <PromptHistory brandId={b.id} tick={promptTick} />
+          </div>
+        ) : (
+          <EmptyState icon={FolderKanban} title="Our team builds your websites" body="Your plan includes done-for-you websites. Writing your own prompts is part of the Prompt Studio plan." />
+        ))}
       {tab === 'Brand kit' && <BrandKit brand={b} onSaved={brand.reload} />}
 
       <ContactDialog

@@ -4,7 +4,7 @@ const now = Date.now()
 const ago = (h: number) => new Date(now - h * 3600_000).toISOString()
 
 export const demoWorkspaces: WorkspaceRow[] = [
-  { id: 'ws-1', name: 'Rivera Web Studio', owner_id: 'demo-user', logo_url: null, created_at: ago(500), updated_at: ago(500) },
+  { id: 'ws-1', name: 'Rivera Web Studio', owner_id: 'demo-user', logo_url: null, billing_status: 'paid', plan: 'prompt_studio', prompt_guide: '', created_at: ago(500), updated_at: ago(500) },
   { id: 'ws-2', name: 'Side Projects', owner_id: 'demo-user', logo_url: null, brand_color: null, show_splash: true, created_at: ago(400), updated_at: ago(400) },
 ]
 

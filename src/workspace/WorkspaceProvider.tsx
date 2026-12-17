@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useAuth } from '../auth/AuthProvider'
+import { amPlatformAdmin } from '../data/api'
 import { demoWorkspaces } from '../data/demo'
 import type { WorkspaceRow } from '../lib/database.types'
 import { readPref, writePref } from '../lib/storage'
@@ -10,6 +11,8 @@ type WorkspaceState = {
   current: WorkspaceRow | null
   loading: boolean
   error: string | null
+  /** True only for the people who run New Website Preview itself. */
+  isPlatformAdmin: boolean
   select: (id: string) => void
   reload: () => void
 }
@@ -23,6 +26,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
+  const [isPlatformAdmin, setAdmin] = useState(false)
+
+  useEffect(() => {
+    if (!user) return
+    let live = true
+    amPlatformAdmin().then((v) => live && setAdmin(v))
+    return () => {
+      live = false
+    }
+  }, [user])
 
   useEffect(() => {
     let cancelled = false
@@ -42,6 +55,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           const { data, error } = await supabase.from('workspaces').select('*').order('created_at')
           if (error) throw error
           rows = data
+          // Admins can read every agency. Keep their own agency first.
+          rows = [...rows].sort((a, b) => Number(b.owner_id === user.id) - Number(a.owner_id === user.id))
         }
         if (!cancelled) setWorkspaces(rows)
       } catch (e) {
@@ -61,11 +76,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     writePref('workspace', id)
   }, [])
 
-  const current = workspaces.find((w) => w.id === currentId) ?? workspaces[0] ?? null
+  const current = workspaces.find((w) => w.id === currentId) ?? workspaces.find((w) => w.owner_id === user?.id) ?? workspaces[0] ?? null
 
   const value = useMemo(
-    () => ({ workspaces, current, loading, error, select, reload: () => setTick((t) => t + 1) }),
-    [workspaces, current, loading, error, select],
+    () => ({ workspaces, current, loading, error, isPlatformAdmin, select, reload: () => setTick((t) => t + 1) }),
+    [workspaces, current, loading, error, isPlatformAdmin, select],
   )
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
 }

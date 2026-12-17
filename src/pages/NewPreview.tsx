@@ -3,7 +3,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { Field } from '../components/ui/Field'
-import { createPreview, inspectUrl, listBrands, type SiteInfo } from '../data/api'
+import { Segmented } from '../components/ui/Segmented'
+import { createBrand, createPreview, inspectUrl, listBrands, type SiteInfo } from '../data/api'
+import type { BrandRow } from '../lib/database.types'
+import { PromptWriter } from '../prompts/PromptWriter'
 import { cn } from '../lib/cn'
 import { hostOf, normalizeUrl, suggestBrandName } from '../lib/url'
 import { useAsync } from '../lib/useAsync'
@@ -41,11 +44,13 @@ export function StepIndicator({ active, compact, nowrap }: { active: number; com
 const NEW_BRAND = '__new__'
 
 export function NewPreview() {
-  const { current } = useWorkspace()
+  const { current, isPlatformAdmin } = useWorkspace()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const wsId = current?.id
   const brands = useAsync(() => (wsId ? listBrands(wsId) : Promise.resolve([])), [wsId])
+  const canPrompt = current?.plan === 'prompt_studio' || isPlatformAdmin
+  const [mode, setMode] = useState<'url' | 'prompts'>(params.get('mode') === 'prompts' ? 'prompts' : 'url')
 
   const [url, setUrl] = useState(params.get('url') ?? '')
   const [brandId, setBrandId] = useState(params.get('brand') ?? NEW_BRAND)
@@ -115,8 +120,41 @@ export function NewPreview() {
     }
   }
 
+  const modeSwitch = canPrompt && (
+    <div className="mb-6 flex justify-center">
+      <Segmented<'url' | 'prompts'>
+        label="Do you have the website yet?"
+        value={mode}
+        options={[
+          ['url', 'I have the website'],
+          ['prompts', 'Write prompts first'],
+        ]}
+        onChange={setMode}
+      />
+    </div>
+  )
+
+  if (mode === 'prompts' && canPrompt && wsId)
+    return (
+      <div className="mx-auto flex min-h-full max-w-5xl flex-col px-4 py-10">
+        {modeSwitch}
+        <PromptFlow
+          workspaceId={wsId}
+          brands={brands.data ?? []}
+          initialBrand={params.get('brand')}
+          onBack={() => setMode('url')}
+          onBuilt={(id) => {
+            setBrandId(id)
+            brands.reload()
+            setMode('url')
+          }}
+        />
+      </div>
+    )
+
   return (
     <div className="mx-auto flex min-h-full max-w-2xl flex-col px-4 py-10">
+      {modeSwitch}
       <StepIndicator active={0} />
       <form onSubmit={submit} className="mt-8 rounded-lg border border-line bg-surface p-6 shadow-card sm:p-8">
         <h1 className="text-page">Create a new website preview</h1>
@@ -217,5 +255,90 @@ function SiteCheck({ checking, site }: { checking: boolean; site: SiteInfo | nul
     <p className="mt-2 flex items-center gap-1.5 text-xs text-green-ink">
       <CheckCircle2 size={14} /> {site.embeddable ? 'Ready to preview.' : site.reason ?? 'Looks reachable.'} {site.title ? `“${site.title}”` : ''}
     </p>
+  )
+}
+
+/** Step one of the prompt path: which business. Then the writer takes over. */
+function PromptFlow({ workspaceId, brands, initialBrand, onBack, onBuilt }: { workspaceId: string; brands: BrandRow[]; initialBrand: string | null; onBack: () => void; onBuilt: (brandId: string) => void }) {
+  const [pick, setPick] = useState(initialBrand ?? NEW_BRAND)
+  const [name, setName] = useState('')
+  const [site, setSite] = useState('')
+  const [brand, setBrand] = useState<BrandRow | null>(null)
+  const [done, setDone] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function next(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    if (pick !== NEW_BRAND) {
+      const b = brands.find((x) => x.id === pick)
+      if (b) setBrand(b)
+      return
+    }
+    if (!name.trim()) {
+      setError('Enter the business name.')
+      return
+    }
+    setBusy(true)
+    try {
+      setBrand(await createBrand(workspaceId, name.trim(), normalizeUrl(site) ?? undefined))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the business')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (brand)
+    return (
+      <div className="rounded-lg border border-line bg-surface p-6 shadow-card sm:p-8">
+        <p className="text-xs font-medium text-ink-2">Writing prompts for</p>
+        <h1 className="text-page">{brand.name}</h1>
+        <div className="mt-6">
+          <PromptWriter brand={brand} onBack={() => setBrand(null)} onDone={() => setDone(true)} />
+        </div>
+        {done && (
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-sm bg-[#E6F4EA] px-4 py-3">
+            <p className="text-sm text-[#137333]">Copy a prompt into Lovable or your builder. When the site is live, come back and paste its URL.</p>
+            <Button onClick={() => onBuilt(brand.id)}>
+              I built it. Add the website <ArrowRight size={16} />
+            </Button>
+          </div>
+        )}
+      </div>
+    )
+
+  return (
+    <form onSubmit={next} className="mx-auto w-full max-w-2xl rounded-lg border border-line bg-surface p-6 shadow-card sm:p-8">
+      <h1 className="text-page">Which business is this for?</h1>
+      <p className="mt-2 text-[15px] text-ink-2">We read their current website and write three prompts for your website builder.</p>
+      <label htmlFor="pbrand" className="mt-6 mb-1.5 block text-[13px] font-medium">
+        Brand
+      </label>
+      <select id="pbrand" value={pick} onChange={(e) => setPick(e.target.value)} className="h-10 w-full rounded-sm border border-line bg-surface px-3 text-[15px] focus:border-action focus:outline-none">
+        <option value={NEW_BRAND}>+ New brand</option>
+        {brands.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name}
+          </option>
+        ))}
+      </select>
+      {pick === NEW_BRAND && (
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Field label="Business name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Diamond & Jewelry Gallery" />
+          <Field label="Their current website" value={site} onChange={(e) => setSite(e.target.value)} placeholder="Optional" inputMode="url" />
+        </div>
+      )}
+      {error && <p role="alert" className="mt-4 rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
+      <div className="mt-6 flex items-center justify-between gap-3">
+        <Button variant="ghost" onClick={onBack}>
+          Back
+        </Button>
+        <Button type="submit" disabled={busy}>
+          {busy && <Loader2 size={16} className="animate-spin" />} Continue <ArrowRight size={16} />
+        </Button>
+      </div>
+    </form>
   )
 }

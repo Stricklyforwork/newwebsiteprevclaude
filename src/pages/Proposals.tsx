@@ -1,5 +1,5 @@
 import { Copy, FileSignature, Mail, Pencil, Plus, Trash2, X } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -58,7 +58,7 @@ function asText(p: Proposal): string {
   ].join('\n')
 }
 
-export function Proposals() {
+export function Proposals({ toggle }: { toggle?: ReactNode }) {
   const { current } = useWorkspace()
   const wsId = current?.id
   const proposals = useAsync(() => (wsId ? listProposals(wsId) : Promise.resolve([])), [wsId])
@@ -92,7 +92,8 @@ export function Proposals() {
 
   return (
     <Page>
-      <PageHeader title="Proposals" summary="Quotes, negotiations and approvals." actions={create} />
+      <PageHeader title="Proposals & orders" summary="Quotes you sent and the work customers said yes to." actions={create} />
+      {toggle && <div className="mt-4">{toggle}</div>}
       <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         {[
           ['Open proposals', open.length, sum(open)],

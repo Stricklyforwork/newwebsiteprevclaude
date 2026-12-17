@@ -4,6 +4,7 @@
  */
 import { priceSummary } from '../lib/pricing'
 import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow, PresenceRow, SavedComponentRow, SavedKind, TaskRow, WorkspaceRow } from '../lib/database.types'
+import type { AdminAgencyRow, BillingStatus, AgencyPlan, BrandPromptRow, FoundationRow, PromptRunRow, StyleGuideRow } from '../lib/database.types'
 import { SUPABASE_KEY, SUPABASE_URL } from '../lib/env'
 import { DEMO_MODE } from '../lib/env'
 import { supabase } from '../lib/supabase'
@@ -1029,4 +1030,165 @@ export async function findSharedPreviews(query: string, place?: string): Promise
   } catch {
     return { status: 'error' }
   }
+}
+
+/* ---------- Platform admin, prompts and style guides ---------- */
+
+
+const demoPrompt = {
+  foundation: [
+    { id: 'f-1', body: 'You write prompts for website builders like Lovable. Every site is mobile first, loads fast, and leads with one clear call to action. Use the business name, city and real services. Never invent reviews, awards or prices.', note: 'Starter version', created_by: 'demo-user', created_at: new Date(Date.now() - 86400000).toISOString() },
+  ] as FoundationRow[],
+  styles: [
+    ['Barbershops', 'Classic and bold'],
+    ['Jewelry', 'Quiet luxury'],
+    ['Home services', 'Trusted local pro'],
+    ['Lawyers', 'Calm authority'],
+    ['Clinics', 'Clean and caring'],
+    ['Restaurants', 'Appetite first'],
+  ].map(([industry, name], i) => ({ id: `sg-${i}`, industry, name, body: `${name} look for ${industry.toLowerCase()}.`, tags: [], archived: false, created_at: nowIso(), updated_at: nowIso() })) as StyleGuideRow[],
+  runs: [] as PromptRunRow[],
+  prompts: [] as BrandPromptRow[],
+}
+
+export async function amPlatformAdmin(): Promise<boolean> {
+  if (!supabase) return true
+  const { data, error } = await supabase.rpc('am_platform_admin')
+  if (error) return false
+  return !!data
+}
+
+export async function adminAgencies(): Promise<AdminAgencyRow[]> {
+  if (!supabase) {
+    await wait()
+    return demoWorkspaces.map((w, i) => ({
+      id: w.id, name: w.name, logo_url: null, billing_status: (i ? 'pending' : 'paid') as BillingStatus, plan: (i ? 'standard' : 'prompt_studio') as AgencyPlan, pitch_limit: null, created_at: w.created_at,
+      owner_name: 'Alex Rivera', users: i ? 1 : 3, salespeople: i ? 0 : 2, brands: i ? 0 : demo.brands.length, projects: i ? 0 : demo.projects.length, previews: i ? 0 : demo.previews.length, prompt_runs_month: demoPrompt.runs.length, last_activity: nowIso(),
+    }))
+  }
+  const { data, error } = await supabase.rpc('admin_agencies')
+  fail(error)
+  return (data ?? []) as AdminAgencyRow[]
+}
+
+export async function setAgencyBilling(id: string, patch: { billing_status?: BillingStatus; plan?: AgencyPlan }) {
+  if (!supabase) {
+    const w = demoWorkspaces.find((x) => x.id === id)
+    if (w) Object.assign(w, patch)
+    return
+  }
+  const { error } = await supabase.from('workspaces').update(patch).eq('id', id)
+  fail(error)
+}
+
+export async function savePromptGuide(workspaceId: string, text: string) {
+  if (!supabase) {
+    const w = demoWorkspaces.find((x) => x.id === workspaceId)
+    if (w) w.prompt_guide = text
+    return
+  }
+  const { error } = await supabase.from('workspaces').update({ prompt_guide: text }).eq('id', workspaceId)
+  fail(error)
+}
+
+export async function listFoundation(): Promise<FoundationRow[]> {
+  if (!supabase) return [...demoPrompt.foundation].reverse()
+  const { data, error } = await supabase.from('prompt_foundation').select('*').order('created_at', { ascending: false }).limit(50)
+  fail(error)
+  return data ?? []
+}
+
+export async function addFoundation(body: string, note: string) {
+  if (!supabase) {
+    demoPrompt.foundation.push({ id: slug(), body, note: note || null, created_by: 'demo-user', created_at: nowIso() })
+    return
+  }
+  const { error } = await supabase.from('prompt_foundation').insert({ body, note: note || null, created_by: await userId() })
+  fail(error)
+}
+
+export async function listStyleGuides(includeArchived = false): Promise<StyleGuideRow[]> {
+  if (!supabase) return demoPrompt.styles.filter((s) => includeArchived || !s.archived)
+  let q = supabase.from('style_guides').select('*').order('industry').order('name')
+  if (!includeArchived) q = q.eq('archived', false)
+  const { data, error } = await q
+  fail(error)
+  return data ?? []
+}
+
+export async function saveStyleGuide(input: Pick<StyleGuideRow, 'industry' | 'name' | 'body'> & { archived?: boolean }, id?: string) {
+  if (!supabase) {
+    if (id) Object.assign(demoPrompt.styles.find((s) => s.id === id) ?? {}, input, { updated_at: nowIso() })
+    else demoPrompt.styles.push({ id: slug(), tags: [], archived: false, created_at: nowIso(), updated_at: nowIso(), ...input })
+    return
+  }
+  const { error } = id ? await supabase.from('style_guides').update(input).eq('id', id) : await supabase.from('style_guides').insert(input)
+  fail(error)
+}
+
+export type PromptRunResult = { run: PromptRunRow; prompts: BrandPromptRow[] }
+
+/** Starts a prompt run. Returns the run id, or throws with a readable message. */
+export async function startPromptRun(input: { brandId: string; styleGuideId: string | null; websiteUrl: string | null; notes: string }): Promise<string> {
+  if (!supabase) {
+    const id = slug()
+    const run: PromptRunRow = { id, workspace_id: 'ws-1', brand_id: input.brandId, status: 'running', error: null, style_guide_id: input.styleGuideId, site_url: input.websiteUrl, notes: input.notes, created_by: 'demo-user', created_at: nowIso(), finished_at: null }
+    demoPrompt.runs.unshift(run)
+    setTimeout(() => {
+      const brand = demo.brands.find((b) => b.id === input.brandId)
+      const name = brand?.name ?? 'the business'
+      const style = demoPrompt.styles.find((s) => s.id === input.styleGuideId)
+      const dirs: Array<[BrandPromptRow['variant'], string, string]> = [
+        ['A', 'Close to the style guide', 'Follow the style guide closely.'],
+        ['B', 'Pushes the style further', 'Take the style guide further with bigger photos and bolder type.'],
+        ['C', 'A bolder direction', 'Try a fresh creative direction that still fits the industry.'],
+      ]
+      for (const [variant, title, line] of dirs)
+        demoPrompt.prompts.unshift({
+          id: slug(), workspace_id: 'ws-1', brand_id: input.brandId, run_id: id, variant, title, style_guide_id: input.styleGuideId, site_url: input.websiteUrl, brief: `${name} is a local business. This is a demo brief.`, created_by: 'demo-user', created_at: nowIso(),
+          body: `Build a modern, mobile-first website for ${name}${brand?.city ? ` in ${brand.city}` : ''}.\n\nStyle: ${style ? `${style.industry}, ${style.name}` : 'Fits the industry'}. ${line}\n\nPages: Home, Services, About, Contact. Lead with one clear call to action on every page.\n\n(Demo text. The real writer reads the website and uses your foundation prompt.)`,
+        })
+      run.status = 'done'
+      run.finished_at = nowIso()
+    }, 2500)
+    return id
+  }
+  const { data, error } = await supabase.functions.invoke('write-prompts', { body: input })
+  if (error) {
+    let message = error.message
+    try {
+      const body = await (error as { context?: Response }).context?.json()
+      if (body?.error) message = body.error
+    } catch {
+      /* keep the default message */
+    }
+    throw new Error(message)
+  }
+  return (data as { runId: string }).runId
+}
+
+export async function getPromptRun(runId: string): Promise<PromptRunResult | null> {
+  if (!supabase) {
+    const run = demoPrompt.runs.find((r) => r.id === runId)
+    return run ? { run: { ...run }, prompts: demoPrompt.prompts.filter((p) => p.run_id === runId).sort((a, b) => a.variant.localeCompare(b.variant)) } : null
+  }
+  const [{ data: run, error }, { data: prompts }] = await Promise.all([
+    supabase.from('prompt_runs').select('*').eq('id', runId).maybeSingle(),
+    supabase.from('brand_prompts').select('*').eq('run_id', runId).order('variant'),
+  ])
+  fail(error)
+  return run ? { run, prompts: prompts ?? [] } : null
+}
+
+/** Every run for a brand, newest first, with its prompts. */
+export async function listBrandPromptRuns(brandId: string): Promise<PromptRunResult[]> {
+  if (!supabase) {
+    return demoPrompt.runs.filter((r) => r.brand_id === brandId).map((run) => ({ run: { ...run }, prompts: demoPrompt.prompts.filter((p) => p.run_id === run.id).sort((a, b) => a.variant.localeCompare(b.variant)) }))
+  }
+  const [{ data: runs, error }, { data: prompts }] = await Promise.all([
+    supabase.from('prompt_runs').select('*').eq('brand_id', brandId).order('created_at', { ascending: false }).limit(20),
+    supabase.from('brand_prompts').select('*').eq('brand_id', brandId).order('variant').limit(200),
+  ])
+  fail(error)
+  return (runs ?? []).map((run) => ({ run, prompts: (prompts ?? []).filter((p) => p.run_id === run.id) }))
 }

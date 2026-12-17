@@ -1,5 +1,6 @@
-import { BadgePercent, FormInput } from 'lucide-react'
+import { BadgePercent } from 'lucide-react'
 import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { Admin } from './admin/Admin'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { SetNewPasswordScreen } from './auth/SetPassword'
 import { Home } from './pages/Home'
@@ -13,10 +14,12 @@ import { CustomerPreview } from './pages/CustomerPreview'
 import { Analytics } from './pages/Analytics'
 import { Dashboard } from './pages/Dashboard'
 import { Feedback } from './pages/Feedback'
-import { Orders } from './pages/Orders'
+import { Deals } from './pages/Deals'
+import { LibraryPage } from './pages/Library'
+import { PromptGuide } from './pages/PromptGuide'
+import { Tasks } from './pages/Tasks'
 import { PreviewManager } from './pages/PreviewManager'
 import { Products } from './pages/Products'
-import { Proposals } from './pages/Proposals'
 import { SavedLibrary } from './pages/SavedLibrary'
 import { SharedPreview } from './pages/SharedPreview'
 import { NewPreview } from './pages/NewPreview'
@@ -28,13 +31,8 @@ import { SignIn } from './pages/SignIn'
 import { StudioLayout } from './studio/StudioLayout'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider'
 
-const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/orders', '/forms', '/offers'])
+const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/tasks', '/prompt-guide', '/library', '/offers', '/admin/agencies'])
 
-const formsConfig = {
-  kind: 'form' as const, title: 'Forms & Embeds', summary: 'Forms and external widgets for your previews.', noun: 'form', icon: FormInput, tone: '#4285F4',
-  categories: ['forms', 'embeds', 'feedback', 'communication'],
-  emptyBody: 'Build a contact form, a multi-step form, a calendar or an embed once. Then drop it into any preview from the Studio.',
-}
 const offersConfig = {
   kind: 'offer' as const, title: 'Offers', summary: 'Discounts, countdowns and games.', noun: 'offer', icon: BadgePercent, tone: '#FF6D00',
   categories: ['promotions', 'games'],
@@ -90,9 +88,15 @@ function AppRoutes() {
               <Route path="/previews/:previewId" element={<PreviewManager />} />
               <Route path="/feedback" element={<Feedback />} />
               <Route path="/products" element={<Products />} />
-              <Route path="/proposals" element={<Proposals />} />
-              <Route path="/orders" element={<Orders />} />
-              <Route path="/forms" element={<SavedLibrary key="form" config={formsConfig} />} />
+              <Route path="/proposals" element={<Deals />} />
+              <Route path="/orders" element={<Navigate to="/proposals?view=orders" replace />} />
+              <Route path="/tasks" element={<Tasks />} />
+              <Route path="/prompt-guide" element={<PromptGuide />} />
+              <Route path="/library" element={<LibraryPage />} />
+              <Route path="/forms" element={<Navigate to="/library" replace />} />
+              <Route path="/assets" element={<Navigate to="/library?view=files" replace />} />
+              <Route path="/admin" element={<Admin />} />
+              <Route path="/admin/:tab" element={<Admin />} />
               <Route path="/offers" element={<SavedLibrary key="offer" config={offersConfig} />} />
               <Route path="/analytics" element={<Analytics />} />
               <Route path="/contacts" element={<Contacts />} />

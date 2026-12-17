@@ -1,5 +1,5 @@
 import { ArrowLeft, Copy, Pencil, Play, Plus, Trash2, type LucideIcon } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Dialog } from '../components/ui/Dialog'
@@ -24,7 +24,7 @@ export const savedKindOf = (c: StudioComponent): SavedKind => (offerArchetypes.h
 type Config = { kind: SavedKind; title: string; summary: string; noun: string; icon: LucideIcon; tone: string; categories: string[]; emptyBody: string }
 
 /** Library of reusable components (forms and embeds, or offers) that drop into any preview from the Studio. */
-export function SavedLibrary({ config }: { config: Config }) {
+export function SavedLibrary({ config, toggle }: { config: Config; toggle?: ReactNode }) {
   const { current } = useWorkspace()
   const wsId = current?.id
   const { data, error, reload } = useAsync(() => (wsId ? listSaved(wsId, config.kind) : Promise.resolve([])), [wsId, config.kind])
@@ -56,6 +56,7 @@ export function SavedLibrary({ config }: { config: Config }) {
   return (
     <Page>
       <PageHeader title={config.title} summary={config.summary} actions={create} />
+      {toggle && <div className="mt-4">{toggle}</div>}
       {error && <p className="mt-6 rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
       {data === null ? (
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
