@@ -1,6 +1,7 @@
 // Stores images a customer attaches to feedback on a published preview.
 // Public on purpose (customers are not signed in), so it checks everything itself:
-// the share link must be published, at most 3 images, 2 MB each, real image bytes.
+// the share link must be published, at most 3 images, 2 MB each, real image bytes,
+// 40 images per preview per hour and 400 per preview in total.
 // Files go to the private "feedback-uploads" bucket under <workspace>/<preview>/.
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 
@@ -41,10 +42,13 @@ Deno.serve(async (req) => {
   const { data: preview } = await db.from('previews').select('id, workspace_id').eq('share_slug', slug).eq('status', 'published').maybeSingle()
   if (!preview) return json({ error: 'Preview not found' }, 404)
 
-  // Simple brake: no more than 30 screenshot responses per preview per hour.
-  const since = new Date(Date.now() - 3600_000).toISOString()
-  const { count } = await db.from('preview_responses').select('id', { count: 'exact', head: true }).eq('preview_id', preview.id).eq('kind', 'screenshot').gte('created_at', since)
-  if ((count ?? 0) >= 30) return json({ error: 'Too many uploads, try again later' }, 429)
+  // Brake on stored files, not on responses, so uploads without a response still count:
+  // at most 40 images per preview per hour and 400 in total.
+  const folder = `${preview.workspace_id}/${preview.id}`
+  const { data: stored } = await db.storage.from('feedback-uploads').list(folder, { limit: 1000, sortBy: { column: 'created_at', order: 'desc' } })
+  const hourAgo = Date.now() - 3600_000
+  const lastHour = (stored ?? []).filter((o) => o.created_at && Date.parse(o.created_at) > hourAgo).length
+  if ((stored?.length ?? 0) + files.length > 400 || lastHour + files.length > 40) return json({ error: 'Too many uploads, try again later' }, 429)
 
   const paths: string[] = []
   for (const f of files) {

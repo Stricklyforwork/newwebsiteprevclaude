@@ -10,6 +10,8 @@ export type StageMode = 'browse' | 'design' | 'feedback' | 'test' | 'customer'
 export type Device = 'desktop' | 'tablet' | 'mobile'
 
 export type StageResponse = { kind: Emitted; componentId: string; componentName: string; data: Record<string, string | number>; name?: string; email?: string; files?: File[] }
+/** False means the response was not saved and the visitor should try again. */
+export type Sent = Promise<boolean> | boolean | void
 
 export const DRAG_TYPE = 'application/x-nwp-component'
 
@@ -30,7 +32,7 @@ type Props = {
   libraryDragging?: boolean
   onEvent?: (text: string) => void
   /** Called when a visitor submits something in a live mode. */
-  onResponse?: (r: StageResponse) => void
+  onResponse?: (r: StageResponse) => Sent
   /** Extra rows in the Next Step widget (customer link). */
   hubExtras?: HubExtra[]
   /** Open one component right now (Try it). */
@@ -383,28 +385,56 @@ function Placed({
 /** Runs load, delay, exit-intent and button-opened triggers. */
 function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number, onEvent?: (t: string) => void, customer?: boolean) {
   const [visible, setVisible] = useState<Set<string>>(new Set())
-  // Customers see "first visit only" components once per browser
-  const comps = customer ? allComps.filter((c) => !c.firstVisitOnly || !readPref(`seen:${c.id}`, false)) : allComps
-  useEffect(() => {
-    if (customer) allComps.filter((c) => c.firstVisitOnly).forEach((c) => writePref(`seen:${c.id}`, true))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customer])
+  // Customers see "first visit only" components once per browser. The list of
+  // already-seen ids is read once, and an id is marked seen only after it shows.
+  const [seenBefore] = useState(() => new Set(customer ? allComps.filter((c) => c.firstVisitOnly && readPref(`seen:${c.id}`, false)).map((c) => c.id) : []))
+  const comps = allComps.filter((c) => !seenBefore.has(c.id))
+  const byId = useRef(new Map<string, StudioComponent>())
+  byId.current = new Map(comps.map((c) => [c.id, c]))
+  // One popup, drawer or sheet at a time. Others wait their turn.
+  const queue = useRef<string[]>([])
   const exited = useRef(false)
   const key = comps.map((c) => `${c.id}:${c.trigger}:${c.delay}`).join('|')
 
   useEffect(() => {
+    if (!customer) return
+    visible.forEach((id) => {
+      if (byId.current.get(id)?.firstVisitOnly) writePref(`seen:${id}`, true)
+    })
+  }, [visible, customer])
+
+  const isOverlay = (id: string) => overlayContainers.has(byId.current.get(id)?.container ?? '')
+  const show = useCallback((ids: string[]) => {
+    setVisible((v) => {
+      const n = new Set(v)
+      let busy = [...n].some(isOverlay)
+      for (const id of ids) {
+        if (n.has(id)) continue
+        if (isOverlay(id)) {
+          if (busy) {
+            if (!queue.current.includes(id)) queue.current.push(id)
+            continue
+          }
+          busy = true
+        }
+        n.add(id)
+      }
+      return n
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
     exited.current = false
-    if (!live) {
-      setVisible(new Set())
-      return
-    }
-    const now = new Set(comps.filter((c) => c.trigger === 'load').map((c) => c.id))
-    setVisible(now)
+    queue.current = []
+    setVisible(new Set())
+    if (!live) return
+    show(comps.filter((c) => c.trigger === 'load').map((c) => c.id))
     const timers = comps
       .filter((c) => c.trigger === 'delay')
       .map((c) =>
         window.setTimeout(() => {
-          setVisible((v) => new Set(v).add(c.id))
+          show([c.id])
           onEvent?.(`${c.name} appeared after ${c.delay}s`)
         }, Math.max(0, c.delay) * 1000),
       )
@@ -415,30 +445,40 @@ function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number,
   const open = useCallback(
     (id: string) => {
       setVisible((v) => new Set(v).add(id))
-      const c = comps.find((x) => x.id === id)
+      const c = byId.current.get(id)
       if (c) onEvent?.(`${c.name} opened by a button`)
     },
-    [comps, onEvent],
+    [onEvent],
   )
   const close = useCallback((id: string) => {
     setVisible((v) => {
       const n = new Set(v)
       n.delete(id)
+      if (isOverlay(id) && ![...n].some(isOverlay)) {
+        const next = queue.current.shift()
+        if (next) n.add(next)
+      }
       return n
     })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const exitIntent = useCallback(() => {
     if (!live || exited.current) return
     const ex = comps.filter((c) => c.trigger === 'exit')
     if (!ex.length) return
     exited.current = true
-    setVisible((v) => {
-      const n = new Set(v)
-      ex.forEach((c) => n.add(c.id))
-      return n
-    })
+    show(ex.map((c) => c.id))
     onEvent?.('Exit intent fired')
-  }, [comps, live, onEvent])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, live, onEvent])
+
+  // Phones have no mouse to leave the page. Leaving the tab counts as exit intent there.
+  useEffect(() => {
+    if (!live || !customer) return
+    const onHide = () => document.visibilityState === 'hidden' && exitIntent()
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [live, customer, exitIntent])
 
   return { visible, open, close, exitIntent }
 }

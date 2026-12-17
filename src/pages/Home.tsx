@@ -101,7 +101,7 @@ export function Home() {
                   <label htmlFor={placeId} className="block text-sm font-semibold text-[#202124]">
                     What city or state is the business in?
                   </label>
-                  <p className="mt-0.5 text-[13px] text-[#5F6368]">This keeps your preview private.</p>
+                  <p className="mt-0.5 text-[13px] text-[#5F6368]">A few businesses have a similar name. This helps us open the right one.</p>
                   <input
                     id={placeId}
                     value={place}

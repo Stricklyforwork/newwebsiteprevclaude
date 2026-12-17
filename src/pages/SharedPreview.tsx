@@ -68,10 +68,11 @@ export function SharedPreview() {
   const send = (r: Omit<Parameters<typeof recordResponse>[1], 'visitorId' | 'name' | 'email'>) =>
     recordResponse(slug, { ...r, visitorId: visitorId(), name: who.current.name || null, email: who.current.email || null })
 
-  async function onResponse(r: StageResponse) {
+  async function onResponse(r: StageResponse): Promise<boolean> {
     remember({ name: r.name, email: r.email })
     const images = r.files?.length ? await uploadFeedbackImages(slug, r.files) : []
-    send({ kind: r.kind, componentId: r.componentId, componentName: r.componentName, data: images.length ? { ...r.data, images } : r.data })
+    if (r.files?.length && !images.length) return false
+    return send({ kind: r.kind, componentId: r.componentId, componentName: r.componentName, data: images.length ? { ...r.data, images } : r.data })
   }
 
   function onComment(w: Who, message: string, pin?: Pin) {

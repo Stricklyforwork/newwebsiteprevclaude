@@ -278,10 +278,10 @@ function BrandKit({ brand, onSaved }: { brand: BrandRow; onSaved: () => void }) 
         {text('Website', 'website_url', 'example.com')}
         {text('Main contact email', 'contact_email', 'owner@example.com', 'email')}
         <div className="grid gap-4 sm:grid-cols-[1fr_120px]">
-          {text('City', 'city', 'Austin')}
-          {text('State', 'state', 'TX')}
+          {text('City (optional)', 'city', 'Austin')}
+          {text('State (optional)', 'state', 'TX')}
         </div>
-        <p className="-mt-2 text-xs text-ink-2">Customers who search your homepage by name must also give this city or state before a preview opens.</p>
+        <p className="-mt-2 text-xs text-ink-2">We fill these in from the website when we can. They help customers find their preview when two businesses share a name.</p>
         <label className="block text-[13px] font-medium text-ink">
           <span className="flex items-center gap-1.5">
             <Tag size={13} /> Standing offer
