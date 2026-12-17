@@ -1,7 +1,10 @@
 // Sends (or resends) one preview email through Resend.
 // Reads the email row with the caller's own session, so row level security
-// decides who may send. Without RESEND_API_KEY it answers { configured: false }
-// and the app falls back to the user's own mail app.
+// decides who may send. Only workspaces we approved may send (can_send_email),
+// at most 30 emails an hour and 200 a day per workspace. The link is built here
+// from the preview's own share name, never taken from the browser.
+// Without RESEND_API_KEY, or for a workspace not approved, it answers
+// { configured: false } and the app falls back to the user's own mail app.
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 
 const cors = {
@@ -21,14 +24,14 @@ Deno.serve(async (req) => {
   const auth = req.headers.get('Authorization')
   if (!auth) return json({ error: 'Sign in first' }, 401)
 
-  let body: { emailId?: string; link?: string }
+  let body: { emailId?: string }
   try {
     body = await req.json()
   } catch {
     return json({ error: 'Bad request' }, 400)
   }
-  const { emailId, link } = body
-  if (!emailId || !link || !/^https:\/\/[a-z0-9.-]+(\/[^\s#?]*)?(#\/p)?\/[a-z0-9-]{8,60}$/i.test(link) || link.length > 500) return json({ error: 'Missing email or link' }, 400)
+  const { emailId } = body
+  if (!emailId || !/^[0-9a-f-]{36}$/i.test(emailId)) return json({ error: 'Missing email' }, 400)
 
   const key = Deno.env.get('RESEND_API_KEY')
   const from = Deno.env.get('EMAIL_FROM')
@@ -39,6 +42,21 @@ Deno.serve(async (req) => {
   })
   const { data: email, error } = await db.from('preview_emails').select('*').eq('id', emailId).maybeSingle()
   if (error || !email) return json({ error: 'Email not found' }, 404)
+
+  const { data: allowed } = await db.rpc('can_send_email', { p_workspace_id: email.workspace_id })
+  if (allowed !== true) return json({ configured: false, reason: 'not_enabled' })
+
+  const { data: preview } = await db.from('previews').select('share_slug, status').eq('id', email.preview_id).maybeSingle()
+  if (!preview?.share_slug || preview.status !== 'published') return json({ error: 'Publish the preview first' }, 400)
+  const base = (Deno.env.get('APP_URL') || 'https://proposal.newwebsitepreview.com').replace(/\/+$/, '')
+  const link = `${base}/${preview.share_slug}`
+
+  const hourAgo = new Date(Date.now() - 3600_000).toISOString()
+  const dayAgo = new Date(Date.now() - 86_400_000).toISOString()
+  const sent = (since: string) =>
+    db.from('preview_emails').select('id', { count: 'exact', head: true }).eq('workspace_id', email.workspace_id).eq('status', 'sent').gte('last_sent_at', since)
+  const [{ count: hour }, { count: day }] = await Promise.all([sent(hourAgo), sent(dayAgo)])
+  if ((hour ?? 0) >= 30 || (day ?? 0) >= 200) return json({ configured: true, sent: false, error: 'Sending limit reached. Try again in an hour, or send the link from your own email.' })
 
   const { data: user } = await db.auth.getUser()
   const replyTo = user.user?.email

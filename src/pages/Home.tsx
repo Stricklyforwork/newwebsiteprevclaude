@@ -5,6 +5,8 @@ import { useAuth } from '../auth/AuthProvider'
 import { LogoMark } from '../components/ui/Logo'
 import { findSharedPreviews, type FoundPreview } from '../data/api'
 
+type Step = { kind: 'idle' } | { kind: 'verify'; error?: string } | { kind: 'pick'; previews: FoundPreview[] } | { kind: 'msg'; text: string }
+
 const features = [
   { icon: MousePointerClick, tint: '#E8F0FE', ink: '#185ABC', title: 'Click through your site', body: 'Your designer built a new website for you. Open it and look around like a visitor.' },
   { icon: MessageSquareText, tint: '#FEF7E0', ink: '#7A4D00', title: 'Point out changes', body: 'Click any spot and leave a note. Your designer gets it right away.' },
@@ -18,18 +20,33 @@ export function Home() {
   const inputId = useId()
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
-  const [results, setResults] = useState<FoundPreview[] | null>(null)
+  const placeId = useId()
+  const [place, setPlace] = useState('')
+  const [step, setStep] = useState<Step>({ kind: 'idle' })
 
   if (!loading && user && !demo) return <Navigate to="/dashboard" replace />
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (query.trim().length < 3) return setResults([])
+    if (busy) return
+    if (query.trim().length < 3) return setStep({ kind: 'msg', text: 'Type at least 3 characters.' })
+    const asking = step.kind === 'verify'
+    if (asking && place.trim().length < 2) return
     setBusy(true)
-    const found = await findSharedPreviews(query)
+    const r = await findSharedPreviews(query, asking ? place : undefined)
     setBusy(false)
-    if (found.length === 1) return navigate(`/p/${found[0].slug}`)
-    setResults(found)
+    if (r.status === 'found') {
+      if (r.previews.length === 1) return navigate(`/p/${r.previews[0].slug}`)
+      return setStep({ kind: 'pick', previews: r.previews })
+    }
+    if (r.status === 'verify') return setStep({ kind: 'verify' })
+    if (r.status === 'limited') return setStep({ kind: 'msg', text: 'Too many tries. Wait 15 minutes, or open the link in the email your designer sent you.' })
+    if (r.status === 'error') return setStep({ kind: 'msg', text: 'Something went wrong. Try again in a moment.' })
+    if (asking) return setStep({ kind: 'verify', error: "We couldn't confirm that location. Check the city or state, or open the link in your designer's email." })
+    setStep({
+      kind: 'msg',
+      text: `No preview found for "${query.trim()}". Try your website address, such as yourbusiness.com, or your business name. You can also use the link in your designer's email.`,
+    })
   }
 
   return (
@@ -63,7 +80,8 @@ export function Home() {
                   value={query}
                   onChange={(e) => {
                     setQuery(e.target.value)
-                    setResults(null)
+                    setStep({ kind: 'idle' })
+                    setPlace('')
                   }}
                   placeholder="yourbusiness.com"
                   autoComplete="organization"
@@ -73,20 +91,38 @@ export function Home() {
                 />
               </div>
               <button type="submit" disabled={busy} className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#185ABC] px-6 text-[15px] font-semibold text-white hover:bg-[#174EA6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#185ABC] disabled:cursor-wait">
-                {busy ? <Loader2 size={18} className="animate-spin" aria-label="Searching" /> : <>Open my preview <ArrowRight size={18} aria-hidden /></>}
+                {busy ? <Loader2 size={18} className="animate-spin" aria-label="Searching" /> : <>{step.kind === 'verify' ? 'Confirm' : 'Open my preview'} <ArrowRight size={18} aria-hidden /></>}
               </button>
             </div>
 
             <div aria-live="polite" className="mt-3">
-              {results && results.length === 0 && (
-                <p className="rounded-lg bg-[#FEF7E0] px-4 py-3 text-sm leading-5 text-[#7A4D00]">
-                  {query.trim().length < 3 ? 'Type at least 3 characters.' : `No preview found for "${query.trim()}". Try your full website address, such as yourbusiness.com, or your exact business name. You can also use the link in your designer's email.`}
-                </p>
+              {step.kind === 'verify' && (
+                <div className="rounded-lg border border-[#D2E3FC] bg-[#E8F0FE] p-4">
+                  <label htmlFor={placeId} className="block text-sm font-semibold text-[#202124]">
+                    What city or state is the business in?
+                  </label>
+                  <p className="mt-0.5 text-[13px] text-[#5F6368]">This keeps your preview private.</p>
+                  <input
+                    id={placeId}
+                    value={place}
+                    onChange={(e) => {
+                      setPlace(e.target.value)
+                      if (step.error) setStep({ kind: 'verify' })
+                    }}
+                    placeholder="Austin, TX"
+                    autoComplete="address-level2"
+                    autoFocus
+                    maxLength={120}
+                    className="mt-2 h-11 w-full rounded-md border border-[#DADCE0] bg-white px-3 text-base outline-none focus:border-[#185ABC] focus:ring-2 focus:ring-[#185ABC]/25"
+                  />
+                  {step.error && <p className="mt-2 text-sm leading-5 text-[#B3261E]">{step.error}</p>}
+                </div>
               )}
-              {results && results.length > 1 && (
+              {step.kind === 'msg' && <p className="rounded-lg bg-[#FEF7E0] px-4 py-3 text-sm leading-5 text-[#7A4D00]">{step.text}</p>}
+              {step.kind === 'pick' && (
                 <ul className="overflow-hidden rounded-xl border border-[#DADCE0] bg-white">
                   <li className="border-b border-[#E8EAED] bg-[#F8F9FA] px-4 py-2 text-xs font-medium text-[#5F6368]">Pick your preview</li>
-                  {results.map((r) => (
+                  {step.previews.map((r) => (
                     <li key={r.slug} className="border-b border-[#E8EAED] last:border-0">
                       <Link to={`/p/${r.slug}`} className="flex items-center gap-3 px-4 py-3 hover:bg-[#F1F3F4]">
                         <span className="min-w-0 flex-1">

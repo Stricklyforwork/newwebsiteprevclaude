@@ -50,6 +50,8 @@ export type BrandRow = {
   secondary_color?: string | null
   contact_email?: string | null
   offer?: string | null
+  city?: string | null
+  state?: string | null
   tags: string[]
   is_favorite: boolean
   notes: string | null
@@ -249,7 +251,8 @@ export type Database = {
         Returns: string
       }
       get_shared_preview: { Args: { p_slug: string }; Returns: Json }
-      find_shared_previews: { Args: { p_query: string }; Returns: { slug: string; brand_name: string; label: string; agency_name: string }[] }
+      find_shared_previews: { Args: { p_query: string; p_place?: string | null }; Returns: Json }
+      can_send_email: { Args: { p_workspace_id: string }; Returns: boolean }
       touch_preview_presence: { Args: { p_slug: string; p_visitor_id: string; p_visitor_name?: string | null; p_screen?: string | null; p_device?: string | null }; Returns: undefined }
       record_preview_response: {
         Args: {
