@@ -12,14 +12,14 @@ export function BrandVault({ brandId, workspaceId }: { brandId: string; workspac
   const login = useAsync(() => getBrandLogin(brandId).then((row) => ({ row })), [brandId])
   const log = useAsync(() => listVaultViews(brandId), [brandId])
   const [edit, setEdit] = useState(false)
-  const [form, setForm] = useState({ label: 'HighLevel', loginUrl: '', username: '', password: '' })
+  const [form, setForm] = useState({ label: 'HighLevel', loginUrl: '', username: '', password: '', studioUrl: '' })
   const [shown, setShown] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     const r = login.data?.row
-    if (r) setForm({ label: r.label, loginUrl: r.login_url ?? '', username: r.username ?? '', password: '' })
+    if (r) setForm({ label: r.label, loginUrl: r.login_url ?? '', username: r.username ?? '', password: '', studioUrl: r.studio_url ?? '' })
   }, [login.data])
 
   async function save() {
@@ -62,7 +62,7 @@ export function BrandVault({ brandId, workspaceId }: { brandId: string; workspac
           </span>
           <div>
             <h2 className="text-sm font-semibold">{l?.label ?? 'HighLevel'} login</h2>
-            <p className="text-xs text-ink-2">Encrypted. Only the owner, people they allow, and the build team see this.</p>
+            <p className="text-xs text-ink-2">Their AI Studio link and login. The password is encrypted. Only the owner, people they allow, and the build team see this.</p>
           </div>
         </div>
 
@@ -72,6 +72,7 @@ export function BrandVault({ brandId, workspaceId }: { brandId: string; workspac
           <div className="mt-4 space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
+              <Field label="AI Studio link" hint="Their white-labeled link to AI Studio. The Open AI Studio button on the Prompts tab uses it." value={form.studioUrl} onChange={(e) => setForm({ ...form, studioUrl: e.target.value })} placeholder="https://app.theiragency.com/..." className="sm:col-span-2" inputMode="url" />
               <Field label="Login page" value={form.loginUrl} onChange={(e) => setForm({ ...form, loginUrl: e.target.value })} placeholder="app.gohighlevel.com" />
               <Field label="Username or email" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" />
               <Field label={l?.secret_id ? 'New password (leave empty to keep)' : 'Password'} type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" />
@@ -89,6 +90,16 @@ export function BrandVault({ brandId, workspaceId }: { brandId: string; workspac
           </div>
         ) : (
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-[140px_1fr]">
+            <dt className="text-ink-2">AI Studio link</dt>
+            <dd className="truncate">
+              {l.studio_url ? (
+                <a href={l.studio_url} target="_blank" rel="noreferrer" className="text-action hover:underline">
+                  {l.studio_url}
+                </a>
+              ) : (
+                'Not set'
+              )}
+            </dd>
             <dt className="text-ink-2">Login page</dt>
             <dd>
               {l.login_url ? (

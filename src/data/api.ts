@@ -4,7 +4,7 @@
  */
 import { priceSummary } from '../lib/pricing'
 import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow, PresenceRow, SavedComponentRow, SavedKind, TaskRow, WorkspaceRow } from '../lib/database.types'
-import type { AdminAgencyRow, BillingStatus, AgencyPlan, BrandPromptRow, FoundationRow, PromptRunRow, StyleGuideRow } from '../lib/database.types'
+import type { AdminAgencyRow, BillingStatus, AgencyPlan, BrandPromptRow, FoundationRow, PromptRunRow, PromptTier, StyleGuideRow } from '../lib/database.types'
 import type { AdminBuildRow, BrandLoginRow, BuildRequestRow, BuildStatus, VaultViewRow } from '../lib/database.types'
 import { emptyDoc } from '../studio/model'
 import { SUPABASE_KEY, SUPABASE_URL } from '../lib/env'
@@ -1131,10 +1131,12 @@ export async function saveStyleGuide(input: Pick<StyleGuideRow, 'industry' | 'na
 export type PromptRunResult = { run: PromptRunRow; prompts: BrandPromptRow[] }
 
 /** Starts a prompt run. Returns the run id, or throws with a readable message. */
-export async function startPromptRun(input: { brandId: string; styleGuideId: string | null; websiteUrl: string | null; notes: string; imagePaths?: string[] }): Promise<string> {
+export async function startPromptRun(input: { brandId: string; styleGuideId: string | null; websiteUrl: string | null; notes: string; imagePaths?: string[]; tier?: PromptTier }): Promise<string> {
   if (!supabase) {
     const id = slug()
-    const run: PromptRunRow = { id, workspace_id: 'ws-1', brand_id: input.brandId, status: 'running', error: null, style_guide_id: input.styleGuideId, site_url: input.websiteUrl, notes: input.notes, created_by: 'demo-user', created_at: nowIso(), finished_at: null }
+    const tier = input.tier ?? 'standard'
+    const info = PROMPT_TIERS.find((t) => t.id === tier)!
+    const run: PromptRunRow = { id, workspace_id: 'ws-1', brand_id: input.brandId, status: 'running', error: null, tier, units: info.units, parts_expected: info.parts * 3, parts_done: 0, style_guide_id: input.styleGuideId, site_url: input.websiteUrl, notes: input.notes, created_by: 'demo-user', created_at: nowIso(), finished_at: null }
     demoPrompt.runs.unshift(run)
     setTimeout(() => {
       const brand = demo.brands.find((b) => b.id === input.brandId)
@@ -1151,8 +1153,12 @@ export async function startPromptRun(input: { brandId: string; styleGuideId: str
           body: `Build a modern, mobile-first website for ${name}${brand?.city ? ` in ${brand.city}` : ''}.\n\nStyle: ${style ? `${style.industry}, ${style.name}` : 'Fits the industry'}. ${line}\n\nPages: Home, Services, About, Contact. Lead with one clear call to action on every page.\n\n(Demo text. The real writer reads the website and uses your foundation prompt.)`,
         })
       run.status = 'done'
+      run.parts_done = run.parts_expected
+      run.input_tokens = 9000 * info.parts * 3
+      run.output_tokens = 2600 * info.parts * 3 * (tier === 'standard' ? 1 : 1.4)
       run.finished_at = nowIso()
     }, 2500)
+    setTimeout(() => { run.parts_done = Math.ceil((run.parts_expected ?? 3) / 2) }, 1200)
     return id
   }
   const { data, error } = await supabase.functions.invoke('write-prompts', { body: input })
@@ -1364,14 +1370,14 @@ export async function getBrandLogin(brandId: string): Promise<BrandLoginRow | nu
   return data
 }
 
-export async function saveBrandLogin(brandId: string, workspaceId: string, input: { label: string; loginUrl: string; username: string; password: string }): Promise<void> {
+export async function saveBrandLogin(brandId: string, workspaceId: string, input: { label: string; loginUrl: string; username: string; password: string; studioUrl: string }): Promise<void> {
   if (!supabase) {
     const prev = demoBuild.logins.get(brandId)
-    demoBuild.logins.set(brandId, { brand_id: brandId, workspace_id: workspaceId, label: input.label || 'HighLevel', login_url: input.loginUrl || null, username: input.username || null, secret_id: input.password || prev?.secret_id ? 'demo' : null, updated_by: 'demo-user', updated_at: nowIso(), password: input.password || prev?.password })
+    demoBuild.logins.set(brandId, { brand_id: brandId, workspace_id: workspaceId, label: input.label || 'HighLevel', login_url: input.loginUrl || null, studio_url: input.studioUrl || null, username: input.username || null, secret_id: input.password || prev?.secret_id ? 'demo' : null, updated_by: 'demo-user', updated_at: nowIso(), password: input.password || prev?.password })
     demoBuild.views.unshift({ id: Date.now(), brand_id: brandId, workspace_id: workspaceId, user_id: 'demo-user', user_name: 'Alex Rivera', action: 'changed', created_at: nowIso() })
     return
   }
-  const { error } = await supabase.rpc('save_brand_login', { p_brand_id: brandId, p_label: input.label, p_login_url: input.loginUrl, p_username: input.username, p_password: input.password || null })
+  const { error } = await supabase.rpc('save_brand_login', { p_brand_id: brandId, p_label: input.label, p_login_url: input.loginUrl, p_username: input.username, p_password: input.password || null, p_studio_url: input.studioUrl.trim() || null })
   fail(error)
 }
 
@@ -1433,3 +1439,23 @@ export async function setDailyPromptCap(n: number): Promise<void> {
   const { error } = await supabase.from('platform_limits').update({ prompt_runs_per_day: n, updated_at: nowIso() }).eq('id', true)
   fail(error)
 }
+
+/** The three prompt lengths. Units count against the monthly limit. Cost is a rough range. */
+export const PROMPT_TIERS: Array<{ id: PromptTier; name: string; chars: string; adds: string; units: number; parts: number; cost: string; time: string }> = [
+  { id: 'standard', name: 'Standard', chars: 'About 8,000 characters each', adds: 'Design, site map, home page and a brief for each inner page.', units: 1, parts: 1, cost: '40 to 60 cents', time: 'About 2 minutes' },
+  { id: 'advanced', name: 'Advanced', chars: 'About 20,000 characters each', adds: 'Adds full written copy for every page, SEO titles and FAQs.', units: 2, parts: 2, cost: '80 cents to $1.20', time: 'About 3 minutes' },
+  { id: 'premium', name: 'Premium', chars: 'Up to 50,000 characters each', adds: 'Adds every service page, location pages, schema and detailed design rules.', units: 5, parts: 4, cost: '$1.50 to $2.50', time: 'About 3 to 4 minutes' },
+]
+
+/** The AI Studio link for a brand, if the caller may open the vault. */
+export async function getStudioUrl(brandId: string): Promise<string | null> {
+  try {
+    return (await getBrandLogin(brandId))?.studio_url ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Rough Claude Opus 5.5 cost in dollars: $4 per million input tokens, $20 per million output tokens. */
+export const runCost = (r: { input_tokens?: number | null; output_tokens?: number | null }) =>
+  r.input_tokens == null || r.output_tokens == null ? null : (r.input_tokens * 4 + r.output_tokens * 20) / 1_000_000

@@ -2,8 +2,8 @@ import { ArrowLeft, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ImagePlus
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
-import { getPromptRun, listBrandPromptRuns, listStyleGuides, setPromptReference, startPromptRun, uploadPromptImage, type PromptRunResult } from '../data/api'
-import type { BrandPromptRow, BrandRow, StyleGuideRow } from '../lib/database.types'
+import { PROMPT_TIERS, getPromptRun, listBrandPromptRuns, listStyleGuides, setPromptReference, startPromptRun, uploadPromptImage, type PromptRunResult } from '../data/api'
+import type { BrandPromptRow, BrandRow, PromptRunRow, PromptTier, StyleGuideRow } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { timeAgo } from '../lib/time'
 import { useAsync } from '../lib/useAsync'
@@ -32,7 +32,7 @@ export function LayerStack({ active }: { active?: number }) {
   )
 }
 
-function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState(false)
   return (
     <Button
@@ -49,7 +49,7 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
-function ExampleButton({ p }: { p: BrandPromptRow }) {
+export function ExampleButton({ p }: { p: BrandPromptRow }) {
   const [on, setOn] = useState(!!p.is_reference)
   return (
     <button
@@ -139,6 +139,8 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
   const [result, setResult] = useState<PromptRunResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [tier, setTier] = useState<PromptTier>('standard')
+  const [progress, setProgress] = useState<PromptRunRow | null>(null)
   const timer = useRef<number | null>(null)
 
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
@@ -147,14 +149,16 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
     setError(null)
     setBusy(true)
     setResult(null)
+    setProgress(null)
     setStep(2)
     try {
       const imagePaths: string[] = []
       for (const img of images) imagePaths.push(await uploadPromptImage(brand.workspace_id, brand.id, img.file))
-      const id = await startPromptRun({ brandId: brand.id, styleGuideId: styleId, websiteUrl: site.trim() || null, notes, imagePaths })
+      const id = await startPromptRun({ brandId: brand.id, styleGuideId: styleId, websiteUrl: site.trim() || null, notes, imagePaths, tier })
       const started = Date.now()
       const poll = async () => {
         const r = await getPromptRun(id).catch(() => null)
+        if (r) setProgress(r.run)
         if (r?.run.status === 'done') {
           setResult(r)
           setBusy(false)
@@ -166,7 +170,7 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
           setBusy(false)
           return
         }
-        if (Date.now() - started > 6 * 60_000) {
+        if (Date.now() - started > 10 * 60_000) {
           setError('This is taking too long. Check the Prompts tab on the brand in a few minutes.')
           setBusy(false)
           return
@@ -286,9 +290,10 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
             </div>
             <p className="mt-1 text-xs text-ink-2">Screenshots of sites or designs you like. JPG, PNG or WebP, 4 MB each.</p>
           </div>
+          <TierPicker value={tier} onChange={setTier} />
           <div className="flex justify-end">
             <Button onClick={write}>
-              <PenLine size={16} /> Write prompts A, B and C
+              <PenLine size={16} /> Write {PROMPT_TIERS.find((t) => t.id === tier)!.name} prompts A, B and C
             </Button>
           </div>
         </div>
@@ -300,8 +305,8 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
             <Card className="flex items-center gap-3 px-5 py-4">
               <Loader2 size={20} className="animate-spin text-action" />
               <div>
-                <p className="text-sm font-medium">Reading their website and writing three prompts</p>
-                <p className="text-xs text-ink-2">This takes one to three minutes. You can leave this page. The prompts save to the brand.</p>
+                <p className="text-sm font-medium">{runStage(progress)}</p>
+                <p className="text-xs text-ink-2">{PROMPT_TIERS.find((t) => t.id === tier)!.time}. You can leave this page. The prompts save to the brand.</p>
               </div>
             </Card>
           )}
@@ -317,6 +322,43 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
         </div>
       )}
     </div>
+  )
+}
+
+/** A short line on where a run is. */
+export function runStage(run: PromptRunRow | null) {
+  if (!run || run.status !== 'running') return 'Reading their website'
+  const done = run.parts_done ?? 0
+  const all = run.parts_expected ?? 3
+  if (!done) return 'Reading their website and planning three directions'
+  return `Writing the prompts: ${done} of ${all} parts done`
+}
+
+/** Standard, Advanced or Premium. Shows length, what each adds, and what it costs. */
+export function TierPicker({ value, onChange }: { value: PromptTier; onChange: (t: PromptTier) => void }) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 block text-[13px] font-medium">Prompt length</legend>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {PROMPT_TIERS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => onChange(t.id)}
+            aria-pressed={value === t.id}
+            className={cn('flex flex-col rounded-sm border px-3 py-2.5 text-left hover:border-line-strong', value === t.id ? 'border-action bg-selected/50 ring-2 ring-action/20' : 'border-line bg-surface')}
+          >
+            <span className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold">{t.name}</span>
+              <span className="text-[11px] text-ink-2">{t.units === 1 ? 'Counts as 1 run' : `Counts as ${t.units} runs`}</span>
+            </span>
+            <span className="mt-0.5 text-xs font-medium text-ink">{t.chars}</span>
+            <span className="mt-1 text-xs text-ink-2">{t.adds}</span>
+            <span className="mt-2 text-[11px] text-ink-3">About {t.cost} per run</span>
+          </button>
+        ))}
+      </div>
+    </fieldset>
   )
 }
 

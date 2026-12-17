@@ -31,6 +31,7 @@ import { Settings } from './pages/Settings'
 import { SignIn } from './pages/SignIn'
 import { StudioLayout } from './studio/StudioLayout'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider'
+import { PromptPanel } from './prompts/PromptPanel'
 
 const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/tasks', '/leads', '/prompt-guide', '/library', '/offers', '/admin/agencies', '/admin/builds'])
 
@@ -81,6 +82,8 @@ function AppRoutes() {
             {/* Preview Studio is full screen, outside the app navigation */}
             <Route path="/studio/:previewId" element={<StudioLayout />} />
             <Route path="/preview/:previewId" element={<CustomerPreview />} />
+            {/* Slim prompts panel that sits beside AI Studio */}
+            <Route path="/prompt-panel/:brandId" element={<PromptPanel />} />
             <Route element={<AppShell />}>
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/brands" element={<Brands />} />
