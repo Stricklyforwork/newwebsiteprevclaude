@@ -387,6 +387,8 @@ export type SharedPreview = {
   brand_logo?: string | null
   brand_color?: string | null
   brand_offer?: string | null
+  brand_city?: string | null
+  brand_state?: string | null
   agency_name?: string | null
   agency_logo?: string | null
   agency_color?: string | null
@@ -401,7 +403,7 @@ export async function getSharedPreview(shareSlug: string): Promise<SharedPreview
     const b = p && demo.brands.find((x) => x.id === p.brand_id)
     const w = v && demoWorkspaces.find((x) => x.id === v.workspace_id)
     return v && b
-      ? { website_url: v.website_url, page_title: v.page_title, favicon_url: v.favicon_url, settings: v.settings, brand_name: b.name, brand_logo: b.logo_url, brand_color: b.primary_color, brand_offer: b.offer, agency_name: w?.name, agency_logo: w?.logo_url, agency_color: w?.brand_color, agency_splash: w?.show_splash ?? true }
+      ? { website_url: v.website_url, page_title: v.page_title, favicon_url: v.favicon_url, settings: v.settings, brand_name: b.name, brand_logo: b.logo_url, brand_color: b.primary_color, brand_offer: b.offer, brand_city: b.city, brand_state: b.state, agency_name: w?.name, agency_logo: w?.logo_url, agency_color: w?.brand_color, agency_splash: w?.show_splash ?? true }
       : null
   }
   const { data, error } = await supabase.rpc('get_shared_preview', { p_slug: shareSlug })
@@ -818,6 +820,26 @@ export async function uploadFeedbackImages(shareSlug: string, files: File[]): Pr
     return body.paths ?? []
   } catch {
     return []
+  }
+}
+
+/** Stores a customer's voice note. Returns the stored path, or null when it failed. */
+export async function uploadVoiceNote(shareSlug: string, clip: Blob): Promise<string | null> {
+  try {
+    if (!supabase) {
+      const path = `demo/${crypto.randomUUID()}.webm`
+      demo.images.set(path, URL.createObjectURL(clip))
+      return path
+    }
+    const form = new FormData()
+    form.set('slug', shareSlug)
+    form.append('file', clip, 'voice-note')
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/upload-feedback-image`, { method: 'POST', headers: { apikey: SUPABASE_KEY }, body: form })
+    if (!res.ok) return null
+    const body = (await res.json()) as { paths?: string[] }
+    return body.paths?.[0] ?? null
+  } catch {
+    return null
   }
 }
 

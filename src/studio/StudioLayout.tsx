@@ -40,7 +40,7 @@ import { BarFrame } from './BarPreview'
 import { AreaBox } from './Viewer'
 import { HubSettings, LandingSettings, Outline, Switch, ViewSettings, type StudioPage } from './Outline'
 import { Landing } from './Landing'
-import { offerArchetypes } from './componentCatalog'
+import { offerArchetypes, landingHasPrices } from './componentCatalog'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
 import { HUB_ID, LANDING_ID, VIEW_ID, allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
@@ -611,7 +611,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   exitSignal={exitSignal}
                   openSignal={openSignal}
                   onPricing={() => {
-                    if (!api.doc.landing.enabled) return false
+                    if (!landingHasPrices(api.doc)) return false
                     setPage('pricing')
                     return true
                   }}

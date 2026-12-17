@@ -1,6 +1,7 @@
-// Stores images a customer attaches to feedback on a published preview.
+// Stores images and voice notes a customer attaches to feedback on a published preview.
 // Public on purpose (customers are not signed in), so it checks everything itself:
-// the share link must be published, at most 3 images, 2 MB each, real image bytes,
+// the share link must be published, at most 3 files, images up to 2 MB, voice notes up to 4 MB,
+// real image or audio bytes,
 // 40 images per preview per hour and 400 per preview in total.
 // Files go to the private "feedback-uploads" bucket under <workspace>/<preview>/.
 import { createClient } from 'jsr:@supabase/supabase-js@2'
@@ -15,18 +16,23 @@ const json = (body: unknown, status = 200) =>
 
 const MAX_FILES = 3
 const MAX_BYTES = 2 * 1024 * 1024
+const MAX_AUDIO = 4 * 1024 * 1024
 
 function sniff(b: Uint8Array): { ext: string; type: string } | null {
   if (b[0] === 0xff && b[1] === 0xd8) return { ext: 'jpg', type: 'image/jpeg' }
   if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { ext: 'png', type: 'image/png' }
   if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45) return { ext: 'webp', type: 'image/webp' }
+  // Voice notes: WebM (Chrome, Firefox), Ogg, and MP4 audio (Safari).
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return { ext: 'webm', type: 'audio/webm' }
+  if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return { ext: 'ogg', type: 'audio/ogg' }
+  if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) return { ext: 'm4a', type: 'audio/mp4' }
   return null
 }
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405)
-  if (Number(req.headers.get('content-length') ?? 0) > MAX_FILES * MAX_BYTES + 100_000) return json({ error: 'Upload is too large' }, 413)
+  if (Number(req.headers.get('content-length') ?? 0) > MAX_FILES * MAX_AUDIO + 100_000) return json({ error: 'Upload is too large' }, 413)
 
   let form: FormData
   try {
@@ -52,10 +58,11 @@ Deno.serve(async (req) => {
 
   const paths: string[] = []
   for (const f of files) {
-    if (f.size > MAX_BYTES) return json({ error: 'Each image must be under 2 MB' }, 413)
+    if (f.size > MAX_AUDIO) return json({ error: 'Each file must be under 4 MB' }, 413)
     const bytes = new Uint8Array(await f.arrayBuffer())
     const kind = sniff(bytes)
-    if (!kind) return json({ error: 'Only JPG, PNG or WebP images' }, 415)
+    if (!kind) return json({ error: 'Only JPG, PNG or WebP images, or a voice note' }, 415)
+    if (kind.type.startsWith('image/') && f.size > MAX_BYTES) return json({ error: 'Each image must be under 2 MB' }, 413)
     const path = `${preview.workspace_id}/${preview.id}/${crypto.randomUUID()}.${kind.ext}`
     const { error } = await db.storage.from('feedback-uploads').upload(path, bytes, { contentType: kind.type })
     if (error) return json({ error: 'Could not store the image' }, 500)

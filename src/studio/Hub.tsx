@@ -36,16 +36,32 @@ type Props = {
   onPricing?: () => boolean
   /** Asks for a favorite design before the main step. */
   gate?: HubGate | null
+  /** False when the project has nothing priced. "See pricing" then turns into approval. */
+  priced?: boolean
 }
 
 /**
  * The Next Step widget. One floating button the customer always sees.
  * It holds the main action and every component placed in it.
  */
-export type HubGate = { options: Array<{ key: string; label: string }>; onPick: (key: string) => void }
+export type HubGate = { options: Array<{ key: string; label: string }>; onPick: (key: string) => void; picked?: string | null }
 
-export function HubWidget({ doc, items, live, design, selected, lifted, onSelect, openOnPage, rtFor, onApprove, onEvent, extras = [], openSignal, onPricing, gate }: Props) {
-  const hub = doc.hub
+export function HubWidget({ doc, items: allItems, live, design, selected, lifted, onSelect, openOnPage, rtFor, onApprove, onEvent, extras = [], openSignal, onPricing, gate, priced = true }: Props) {
+  const base = doc.hub
+  // With nothing priced, a "See pricing" step becomes approval, so the button always leads somewhere.
+  const fix = (a: HubAction): HubAction => (a.kind === 'pricing' && !priced ? { kind: 'approve', label: 'Approve this design' } : a)
+  const hub = { ...base, action: fix(base.action), second: base.second ? (base.second.kind === 'pricing' && !priced ? { kind: 'none' as const, label: '' } : base.second) : base.second }
+  // Each action shows once: one row per widget type and per label.
+  const seen = new Set<string>([hub.action.label.trim().toLowerCase()])
+  const items = allItems.filter((c) => {
+    const label = (c.content.heading || c.name).trim().toLowerCase()
+    const key = `type:${c.type}`
+    if (seen.has(label) || seen.has(key)) return false
+    seen.add(label)
+    seen.add(key)
+    return true
+  })
+  const [repick, setRepick] = useState(false)
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<string | null>(null)
   const accent = doc.theme.accent
@@ -67,7 +83,7 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
     if (openSignal.id === HUB_ID) {
       setOpen(true)
       setView(null)
-    } else if (items.some((c) => c.id === openSignal.id)) {
+    } else if (allItems.some((c) => c.id === openSignal.id)) {
       setOpen(true)
       setView(openSignal.id)
     }
@@ -80,7 +96,7 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
 
   /** Open a component by id, in the widget when it lives here, otherwise on the page. */
   function go(id: string) {
-    const c = items.find((x) => x.id === id)
+    const c = allItems.find((x) => x.id === id)
     if (!c) {
       openOnPage(id)
       setOpen(false)
@@ -116,8 +132,9 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
     </button>
   )
 
-  const current = items.find((c) => c.id === view)
-  const extra = extras.find((e) => e.id === view)
+  const shownExtras = extras.filter((e) => !(e.id === 'comment' && items.some((c) => c.archetype === 'feedback')))
+  const current = allItems.find((c) => c.id === view)
+  const extra = shownExtras.find((e) => e.id === view)
 
   return (
     <div className="absolute" style={{ zIndex: 40, [side]: 16, bottom, fontFamily: doc.theme.font }} data-hub>
@@ -129,8 +146,13 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
           aria-label={hub.label}
         >
           <div className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: `1px solid ${line}` }}>
-            {view && (
-              <button onClick={() => setView(null)} aria-label="Back" className="-ml-1 grid size-7 place-items-center rounded-full hover:bg-black/5">
+            {(view || (gate?.picked && !repick) || (repick && gate?.picked)) && (
+              <button
+                onClick={() => (view ? setView(null) : setRepick((r) => !r))}
+                aria-label={view ? 'Back' : repick ? 'Back' : 'Back to the design pick'}
+                title={view ? 'Back' : repick ? 'Back' : 'Change my design pick'}
+                className="-ml-1 grid size-7 place-items-center rounded-full hover:bg-black/5"
+              >
                 <ArrowLeft size={16} />
               </button>
             )}
@@ -150,13 +172,13 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
               <Approve accent={accent} line={line} text={text} muted={muted} bg={bg} onApprove={(n) => onApprove?.(n)} next={secondBtn} />
             ) : (
               <>
-                {gate ? (
+                {gate && (!gate.picked || repick) ? (
                   <div className="p-1">
                     <p className="text-sm font-semibold">Which design is your favorite?</p>
                     <p className="mt-0.5 text-xs" style={{ color: muted }}>Pick one, then we will show you the next step.</p>
                     <div className="mt-3 grid gap-2">
                       {gate.options.map((o) => (
-                        <button key={o.key} onClick={() => gate.onPick(o.key)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition-colors hover:bg-black/5" style={{ border: `1px solid ${line}` }}>
+                        <button key={o.key} onClick={() => { setRepick(false); gate.onPick(o.key) }} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition-colors hover:bg-black/5" style={{ border: `${gate.picked === o.key ? 2 : 1}px solid ${gate.picked === o.key ? accent : line}` }}>
                           <span className="grid size-7 place-items-center rounded-full text-xs font-bold text-white" style={{ background: accent }}>{o.key}</span>
                           {o.label}
                         </button>
@@ -173,7 +195,7 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
                     </>
                   )
                 )}
-                {(items.length > 0 || extras.length > 0) && (
+                {(items.length > 0 || shownExtras.length > 0) && (
                   <ul className={cn('space-y-1', hub.action.kind !== 'none' && 'mt-3')}>
                     {items.map((c) => {
                       const Icon = icons[c.archetype] ?? SquareArrowRight
@@ -183,14 +205,14 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
                         </li>
                       )
                     })}
-                    {extras.map((e) => (
+                    {shownExtras.map((e) => (
                       <li key={e.id}>
                         <Row icon={e.icon} label={e.label} accent={accent} onClick={() => setView(e.id)} />
                       </li>
                     ))}
                   </ul>
                 )}
-                {hub.action.kind === 'none' && items.length === 0 && extras.length === 0 && <p className="px-1 py-3 text-sm" style={{ color: muted }}>Nothing here yet.</p>}
+                {hub.action.kind === 'none' && items.length === 0 && shownExtras.length === 0 && <p className="px-1 py-3 text-sm" style={{ color: muted }}>Nothing here yet.</p>}
               </>
             )}
           </div>
