@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { LogoMark } from '../components/ui/Logo'
-import { getSharedPreview, recordResponse, touchPresence, uploadFeedbackImages, type SharedPreview as Shared } from '../data/api'
+import { getSharedPreview, recordResponse, touchPresence, uploadFeedbackImages, type SharedPreview as Shared, myFeedback } from '../data/api'
 import { readPref, writePref } from '../lib/storage'
 import { parseDoc } from '../studio/model'
 import type { StageResponse } from '../studio/Stage'
@@ -75,6 +75,8 @@ export function SharedPreview() {
     return send({ kind: r.kind, componentId: r.componentId, componentName: r.componentName, data: images.length ? { ...r.data, images } : r.data })
   }
 
+  const loadMine = useCallback(() => myFeedback(slug, visitorId()), [slug])
+
   function onComment(w: Who, message: string, pin?: Pin) {
     remember(w)
     return send({ kind: 'comment', data: pin ? { message, design: pin.design, device: pin.device, x: Math.round(pin.x * 1000) / 1000, y: Math.round(pin.y * 1000) / 1000 } : { message } })
@@ -113,6 +115,7 @@ export function SharedPreview() {
       who={who.current}
       onResponse={onResponse}
       onComment={onComment}
+      loadMine={loadMine}
       onChoice={(design) => send({ kind: 'choice', data: { design } })}
       onScreen={(label) => {
         screen.current = label
