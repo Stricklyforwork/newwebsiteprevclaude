@@ -1215,6 +1215,8 @@ export type Lead = {
   website: string | null
   phone: string | null
   mapsUrl: string | null
+  lat?: number | null
+  lng?: number | null
 }
 
 async function fnError(error: { message: string }): Promise<Error & { setup?: boolean }> {
@@ -1232,7 +1234,7 @@ async function fnError(error: { message: string }): Promise<Error & { setup?: bo
 
 const demoLeadNames = ['Fade Masters', 'Kings Cuts', 'The Gentlemen Barber', 'Sharp Line Studio', 'Bay Shave Co', 'Main Street Barbers', 'Fresh Fades', 'Old Town Clippers', 'Legacy Barber Lounge', 'Crown & Razor']
 
-export async function findLeads(workspaceId: string, query: string, pageToken?: string | null): Promise<{ leads: Lead[]; nextPageToken: string | null }> {
+export async function findLeads(workspaceId: string, query: string, pageToken?: string | null, area?: { lat: number; lng: number; radius: number } | null): Promise<{ leads: Lead[]; nextPageToken: string | null }> {
   if (!supabase) {
     await wait(500)
     const city = query.split(/\s+in\s+/i)[1]?.trim() || 'Tampa'
@@ -1241,11 +1243,12 @@ export async function findLeads(workspaceId: string, query: string, pageToken?: 
         placeId: `demo-${i}-${pageToken ?? ''}`, name: pageToken ? `${name} ${i + 2}` : name, category: 'Barber shop', address: `${100 + i * 7} Main St, ${city}`, city, state: 'FL',
         rating: [4.8, 3.6, 4.4, 4.9, 3.9, 4.1, 4.7, 3.2, 4.6, 4.0][i], reviews: [212, 18, 96, 430, 27, 64, 151, 9, 77, 40][i],
         website: i % 3 === 1 ? null : `${name.toLowerCase().replace(/[^a-z]/g, '')}.com`, phone: `(813) 555-01${10 + i}`, mapsUrl: null,
+        lat: (area?.lat ?? 27.9506) + Math.sin(i * 1.7 + (pageToken ? 1 : 0)) * 0.04, lng: (area?.lng ?? -82.4572) + Math.cos(i * 2.3 + (pageToken ? 1 : 0)) * 0.05,
       })),
       nextPageToken: pageToken ? null : 'page-2',
     }
   }
-  const { data, error } = await supabase.functions.invoke('find-leads', { body: { workspaceId, query, pageToken } })
+  const { data, error } = await supabase.functions.invoke('find-leads', { body: { workspaceId, query, pageToken, area: area ?? undefined } })
   if (error) throw await fnError(error)
   return data as { leads: Lead[]; nextPageToken: string | null }
 }
@@ -1254,7 +1257,7 @@ export async function findLeads(workspaceId: string, query: string, pageToken?: 
 export async function addLeadsAsBrands(workspaceId: string, leads: Lead[]): Promise<number> {
   const rows = leads.map((l) => ({
     workspace_id: workspaceId, name: l.name.slice(0, 200), website_url: l.website ? hostOf(l.website) : null, city: l.city, state: l.state,
-    phone: l.phone, address: l.address, place_id: l.placeId, rating: l.rating, review_count: l.reviews, tags: ['lead'],
+    phone: l.phone, address: l.address, place_id: l.placeId, rating: l.rating, review_count: l.reviews, lat: l.lat ?? null, lng: l.lng ?? null, tags: ['lead'],
   }))
   if (!supabase) {
     const have = new Set(demo.brands.map((b) => b.place_id))
