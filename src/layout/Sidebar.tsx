@@ -89,7 +89,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: Props) {
                 <button
                   onClick={() => toggleSection(section.id)}
                   aria-expanded={open}
-                  className="flex h-7 w-full items-center justify-between rounded-sm px-2 text-xs font-medium text-ink-2 hover:text-ink"
+                  className="flex h-7 w-full items-center justify-between rounded-sm px-2.5 text-[11px] font-semibold tracking-[0.06em] text-ink-3 uppercase hover:text-ink"
                 >
                   {section.label}
                   <ChevronDown size={14} className={cn('transition-transform', !open && '-rotate-90')} />
@@ -126,7 +126,7 @@ function NavRow({ item, collapsed, onNavigate, badge }: { item: NavItem; collaps
           cn(
             'flex h-9 items-center gap-3 rounded-sm text-sm font-medium transition-colors',
             collapsed ? 'justify-center' : 'px-2.5',
-            isActive ? 'bg-selected text-action' : 'text-ink-2 hover:bg-hover hover:text-ink',
+            isActive ? 'bg-selected font-semibold text-action' : 'text-[#3C4043] hover:bg-hover hover:text-ink',
           )
         }
       >
