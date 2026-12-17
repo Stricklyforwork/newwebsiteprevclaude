@@ -2,6 +2,7 @@
  * Data access for the app. Uses Supabase when configured, otherwise an
  * in-memory demo store so the click-through demo behaves like the real app.
  */
+import { priceSummary } from '../lib/pricing'
 import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow, PresenceRow, SavedComponentRow, SavedKind, TaskRow, WorkspaceRow } from '../lib/database.types'
 import { SUPABASE_KEY, SUPABASE_URL } from '../lib/env'
 import { DEMO_MODE } from '../lib/env'
@@ -691,8 +692,9 @@ export async function deleteProduct(id: string) {
 export type Proposal = Omit<ProposalRow, 'items'> & { items: ProposalItem[]; brand: Pick<BrandRow, 'id' | 'name'> | null }
 export type ProposalInput = { brand_id: string; title: string; items: ProposalItem[]; discount: number; notes: string | null }
 
+/** Proposal value: everything paid in the first year. See lib/pricing for the breakdown. */
 export function proposalTotal(items: ProposalItem[], discount = 0): number {
-  return Math.max(0, items.reduce((n, i) => n + i.price * i.qty, 0) - discount)
+  return priceSummary(items, discount).firstYear
 }
 
 export async function listProposals(workspaceId: string): Promise<Proposal[]> {
@@ -932,7 +934,8 @@ const nameKey = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '')
 
 export type LookupResult =
   | { status: 'found'; previews: FoundPreview[] }
-  | { status: 'verify' | 'none' | 'limited' | 'error' }
+  | { status: 'verify'; places?: string[] }
+  | { status: 'none' | 'limited' | 'error' }
 
 const placeKey = (v: string) => v.toLowerCase().replace(/[^a-z]/g, '')
 
@@ -963,7 +966,7 @@ export async function findSharedPreviews(query: string, place?: string): Promise
       if (exact) return { status: 'found', previews: rows.filter((r) => r.row.slug === exact.share_slug).map((r) => r.row) }
       if (!rows.length) return { status: 'none' }
       if (rows.length === 1) return { status: 'found', previews: [rows[0].row] }
-      if (!place?.trim()) return { status: 'verify' }
+      if (!place?.trim()) return { status: 'verify', places: [...new Set(rows.map(({ b }) => [b.city, b.state].filter(Boolean).join(', ')).filter(Boolean))] }
       const pk = placeKey(place)
       const ok = rows.filter(({ b }) => (b.city && pk.includes(placeKey(b.city))) || (b.state && (pk.includes(placeKey(b.state)) || place.toLowerCase().split(/[^a-z]+/).includes(b.state.toLowerCase()))))
       return ok.length ? { status: 'found', previews: ok.slice(0, 5).map((r) => r.row) } : { status: 'none' }

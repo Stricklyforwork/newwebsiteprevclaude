@@ -7,8 +7,9 @@ import { Dialog } from '../components/ui/Dialog'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Field } from '../components/ui/Field'
 import { Skeleton } from '../components/ui/Skeleton'
-import { deleteProposal, listBrands, listContacts, listProducts, listProposals, proposalTotal, saveProposal, setProposalStatus, type Proposal, type ProposalInput } from '../data/api'
+import { deleteProposal, listBrands, listContacts, listProducts, listProposals, saveProposal, setProposalStatus, type Proposal, type ProposalInput } from '../data/api'
 import type { BrandRow, ProductRow, ProposalItem, ProposalStatus } from '../lib/database.types'
+import { priceSummary, summaryText, type PriceSummary } from '../lib/pricing'
 import { billingSuffix, money } from '../lib/money'
 import { timeAgo } from '../lib/time'
 import { useAsync } from '../lib/useAsync'
@@ -25,10 +26,36 @@ export const proposalStatus: Record<ProposalStatus, [string, string, string]> = 
 }
 const selectCls = 'h-10 w-full rounded-sm border border-line bg-surface px-3 text-[15px] focus:border-action focus:outline-none'
 
+/** Due today, then recurring charges. Discounts come off one-time charges only. */
+function PriceBox({ s }: { s: PriceSummary }) {
+  return (
+    <div className="rounded-sm bg-app px-3 py-2 text-sm">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-xs text-ink-2">Due today</span>
+        <span className="font-display text-2xl font-semibold tabular-nums">{money(s.dueToday)}</span>
+      </div>
+      {s.discount > 0 && <div className="flex justify-between text-xs text-ink-2"><span>Includes discount</span><span>-{money(s.discount)}</span></div>}
+      {s.monthly > 0 && <div className="flex justify-between text-ink-2"><span>Then per month</span><span className="tabular-nums">{money(s.monthly)}</span></div>}
+      {s.yearly > 0 && <div className="flex justify-between text-ink-2"><span>Then per year</span><span className="tabular-nums">{money(s.yearly)}</span></div>}
+      {(s.monthly > 0 || s.yearly > 0) && <div className="mt-1 flex justify-between border-t border-line pt-1 text-xs text-ink-2"><span>First year</span><span className="tabular-nums">{money(s.firstYear)}</span></div>}
+    </div>
+  )
+}
+
 /** Plain text version of a proposal for email or copy. */
 function asText(p: Proposal): string {
   const lines = p.items.map((i) => `- ${i.name}${i.qty > 1 ? ` x ${i.qty}` : ''}: ${money(i.price * i.qty)}${billingSuffix[i.billing]}`)
-  return [p.title, '', ...lines, ...(p.discount ? [`Discount: -${money(p.discount)}`] : []), `Total: ${money(p.total)}`, ...(p.notes ? ['', p.notes] : [])].join('\n')
+  const s = priceSummary(p.items, p.discount)
+  return [
+    p.title,
+    '',
+    ...lines,
+    ...(s.discount ? [`Discount: -${money(s.discount)}`] : []),
+    `Due today: ${money(s.dueToday)}`,
+    ...(s.monthly ? [`Then ${money(s.monthly)} per month`] : []),
+    ...(s.yearly ? [`Then ${money(s.yearly)} per year`] : []),
+    ...(p.notes ? ['', p.notes] : []),
+  ].join('\n')
 }
 
 export function Proposals() {
@@ -115,7 +142,7 @@ export function Proposals() {
                       · {p.items.length} item{p.items.length === 1 ? '' : 's'} · {p.sent_at ? `sent ${timeAgo(p.sent_at)}` : `created ${timeAgo(p.created_at)}`}
                     </div>
                   </div>
-                  <div className="w-24 shrink-0 text-right text-sm font-semibold tabular-nums">{money(p.total)}</div>
+                  <div className="w-36 shrink-0 text-right text-sm font-semibold tabular-nums">{summaryText(priceSummary(p.items, p.discount))}</div>
                   <select
                     value={p.status}
                     onChange={(e) => status(p, e.target.value as ProposalStatus)}
@@ -301,10 +328,7 @@ function ProposalDialog({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Discount (USD)" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0" />
-          <div className="rounded-sm bg-app px-3 py-2">
-            <div className="text-xs text-ink-2">Total</div>
-            <div className="font-display text-2xl font-semibold tabular-nums">{money(proposalTotal(items, Math.max(0, disc)))}</div>
-          </div>
+          <PriceBox s={priceSummary(items, disc)} />
         </div>
         <div>
           <label htmlFor="q-notes" className="mb-1.5 block text-[13px] font-medium">Notes for the customer</label>

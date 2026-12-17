@@ -3,7 +3,8 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { billingSuffix, money } from '../lib/money'
 import { embedVideoUrl, type Landing as LandingDoc, type Theme } from './model'
-import type { StageResponse } from './Stage'
+import type { Sent, StageResponse } from './Stage'
+import { priceSummary } from '../lib/pricing'
 import type { Branding, Who } from './Viewer'
 
 const palettes: { name: string; colors: string[] }[] = [
@@ -27,7 +28,7 @@ type Props = {
   designCount: number
   picked: string | null
   onOpenSite: () => void
-  onResponse: (r: StageResponse) => void
+  onResponse: (r: StageResponse) => Sent
 }
 
 /** The welcome page: a short walkthrough with a receipt that updates as the customer adds extras. */
@@ -58,8 +59,8 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
     ...(landing.basePrice > 0 || landing.baseLabel ? [{ id: 'base', name: landing.baseLabel || 'Website design', price: landing.basePrice, billing: 'one_time' as const }] : []),
     ...landing.addons.filter((a) => chosen.includes(a.id)),
   ]
-  const oneTime = items.filter((i) => i.billing === 'one_time').reduce((n, i) => n + i.price, 0)
-  const monthly = items.reduce((n, i) => n + (i.billing === 'monthly' ? i.price : i.billing === 'yearly' ? i.price / 12 : 0), 0)
+  const prices = priceSummary(items)
+  const { oneTime, monthly, yearly } = prices
   const hasPrices = items.some((i) => i.price > 0)
 
   function sendStyle() {
@@ -71,17 +72,24 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
     if (step.id === 'style') sendStyle()
     setAt((n) => Math.min(n + 1, steps.length - 1))
   }
-  function accept(e: FormEvent) {
+  const [sending, setSending] = useState(false)
+  const [failed, setFailed] = useState(false)
+  async function accept(e: FormEvent) {
     e.preventDefault()
+    if (sending) return
     sendStyle()
-    onResponse({
+    setSending(true)
+    setFailed(false)
+    const ok = await onResponse({
       kind: 'quote',
       componentId: 'landing-order',
       componentName: 'Landing page order',
-      data: { total: money(oneTime) + (monthly ? ` + ${money(Math.round(monthly))}/mo` : ''), items: items.map((i) => i.name).join(', '), ...(picked ? { design: picked } : {}), ...(note.trim() ? { message: note.trim() } : {}) },
+      data: { total: money(oneTime) + (monthly ? ` + ${money(monthly)}/mo` : '') + (yearly ? ` + ${money(yearly)}/yr` : ''), items: items.map((i) => i.name).join(', '), ...(picked ? { design: picked } : {}), ...(note.trim() ? { message: note.trim() } : {}) },
       name: name.trim(),
       email: email.trim(),
     })
+    setSending(false)
+    if (ok === false) return setFailed(true)
     setDone(true)
   }
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))
@@ -114,7 +122,13 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
           {monthly > 0 && (
             <div className="flex justify-between text-[#5F6368]">
               <span>Then each month</span>
-              <span>{money(Math.round(monthly))}</span>
+              <span>{money(monthly)}</span>
+            </div>
+          )}
+          {yearly > 0 && (
+            <div className="flex justify-between text-[#5F6368]">
+              <span>Then each year</span>
+              <span>{money(yearly)}</span>
             </div>
           )}
         </div>
@@ -295,7 +309,8 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
                   <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" className={field} />
                 </div>
                 <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="Anything else we should know? (optional)" aria-label="Note" className={cn(field, 'mt-3 h-auto py-2')} />
-                <div className="mt-4">{primary(<>{landing.acceptLabel || 'Accept and continue'} <Check size={16} /></>, undefined, 'submit')}</div>
+                <div className="mt-4">{primary(sending ? 'Sending…' : <>{landing.acceptLabel || 'Accept and continue'} <Check size={16} /></>, undefined, 'submit')}</div>
+                {failed && <p className="mt-2 text-[13px] text-[#B3261E]">Not sent. Check your connection and try again.</p>}
               </form>
             )}
 

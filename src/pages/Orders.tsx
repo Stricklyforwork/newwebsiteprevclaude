@@ -5,6 +5,7 @@ import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
 import { listProposals } from '../data/api'
 import { billingSuffix, money } from '../lib/money'
+import { priceSummary, summaryText } from '../lib/pricing'
 import { timeAgo } from '../lib/time'
 import { useAsync } from '../lib/useAsync'
 import { Page, PageHeader } from '../layout/PageHeader'
@@ -15,8 +16,9 @@ export function Orders() {
   const { current } = useWorkspace()
   const wsId = current?.id
   const { data, error } = useAsync(() => (wsId ? listProposals(wsId).then((l) => l.filter((p) => p.status === 'accepted')) : Promise.resolve([])), [wsId])
-  const oneTime = data?.reduce((n, p) => n + p.items.filter((i) => i.billing === 'one_time').reduce((m, i) => m + i.price * i.qty, 0) - p.discount, 0) ?? 0
-  const monthly = data?.reduce((n, p) => n + p.items.reduce((m, i) => m + (i.billing === 'monthly' ? i.price * i.qty : i.billing === 'yearly' ? (i.price * i.qty) / 12 : 0), 0), 0) ?? 0
+  const sums = (data ?? []).map((p) => priceSummary(p.items, p.discount))
+  const oneTime = sums.reduce((n, s) => n + s.dueToday, 0)
+  const monthly = sums.reduce((n, s) => n + s.monthly + s.yearly / 12, 0)
 
   return (
     <Page>
@@ -61,7 +63,7 @@ export function Orders() {
                       · {p.brand ? <Link to={`/brands/${p.brand.id}`} className="hover:text-action">{p.brand.name}</Link> : 'No brand'} · accepted {timeAgo(p.updated_at)}
                     </span>
                   </div>
-                  <span className="text-sm font-semibold tabular-nums">{money(p.total)}</span>
+                  <span className="text-sm font-semibold tabular-nums">{summaryText(priceSummary(p.items, p.discount))}</span>
                 </div>
                 <ul className="mt-1.5 text-[13px] text-ink-2">
                   {p.items.map((i, k) => (

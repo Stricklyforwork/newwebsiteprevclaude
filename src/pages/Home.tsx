@@ -5,7 +5,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { LogoMark } from '../components/ui/Logo'
 import { findSharedPreviews, type FoundPreview } from '../data/api'
 
-type Step = { kind: 'idle' } | { kind: 'verify'; error?: string } | { kind: 'pick'; previews: FoundPreview[] } | { kind: 'msg'; text: string }
+type Step = { kind: 'idle' } | { kind: 'verify'; places: string[]; error?: string } | { kind: 'pick'; previews: FoundPreview[] } | { kind: 'msg'; text: string }
 
 const features = [
   { icon: MousePointerClick, tint: '#E8F0FE', ink: '#185ABC', title: 'Click through your site', body: 'Your designer built a new website for you. Open it and look around like a visitor.' },
@@ -28,21 +28,26 @@ export function Home() {
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    await lookup(step.kind === 'verify' ? place : undefined)
+  }
+
+  async function lookup(where?: string) {
     if (busy) return
     if (query.trim().length < 3) return setStep({ kind: 'msg', text: 'Type at least 3 characters.' })
-    const asking = step.kind === 'verify'
-    if (asking && place.trim().length < 2) return
+    const asking = where !== undefined
+    if (asking && where.trim().length < 2) return
+    const places = step.kind === 'verify' ? step.places : []
     setBusy(true)
-    const r = await findSharedPreviews(query, asking ? place : undefined)
+    const r = await findSharedPreviews(query, where)
     setBusy(false)
     if (r.status === 'found') {
       if (r.previews.length === 1) return navigate(`/p/${r.previews[0].slug}`)
       return setStep({ kind: 'pick', previews: r.previews })
     }
-    if (r.status === 'verify') return setStep({ kind: 'verify' })
+    if (r.status === 'verify') return setStep({ kind: 'verify', places: r.places ?? [] })
     if (r.status === 'limited') return setStep({ kind: 'msg', text: 'Too many tries. Wait 15 minutes, or open the link in the email your designer sent you.' })
     if (r.status === 'error') return setStep({ kind: 'msg', text: 'Something went wrong. Try again in a moment.' })
-    if (asking) return setStep({ kind: 'verify', error: "We couldn't confirm that location. Check the city or state, or open the link in your designer's email." })
+    if (asking) return setStep({ kind: 'verify', places, error: "We couldn't confirm that location. Check the city or state, or open the link in your designer's email." })
     setStep({
       kind: 'msg',
       text: `No preview found for "${query.trim()}". Try your website address, such as yourbusiness.com, or your business name. You can also use the link in your designer's email.`,
@@ -99,19 +104,29 @@ export function Home() {
               {step.kind === 'verify' && (
                 <div className="rounded-lg border border-[#D2E3FC] bg-[#E8F0FE] p-4">
                   <label htmlFor={placeId} className="block text-sm font-semibold text-[#202124]">
-                    What city or state is the business in?
+                    {step.places.length ? 'Where is your business?' : 'What city or state is the business in?'}
                   </label>
-                  <p className="mt-0.5 text-[13px] text-[#5F6368]">A few businesses have a similar name. This helps us open the right one.</p>
+                  <p className="mt-0.5 text-[13px] text-[#5F6368]">A few businesses have a similar name. {step.places.length ? 'Tap yours.' : 'This helps us open the right one.'}</p>
+                  {step.places.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {step.places.map((p) => (
+                        <button key={p} type="button" disabled={busy} onClick={() => lookup(p)} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white px-4 text-sm font-medium text-[#202124] hover:border-[#185ABC] hover:bg-[#F8F9FA] focus-visible:outline-2 focus-visible:outline-[#185ABC]">
+                          📍 {p}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {step.places.length > 0 && <p className="mt-3 text-[13px] text-[#5F6368]">Somewhere else? Type it here.</p>}
                   <input
                     id={placeId}
                     value={place}
                     onChange={(e) => {
                       setPlace(e.target.value)
-                      if (step.error) setStep({ kind: 'verify' })
+                      if (step.error) setStep({ kind: 'verify', places: step.places })
                     }}
                     placeholder="Austin, TX"
                     autoComplete="address-level2"
-                    autoFocus
+                    autoFocus={!step.places.length}
                     maxLength={120}
                     className="mt-2 h-11 w-full rounded-md border border-[#DADCE0] bg-white px-3 text-base outline-none focus:border-[#185ABC] focus:ring-2 focus:ring-[#185ABC]/25"
                   />
