@@ -15,6 +15,7 @@ import { Analytics } from './pages/Analytics'
 import { Dashboard } from './pages/Dashboard'
 import { Feedback } from './pages/Feedback'
 import { Deals } from './pages/Deals'
+import { LeadFinder } from './pages/LeadFinder'
 import { LibraryPage } from './pages/Library'
 import { PromptGuide } from './pages/PromptGuide'
 import { Tasks } from './pages/Tasks'
@@ -31,7 +32,7 @@ import { SignIn } from './pages/SignIn'
 import { StudioLayout } from './studio/StudioLayout'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider'
 
-const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/tasks', '/prompt-guide', '/library', '/offers', '/admin/agencies'])
+const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/tasks', '/leads', '/prompt-guide', '/library', '/offers', '/admin/agencies', '/admin/builds'])
 
 const offersConfig = {
   kind: 'offer' as const, title: 'Offers', summary: 'Discounts, countdowns and games.', noun: 'offer', icon: BadgePercent, tone: '#FF6D00',
@@ -91,6 +92,7 @@ function AppRoutes() {
               <Route path="/proposals" element={<Deals />} />
               <Route path="/orders" element={<Navigate to="/proposals?view=orders" replace />} />
               <Route path="/tasks" element={<Tasks />} />
+              <Route path="/leads" element={<LeadFinder />} />
               <Route path="/prompt-guide" element={<PromptGuide />} />
               <Route path="/library" element={<LibraryPage />} />
               <Route path="/forms" element={<Navigate to="/library" replace />} />

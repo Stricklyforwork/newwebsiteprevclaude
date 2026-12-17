@@ -5,6 +5,8 @@
 import { priceSummary } from '../lib/pricing'
 import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow, PresenceRow, SavedComponentRow, SavedKind, TaskRow, WorkspaceRow } from '../lib/database.types'
 import type { AdminAgencyRow, BillingStatus, AgencyPlan, BrandPromptRow, FoundationRow, PromptRunRow, StyleGuideRow } from '../lib/database.types'
+import type { AdminBuildRow, BrandLoginRow, BuildRequestRow, BuildStatus, VaultViewRow } from '../lib/database.types'
+import { emptyDoc } from '../studio/model'
 import { SUPABASE_KEY, SUPABASE_URL } from '../lib/env'
 import { DEMO_MODE } from '../lib/env'
 import { supabase } from '../lib/supabase'
@@ -1071,7 +1073,7 @@ export async function adminAgencies(): Promise<AdminAgencyRow[]> {
   return (data ?? []) as AdminAgencyRow[]
 }
 
-export async function setAgencyBilling(id: string, patch: { billing_status?: BillingStatus; plan?: AgencyPlan }) {
+export async function setAgencyBilling(id: string, patch: { billing_status?: BillingStatus; plan?: AgencyPlan; prompt_limit_month?: number }) {
   if (!supabase) {
     const w = demoWorkspaces.find((x) => x.id === id)
     if (w) Object.assign(w, patch)
@@ -1129,7 +1131,7 @@ export async function saveStyleGuide(input: Pick<StyleGuideRow, 'industry' | 'na
 export type PromptRunResult = { run: PromptRunRow; prompts: BrandPromptRow[] }
 
 /** Starts a prompt run. Returns the run id, or throws with a readable message. */
-export async function startPromptRun(input: { brandId: string; styleGuideId: string | null; websiteUrl: string | null; notes: string }): Promise<string> {
+export async function startPromptRun(input: { brandId: string; styleGuideId: string | null; websiteUrl: string | null; notes: string; imagePaths?: string[] }): Promise<string> {
   if (!supabase) {
     const id = slug()
     const run: PromptRunRow = { id, workspace_id: 'ws-1', brand_id: input.brandId, status: 'running', error: null, style_guide_id: input.styleGuideId, site_url: input.websiteUrl, notes: input.notes, created_by: 'demo-user', created_at: nowIso(), finished_at: null }
@@ -1191,4 +1193,243 @@ export async function listBrandPromptRuns(brandId: string): Promise<PromptRunRes
   ])
   fail(error)
   return (runs ?? []).map((run) => ({ run, prompts: (prompts ?? []).filter((p) => p.run_id === run.id) }))
+}
+
+/* ---------- Lead finder ---------- */
+
+export type Lead = {
+  placeId: string
+  name: string
+  category: string | null
+  address: string | null
+  city: string | null
+  state: string | null
+  rating: number | null
+  reviews: number
+  website: string | null
+  phone: string | null
+  mapsUrl: string | null
+}
+
+async function fnError(error: { message: string }): Promise<Error & { setup?: boolean }> {
+  let message = error.message
+  let setup = false
+  try {
+    const body = await (error as { context?: Response }).context?.json()
+    if (body?.error) message = body.error
+    setup = !!body?.setup
+  } catch {
+    /* keep the default message */
+  }
+  return Object.assign(new Error(message), { setup })
+}
+
+const demoLeadNames = ['Fade Masters', 'Kings Cuts', 'The Gentlemen Barber', 'Sharp Line Studio', 'Bay Shave Co', 'Main Street Barbers', 'Fresh Fades', 'Old Town Clippers', 'Legacy Barber Lounge', 'Crown & Razor']
+
+export async function findLeads(workspaceId: string, query: string, pageToken?: string | null): Promise<{ leads: Lead[]; nextPageToken: string | null }> {
+  if (!supabase) {
+    await wait(500)
+    const city = query.split(/\s+in\s+/i)[1]?.trim() || 'Tampa'
+    return {
+      leads: demoLeadNames.map((name, i) => ({
+        placeId: `demo-${i}-${pageToken ?? ''}`, name: pageToken ? `${name} ${i + 2}` : name, category: 'Barber shop', address: `${100 + i * 7} Main St, ${city}`, city, state: 'FL',
+        rating: [4.8, 3.6, 4.4, 4.9, 3.9, 4.1, 4.7, 3.2, 4.6, 4.0][i], reviews: [212, 18, 96, 430, 27, 64, 151, 9, 77, 40][i],
+        website: i % 3 === 1 ? null : `${name.toLowerCase().replace(/[^a-z]/g, '')}.com`, phone: `(813) 555-01${10 + i}`, mapsUrl: null,
+      })),
+      nextPageToken: pageToken ? null : 'page-2',
+    }
+  }
+  const { data, error } = await supabase.functions.invoke('find-leads', { body: { workspaceId, query, pageToken } })
+  if (error) throw await fnError(error)
+  return data as { leads: Lead[]; nextPageToken: string | null }
+}
+
+/** Adds leads as brands. Skips any already saved. Returns how many were new. */
+export async function addLeadsAsBrands(workspaceId: string, leads: Lead[]): Promise<number> {
+  const rows = leads.map((l) => ({
+    workspace_id: workspaceId, name: l.name.slice(0, 200), website_url: l.website ? hostOf(l.website) : null, city: l.city, state: l.state,
+    phone: l.phone, address: l.address, place_id: l.placeId, rating: l.rating, review_count: l.reviews, tags: ['lead'],
+  }))
+  if (!supabase) {
+    const have = new Set(demo.brands.map((b) => b.place_id))
+    const fresh = rows.filter((r) => !have.has(r.place_id))
+    for (const r of fresh) demo.brands.unshift({ id: slug(), logo_url: null, primary_color: null, is_favorite: false, notes: null, created_by: 'demo-user', created_at: nowIso(), updated_at: nowIso(), ...r })
+    return fresh.length
+  }
+  const { data: existing, error: e1 } = await supabase.from('brands').select('place_id').eq('workspace_id', workspaceId).in('place_id', rows.map((r) => r.place_id))
+  fail(e1)
+  const have = new Set((existing ?? []).map((b) => b.place_id))
+  const fresh = rows.filter((r) => !have.has(r.place_id))
+  if (!fresh.length) return 0
+  const uid = (await userId()) ?? undefined
+  const { error } = await supabase.from('brands').insert(fresh.map((r) => ({ ...r, created_by: uid })))
+  fail(error)
+  return fresh.length
+}
+
+/* ---------- Build queue ---------- */
+
+
+const demoBuild = { requests: [] as BuildRequestRow[], logins: new Map<string, BrandLoginRow & { password?: string }>(), views: [] as VaultViewRow[] }
+
+export async function requestBuild(workspaceId: string, brandId: string, notes: string): Promise<void> {
+  if (!supabase) {
+    demoBuild.requests.unshift({ id: slug(), workspace_id: workspaceId, brand_id: brandId, status: 'requested', notes: notes || null, project_id: null, requested_by: 'demo-user', created_at: nowIso(), updated_at: nowIso(), finished_at: null })
+    return
+  }
+  const { error } = await supabase.from('build_requests').insert({ workspace_id: workspaceId, brand_id: brandId, notes: notes.slice(0, 4000) || null, requested_by: (await userId()) ?? undefined })
+  fail(error)
+}
+
+export async function listBuildRequests(brandId: string): Promise<BuildRequestRow[]> {
+  if (!supabase) return demoBuild.requests.filter((r) => r.brand_id === brandId)
+  const { data, error } = await supabase.from('build_requests').select('*').eq('brand_id', brandId).order('created_at', { ascending: false })
+  fail(error)
+  return data ?? []
+}
+
+export async function cancelBuild(id: string): Promise<void> {
+  if (!supabase) {
+    const r = demoBuild.requests.find((x) => x.id === id)
+    if (r) r.status = 'cancelled'
+    return
+  }
+  const { error } = await supabase.rpc('cancel_build_request', { p_id: id })
+  fail(error)
+}
+
+export async function adminBuildQueue(): Promise<AdminBuildRow[]> {
+  if (!supabase) {
+    await wait()
+    return demoBuild.requests.map((r) => {
+      const b = demo.brands.find((x) => x.id === r.brand_id)
+      return { id: r.id, workspace_id: r.workspace_id, agency: demoWorkspaces.find((w) => w.id === r.workspace_id)?.name ?? '', brand_id: r.brand_id, brand: b?.name ?? '', website_url: b?.website_url ?? null, status: r.status, notes: r.notes, created_at: r.created_at, prompts: demoPrompt.prompts.filter((p) => p.brand_id === r.brand_id).length, has_login: demoBuild.logins.has(r.brand_id), project_id: r.project_id }
+    })
+  }
+  const { data, error } = await supabase.rpc('admin_build_queue')
+  fail(error)
+  return (data ?? []) as AdminBuildRow[]
+}
+
+export async function setBuildStatus(id: string, status: BuildStatus): Promise<void> {
+  if (!supabase) {
+    const r = demoBuild.requests.find((x) => x.id === id)
+    if (r) r.status = status
+    return
+  }
+  const { error } = await supabase.from('build_requests').update({ status, updated_at: nowIso() }).eq('id', id)
+  fail(error)
+}
+
+/**
+ * Finishes a build: creates the project with design A, adds B and C as designs to switch between,
+ * compares against the current site, and leaves the agency a task saying it is ready.
+ */
+export async function completeBuild(req: Pick<AdminBuildRow, 'id' | 'workspace_id' | 'brand_id' | 'brand' | 'website_url'>, urls: string[]): Promise<string> {
+  const [a, ...rest] = urls.map((u) => u.trim()).filter(Boolean)
+  if (!a) throw new Error('Paste at least the URL for design A.')
+  const previewId = await createPreview({ workspaceId: req.workspace_id, url: a, brandId: req.brand_id, projectName: 'New website' })
+  const doc = emptyDoc()
+  doc.variants = rest.slice(0, 2).map((url, i) => ({ label: `Design ${String.fromCharCode(66 + i)}`, url }))
+  doc.bar.mainLabel = 'Design A'
+  if (req.website_url) doc.compareUrl = /^https?:/i.test(req.website_url) ? req.website_url : `https://${req.website_url}`
+  await updatePreview(previewId, { settings: doc as unknown as Json })
+  const projectId = (await getPreview(previewId))?.project_id ?? null
+  if (!supabase) {
+    const r = demoBuild.requests.find((x) => x.id === req.id)
+    if (r) Object.assign(r, { status: 'done', project_id: projectId, finished_at: nowIso() })
+  } else {
+    const { error } = await supabase.from('build_requests').update({ status: 'done', project_id: projectId, finished_at: nowIso(), updated_at: nowIso() }).eq('id', req.id)
+    fail(error)
+  }
+  await addTask(req.workspace_id, `The website for ${req.brand} is ready. Review it and send the preview.`, null, req.brand_id)
+  return previewId
+}
+
+/* ---------- Login vault ---------- */
+
+export async function canUseVault(workspaceId: string): Promise<boolean> {
+  if (!supabase) return true
+  const { data, error } = await supabase.rpc('can_use_vault', { p_workspace_id: workspaceId })
+  return !error && !!data
+}
+
+export async function getBrandLogin(brandId: string): Promise<BrandLoginRow | null> {
+  if (!supabase) {
+    const l = demoBuild.logins.get(brandId)
+    return l ? { ...l, password: undefined } as BrandLoginRow : null
+  }
+  const { data, error } = await supabase.from('brand_logins').select('*').eq('brand_id', brandId).maybeSingle()
+  fail(error)
+  return data
+}
+
+export async function saveBrandLogin(brandId: string, workspaceId: string, input: { label: string; loginUrl: string; username: string; password: string }): Promise<void> {
+  if (!supabase) {
+    const prev = demoBuild.logins.get(brandId)
+    demoBuild.logins.set(brandId, { brand_id: brandId, workspace_id: workspaceId, label: input.label || 'HighLevel', login_url: input.loginUrl || null, username: input.username || null, secret_id: input.password || prev?.secret_id ? 'demo' : null, updated_by: 'demo-user', updated_at: nowIso(), password: input.password || prev?.password })
+    demoBuild.views.unshift({ id: Date.now(), brand_id: brandId, workspace_id: workspaceId, user_id: 'demo-user', user_name: 'Alex Rivera', action: 'changed', created_at: nowIso() })
+    return
+  }
+  const { error } = await supabase.rpc('save_brand_login', { p_brand_id: brandId, p_label: input.label, p_login_url: input.loginUrl, p_username: input.username, p_password: input.password || null })
+  fail(error)
+}
+
+export async function revealPassword(brandId: string): Promise<string | null> {
+  if (!supabase) {
+    const l = demoBuild.logins.get(brandId)
+    demoBuild.views.unshift({ id: Date.now(), brand_id: brandId, workspace_id: l?.workspace_id ?? 'ws-1', user_id: 'demo-user', user_name: 'Alex Rivera', action: 'viewed', created_at: nowIso() })
+    return l?.password ?? null
+  }
+  const { data, error } = await supabase.rpc('reveal_brand_password', { p_brand_id: brandId })
+  fail(error)
+  return data ?? null
+}
+
+export async function listVaultViews(brandId: string): Promise<VaultViewRow[]> {
+  if (!supabase) return demoBuild.views.filter((v) => v.brand_id === brandId)
+  const { data, error } = await supabase.from('vault_views').select('*').eq('brand_id', brandId).order('created_at', { ascending: false }).limit(50)
+  fail(error)
+  return data ?? []
+}
+
+/* ---------- Prompt extras ---------- */
+
+export async function setPromptReference(id: string, on: boolean): Promise<void> {
+  if (!supabase) {
+    const p = demoPrompt.prompts.find((x) => x.id === id)
+    if (p) p.is_reference = on
+    return
+  }
+  const { error } = await supabase.rpc('set_prompt_reference', { p_id: id, p_on: on })
+  fail(error)
+}
+
+/** Uploads one reference image for a prompt run. Returns its storage path. */
+export async function uploadPromptImage(workspaceId: string, brandId: string, file: File): Promise<string> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Use a JPG, PNG or WebP image.')
+  if (file.size > 4 * 1024 * 1024) throw new Error('Each image must be under 4 MB.')
+  const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'
+  const path = `${workspaceId}/${brandId}/${crypto.randomUUID()}.${ext}`
+  if (!supabase) return path
+  const { error } = await supabase.storage.from('prompt-images').upload(path, file, { contentType: file.type, upsert: false })
+  fail(error)
+  return path
+}
+
+const demoLimits = { prompt_runs_per_day: 200 }
+
+export async function getDailyPromptCap(): Promise<number> {
+  if (!supabase) return demoLimits.prompt_runs_per_day
+  const { data } = await supabase.from('platform_limits').select('prompt_runs_per_day').maybeSingle()
+  return data?.prompt_runs_per_day ?? 200
+}
+
+export async function setDailyPromptCap(n: number): Promise<void> {
+  if (!supabase) {
+    demoLimits.prompt_runs_per_day = n
+    return
+  }
+  const { error } = await supabase.from('platform_limits').update({ prompt_runs_per_day: n, updated_at: nowIso() }).eq('id', true)
+  fail(error)
 }

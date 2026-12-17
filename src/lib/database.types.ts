@@ -35,14 +35,20 @@ export type WorkspaceRow = {
   plan?: AgencyPlan
   pitch_limit?: number | null
   prompt_guide?: string | null
+  prompt_limit_month?: number
   created_at: string
   updated_at: string
 }
 
 export type FoundationRow = { id: string; body: string; note: string | null; created_by: string | null; created_at: string }
 export type StyleGuideRow = { id: string; industry: string; name: string; body: string; tags: string[]; archived: boolean; created_at: string; updated_at: string }
-export type PromptRunRow = { id: string; workspace_id: string; brand_id: string; status: 'running' | 'done' | 'failed'; error: string | null; style_guide_id: string | null; site_url: string | null; notes: string | null; created_by: string | null; created_at: string; finished_at: string | null }
-export type BrandPromptRow = { id: string; workspace_id: string; brand_id: string; run_id: string | null; variant: 'A' | 'B' | 'C'; title: string; body: string; style_guide_id: string | null; site_url: string | null; brief: string | null; created_by: string | null; created_at: string }
+export type PromptRunRow = { id: string; workspace_id: string; brand_id: string; status: 'running' | 'done' | 'failed'; error: string | null; image_paths?: string[]; style_guide_id: string | null; site_url: string | null; notes: string | null; created_by: string | null; created_at: string; finished_at: string | null }
+export type BrandPromptRow = { id: string; workspace_id: string; brand_id: string; run_id: string | null; variant: 'A' | 'B' | 'C'; title: string; body: string; style_guide_id: string | null; site_url: string | null; brief: string | null; is_reference?: boolean; created_by: string | null; created_at: string }
+export type BuildStatus = 'requested' | 'building' | 'done' | 'cancelled'
+export type BuildRequestRow = { id: string; workspace_id: string; brand_id: string; status: BuildStatus; notes: string | null; project_id: string | null; requested_by: string | null; created_at: string; updated_at: string; finished_at: string | null }
+export type AdminBuildRow = { id: string; workspace_id: string; agency: string; brand_id: string; brand: string; website_url: string | null; status: BuildStatus; notes: string | null; created_at: string; prompts: number; has_login: boolean; project_id: string | null }
+export type BrandLoginRow = { brand_id: string; workspace_id: string; label: string; login_url: string | null; username: string | null; secret_id: string | null; updated_by: string | null; updated_at: string }
+export type VaultViewRow = { id: number; brand_id: string; workspace_id: string; user_id: string | null; user_name: string | null; action: 'viewed' | 'changed'; created_at: string }
 export type AdminAgencyRow = {
   id: string; name: string; logo_url: string | null; billing_status: BillingStatus; plan: AgencyPlan; pitch_limit: number | null; created_at: string
   owner_name: string | null; users: number; salespeople: number; brands: number; projects: number; previews: number; prompt_runs_month: number; last_activity: string | null
@@ -67,6 +73,11 @@ export type BrandRow = {
   offer?: string | null
   city?: string | null
   state?: string | null
+  phone?: string | null
+  address?: string | null
+  place_id?: string | null
+  rating?: number | null
+  review_count?: number | null
   tags: string[]
   is_favorite: boolean
   notes: string | null
@@ -259,6 +270,10 @@ export type Database = {
       style_guides: Table<StyleGuideRow, 'industry' | 'name' | 'body'>
       prompt_runs: Table<PromptRunRow, 'workspace_id' | 'brand_id'>
       brand_prompts: Table<BrandPromptRow, 'workspace_id' | 'brand_id' | 'variant' | 'title' | 'body'>
+      platform_limits: Table<{ id: boolean; prompt_runs_per_day: number; updated_at: string }, never>
+      build_requests: Table<BuildRequestRow, 'workspace_id' | 'brand_id'>
+      brand_logins: Table<BrandLoginRow, 'brand_id' | 'workspace_id'>
+      vault_views: Table<VaultViewRow, 'brand_id' | 'workspace_id' | 'action'>
     }
     Views: { [_ in never]: never }
     Functions: {
@@ -274,6 +289,13 @@ export type Database = {
       }
       am_platform_admin: { Args: Record<string, never>; Returns: boolean }
       admin_agencies: { Args: Record<string, never>; Returns: AdminAgencyRow[] }
+      admin_build_queue: { Args: Record<string, never>; Returns: AdminBuildRow[] }
+      cancel_build_request: { Args: { p_id: string }; Returns: undefined }
+      can_use_vault: { Args: { p_workspace_id: string }; Returns: boolean }
+      save_brand_login: { Args: { p_brand_id: string; p_label: string; p_login_url: string; p_username: string; p_password?: string | null }; Returns: undefined }
+      reveal_brand_password: { Args: { p_brand_id: string }; Returns: string | null }
+      set_vault_access: { Args: { p_workspace_id: string; p_user_id: string; p_on: boolean }; Returns: undefined }
+      set_prompt_reference: { Args: { p_id: string; p_on: boolean }; Returns: undefined }
       get_shared_preview: { Args: { p_slug: string }; Returns: Json }
       find_shared_previews: { Args: { p_query: string; p_place?: string | null }; Returns: Json }
       can_send_email: { Args: { p_workspace_id: string }; Returns: boolean }

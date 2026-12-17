@@ -1,8 +1,8 @@
-import { ArrowLeft, Check, ChevronDown, Copy, Loader2, PenLine, RotateCcw } from 'lucide-react'
+import { ArrowLeft, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ImagePlus, Loader2, Mic, PenLine, RotateCcw, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
-import { getPromptRun, listBrandPromptRuns, listStyleGuides, startPromptRun, type PromptRunResult } from '../data/api'
+import { getPromptRun, listBrandPromptRuns, listStyleGuides, setPromptReference, startPromptRun, uploadPromptImage, type PromptRunResult } from '../data/api'
 import type { BrandPromptRow, BrandRow, StyleGuideRow } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { timeAgo } from '../lib/time'
@@ -49,6 +49,24 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
+function ExampleButton({ p }: { p: BrandPromptRow }) {
+  const [on, setOn] = useState(!!p.is_reference)
+  return (
+    <button
+      onClick={async () => {
+        setOn(!on)
+        await setPromptReference(p.id, !on).catch(() => setOn(on))
+      }}
+      aria-pressed={on}
+      title={on ? 'Saved as an example for this style' : 'Save as an example. Future prompts in this style learn from it.'}
+      className={cn('grid size-8 shrink-0 place-items-center rounded-sm hover:bg-hover', on ? 'text-[#9334E6]' : 'text-ink-3')}
+    >
+      {on ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
+      <span className="sr-only">{on ? 'Saved as example' : 'Save as example'}</span>
+    </button>
+  )
+}
+
 function PromptCard({ p }: { p: BrandPromptRow }) {
   const [open, setOpen] = useState(false)
   const tone = { A: '#4285F4', B: '#FF6D01', C: '#9334E6' }[p.variant]
@@ -59,6 +77,7 @@ function PromptCard({ p }: { p: BrandPromptRow }) {
           {p.variant}
         </span>
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">{p.title}</span>
+        {p.style_guide_id && <ExampleButton p={p} />}
         <CopyButton text={p.body} />
       </div>
       <pre className={cn('px-4 py-3 font-sans text-[13px] leading-relaxed whitespace-pre-wrap text-ink', !open && 'max-h-56 overflow-hidden')}>{p.body}</pre>
@@ -116,6 +135,7 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
   const [styleId, setStyleId] = useState<string | null>(null)
   const [site, setSite] = useState(brand.website_url ?? '')
   const [notes, setNotes] = useState('')
+  const [images, setImages] = useState<Array<{ file: File; url: string }>>([])
   const [result, setResult] = useState<PromptRunResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -129,7 +149,9 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
     setResult(null)
     setStep(2)
     try {
-      const id = await startPromptRun({ brandId: brand.id, styleGuideId: styleId, websiteUrl: site.trim() || null, notes })
+      const imagePaths: string[] = []
+      for (const img of images) imagePaths.push(await uploadPromptImage(brand.workspace_id, brand.id, img.file))
+      const id = await startPromptRun({ brandId: brand.id, styleGuideId: styleId, websiteUrl: site.trim() || null, notes, imagePaths })
       const started = Date.now()
       const poll = async () => {
         const r = await getPromptRun(id).catch(() => null)
@@ -224,10 +246,46 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
             <span className="mb-1.5 block text-[13px] font-medium">Their current website</span>
             <input value={site} onChange={(e) => setSite(e.target.value)} placeholder="theirbusiness.com (leave empty if they have none)" className="h-10 w-full rounded-sm border border-line bg-surface px-3 text-[15px] focus:border-action focus:outline-none" />
           </label>
-          <label className="block">
-            <span className="mb-1.5 block text-[13px] font-medium">Notes for this website (optional)</span>
-            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} rows={4} placeholder="They want online booking. Use their blue. Mention 20 years in business." className="w-full rounded-sm border border-line bg-surface px-3 py-2 text-[15px] focus:border-action focus:outline-none" />
-          </label>
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label htmlFor="pw-notes" className="text-[13px] font-medium">
+                Notes for this website (optional)
+              </label>
+              <Dictate onText={(t) => setNotes((n) => (n ? `${n.trimEnd()} ${t}` : t).slice(0, 4000))} />
+            </div>
+            <textarea id="pw-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} rows={4} placeholder="They want online booking. Use their blue. Mention 20 years in business." className="w-full rounded-sm border border-line bg-surface px-3 py-2 text-[15px] focus:border-action focus:outline-none" />
+          </div>
+          <div>
+            <span className="mb-1.5 block text-[13px] font-medium">Reference images (up to 3, optional)</span>
+            <div className="flex flex-wrap gap-2">
+              {images.map((img, i) => (
+                <div key={img.url} className="relative size-20 overflow-hidden rounded-sm border border-line">
+                  <img src={img.url} alt={`Reference ${i + 1}`} className="size-full object-cover" />
+                  <button aria-label={`Remove reference ${i + 1}`} onClick={() => setImages(images.filter((_, j) => j !== i))} className="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/60 text-white">
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+              {images.length < 3 && (
+                <label className="grid size-20 cursor-pointer place-items-center rounded-sm border border-dashed border-line text-ink-2 hover:border-line-strong hover:text-ink">
+                  <ImagePlus size={20} />
+                  <span className="sr-only">Add a reference image</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = [...(e.target.files ?? [])].filter((f) => f.size <= 4 * 1024 * 1024 && /image\/(jpeg|png|webp)/.test(f.type))
+                      setImages([...images, ...files.map((file) => ({ file, url: URL.createObjectURL(file) }))].slice(0, 3))
+                      e.target.value = ''
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-ink-2">Screenshots of sites or designs you like. JPG, PNG or WebP, 4 MB each.</p>
+          </div>
           <div className="flex justify-end">
             <Button onClick={write}>
               <PenLine size={16} /> Write prompts A, B and C
@@ -281,5 +339,41 @@ export function PromptHistory({ brandId, tick }: { brandId: string; tick?: numbe
         </details>
       ))}
     </div>
+  )
+}
+
+type SpeechResultEvent = { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }
+type Recognizer = { lang: string; continuous: boolean; interimResults: boolean; start: () => void; stop: () => void; onresult: ((e: SpeechResultEvent) => void) | null; onend: (() => void) | null; onerror: (() => void) | null }
+
+/** Talk instead of typing. Uses the browser's own speech to text, so it only shows where the browser supports it. */
+function Dictate({ onText }: { onText: (t: string) => void }) {
+  const [on, setOn] = useState(false)
+  const rec = useRef<Recognizer | null>(null)
+  const w = window as unknown as { SpeechRecognition?: new () => Recognizer; webkitSpeechRecognition?: new () => Recognizer }
+  const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition
+  useEffect(() => () => rec.current?.stop(), [])
+  if (!Ctor) return null
+  const toggle = () => {
+    if (on) {
+      rec.current?.stop()
+      return
+    }
+    const r = new Ctor()
+    r.lang = navigator.language || 'en-US'
+    r.continuous = true
+    r.interimResults = false
+    r.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) onText(e.results[i][0].transcript.trim())
+    }
+    r.onend = () => setOn(false)
+    r.onerror = () => setOn(false)
+    rec.current = r
+    r.start()
+    setOn(true)
+  }
+  return (
+    <button type="button" onClick={toggle} aria-pressed={on} className={cn('inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium', on ? 'bg-[#FCE8E6] text-red-ink' : 'text-action hover:bg-hover')}>
+      <Mic size={14} className={cn(on && 'animate-pulse')} /> {on ? 'Listening. Tap to stop' : 'Talk instead'}
+    </button>
   )
 }
