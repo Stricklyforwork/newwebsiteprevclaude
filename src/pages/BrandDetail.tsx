@@ -1,9 +1,8 @@
 import { ArrowLeft, Check, FolderKanban, Globe, Mail, MessageSquareText, Plus, Tag, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { PromptHistory, PromptWriter } from '../prompts/PromptWriter'
+import { PromptsTab } from '../prompts/PromptsTab'
 import { BrandVault } from '../components/BrandVault'
-import { BuildRequests } from '../components/BuildRequests'
 import { ColorField, LogoField, fieldCls } from '../components/BrandingFields'
 import { ContactDialog } from '../components/ContactDialog'
 import { ResponseList } from '../components/ResponseList'
@@ -29,7 +28,6 @@ export function BrandDetail() {
   const { current, isPlatformAdmin } = useWorkspace()
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const [promptTick, setPromptTick] = useState(0)
   const vault = useAsync(() => (current ? canUseVault(current.id) : Promise.resolve(false)), [current?.id])
   const wsId = current?.id
   const brand = useAsync(() => getBrand(brandId), [brandId])
@@ -150,7 +148,17 @@ export function BrandDetail() {
             </Card>
           </div>
         )}
-        {tab === 'Projects' && <Card className="overflow-hidden">{projects.data === null ? <Skeleton className="m-5 h-24" /> : projects.data.length ? <ProjectTable projects={projects.data} stats={stats.data ?? undefined} /> : projectEmpty}</Card>}
+        {tab === 'Projects' && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-ink-2">A project is one job for this brand, like a website redesign or a landing page. Each project holds its previews and proposals.</p>
+              <Button size="sm" onClick={newProject}>
+                <Plus size={14} /> New project
+              </Button>
+            </div>
+            <Card className="overflow-hidden">{projects.data === null ? <Skeleton className="m-5 h-24" /> : projects.data.length ? <ProjectTable projects={projects.data} stats={stats.data ?? undefined} /> : projectEmpty}</Card>
+          </div>
+        )}
         {tab === 'Contacts' && (
           <Card className="overflow-hidden">
             <SectionHead title="Contacts" count={contacts.data?.length} action={<Button size="sm" variant="secondary" onClick={() => setContactOpen(true)}><Plus size={16} /> Add contact</Button>} />
@@ -181,21 +189,7 @@ export function BrandDetail() {
           )}
         </Card>
       )}
-      {tab === 'Prompts' && (
-        <div className="space-y-6">
-          {wsId && <BuildRequests brandId={b.id} workspaceId={wsId} />}
-          {current?.plan === 'prompt_studio' || isPlatformAdmin ? (
-            <>
-              <Card className="p-5">
-                <PromptWriter brand={b} onDone={() => setPromptTick((t) => t + 1)} />
-              </Card>
-              <PromptHistory brandId={b.id} tick={promptTick} />
-            </>
-          ) : (
-            <p className="text-sm text-ink-2">Writing your own prompts is part of the Prompt Studio plan.</p>
-          )}
-        </div>
-      )}
+      {tab === 'Prompts' && wsId && <PromptsTab brand={b} workspaceId={wsId} canWrite={current?.plan === 'prompt_studio' || isPlatformAdmin} onVault={() => setTab('Vault')} />}
       {tab === 'Vault' &&
         (vault.data && wsId ? (
           <BrandVault brandId={b.id} workspaceId={wsId} />
