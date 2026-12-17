@@ -28,7 +28,7 @@ Deno.serve(async (req) => {
     return json({ error: 'Bad request' }, 400)
   }
   const { emailId, link } = body
-  if (!emailId || !link || !/^https:\/\/[^\s]+#\/p\/[a-z0-9]+$/.test(link) || link.length > 500) return json({ error: 'Missing email or link' }, 400)
+  if (!emailId || !link || !/^https:\/\/[a-z0-9.-]+(\/[^\s#?]*)?(#\/p)?\/[a-z0-9-]{8,60}$/i.test(link) || link.length > 500) return json({ error: 'Missing email or link' }, 400)
 
   const key = Deno.env.get('RESEND_API_KEY')
   const from = Deno.env.get('EMAIL_FROM')

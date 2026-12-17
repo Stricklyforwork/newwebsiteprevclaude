@@ -1,6 +1,6 @@
 import { Check, Copy, ExternalLink, Link2, Mail, Send } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { listContacts, sendPreviewEmail, setPublished, shareUrl, type ContactWithBrand } from '../data/api'
+import { cleanSlug, listContacts, sendPreviewEmail, setPublished, setShareSlug, shareUrl, type ContactWithBrand } from '../data/api'
 import type { PreviewRow } from '../lib/database.types'
 import { useAuth } from '../auth/AuthProvider'
 import { Button } from './ui/Button'
@@ -27,6 +27,8 @@ export function ShareDialog({
   const [slug, setSlug] = useState(preview.share_slug)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [linkName, setLinkName] = useState('')
+  const [renaming, setRenaming] = useState(false)
   const [contacts, setContacts] = useState<ContactWithBrand[]>([])
   const [contactId, setContactId] = useState<string | null>(null)
   const [to, setTo] = useState('')
@@ -43,6 +45,7 @@ export function ShareDialog({
     if (!open) return
     setStatus(preview.status)
     setSlug(preview.share_slug)
+    setLinkName(/^[a-f0-9]{12}$/.test(preview.share_slug ?? '') ? cleanSlug(preview.brandName) : (preview.share_slug ?? ''))
     setNotice(null)
     setCopied(false)
     setTo('')
@@ -68,6 +71,22 @@ export function ShareDialog({
       setNotice({ ok: false, text: e instanceof Error ? e.message : 'Could not update the link' })
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function rename() {
+    setRenaming(true)
+    setNotice(null)
+    try {
+      const s = await setShareSlug(preview.id, linkName)
+      setSlug(s)
+      setLinkName(s)
+      onChanged({ status, share_slug: s })
+      setNotice({ ok: true, text: 'Link name saved. The old link no longer works.' })
+    } catch (e) {
+      setNotice({ ok: false, text: e instanceof Error ? e.message : 'Could not rename the link' })
+    } finally {
+      setRenaming(false)
     }
   }
 
@@ -150,6 +169,17 @@ export function ShareDialog({
               <a href={link} target="_blank" rel="noreferrer" aria-label="Open link" className="grid size-8 shrink-0 place-items-center rounded-sm text-ink-2 hover:bg-hover">
                 <ExternalLink size={15} />
               </a>
+            </div>
+          )}
+          {live && link && (
+            <div className="mt-2 flex items-center gap-2">
+              <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-sm border border-line bg-surface px-2.5 text-[13px] focus-within:border-action">
+                <span className="shrink-0 text-ink-2">Link name</span>
+                <input value={linkName} onChange={(e) => setLinkName(e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-'))} placeholder="customer-name" maxLength={60} aria-label="Link name" className="min-w-0 flex-1 bg-transparent text-ink outline-none" />
+              </label>
+              <Button size="sm" variant="secondary" disabled={renaming || !linkName || cleanSlug(linkName) === slug} onClick={rename}>
+                {renaming ? 'Saving…' : 'Save name'}
+              </Button>
             </div>
           )}
         </section>

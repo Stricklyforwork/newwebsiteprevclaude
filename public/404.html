@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Opening your preview…</title>
+    <meta name="robots" content="noindex" />
+    <script>
+      // Short links: /customer-name opens the shared preview with that name.
+      ;(function () {
+        var parts = location.pathname.split('/').filter(Boolean)
+        var onProjectPath = /\.github\.io$/.test(location.hostname)
+        var base = onProjectPath && parts.length ? '/' + parts.shift() + '/' : '/'
+        var name = (parts[0] || '').toLowerCase()
+        location.replace(base + (/^[a-z0-9-]{8,60}$/.test(name) ? '#/p/' + name : ''))
+      })()
+    </script>
+  </head>
+  <body></body>
+</html>

@@ -4,6 +4,7 @@
  */
 import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow, PresenceRow, SavedComponentRow, SavedKind, TaskRow, WorkspaceRow } from '../lib/database.types'
 import { SUPABASE_KEY, SUPABASE_URL } from '../lib/env'
+import { DEMO_MODE } from '../lib/env'
 import { supabase } from '../lib/supabase'
 import type { StudioComponent } from '../studio/model'
 import { hostOf } from '../lib/url'
@@ -294,7 +295,27 @@ export async function createContact(
 
 /** The link a customer opens. Works without signing in once the preview is published. */
 export function shareUrl(shareSlug: string): string {
+  // On our own domain the app sits at the root, so links are short: domain.com/customer-name.
+  if (window.location.pathname === '/' && !DEMO_MODE && !/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)) return `${window.location.origin}/${shareSlug}`
   return `${window.location.origin}${window.location.pathname}#/p/${shareSlug}`
+}
+
+/** Turns any text into a link name: lowercase letters, numbers and dashes. */
+export const cleanSlug = (v: string) => v.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
+
+/** Renames the share link. The old link stops working. */
+export async function setShareSlug(previewId: string, raw: string): Promise<string> {
+  const share_slug = cleanSlug(raw)
+  if (share_slug.length < 8) throw new Error('Use 8 or more letters or numbers, for example smith-dental.')
+  if (!supabase) {
+    if (demo.previews.some((v) => v.share_slug === share_slug && v.id !== previewId)) throw new Error('Another preview already uses this name. Pick a different one.')
+    const v = demo.previews.find((x) => x.id === previewId)
+    if (v) v.share_slug = share_slug
+    return share_slug
+  }
+  const { error } = await supabase.from('previews').update({ share_slug }).eq('id', previewId)
+  if (error) throw new Error(error.code === '23505' ? 'Another preview already uses this name. Pick a different one.' : error.message)
+  return share_slug
 }
 
 /** Turns the share link on or off. Returns the slug. */
