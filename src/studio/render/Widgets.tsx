@@ -1,5 +1,6 @@
 import { Check, ChevronLeft, Copy, FileText, Gift, MessageCircle, Phone, Play, Send, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { cn } from '../../lib/cn'
 import type { PopupStyle, StudioComponent, Theme } from '../model'
 
 export type Runtime = {
@@ -397,44 +398,105 @@ function useCountdown(id: string, minutes: number) {
   return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60, s]
 }
 
+/** Green with lots of time, amber halfway, red at the end. */
+function timeColor(frac: number) {
+  const hue = Math.round(4 + 136 * Math.max(0, Math.min(1, frac)) ** 0.8)
+  return `hsl(${hue} 80% 46%)`
+}
+
 function CountdownW({ c, L, rt }: P) {
   const act = useAction(c, rt)
-  const total = (c.content.minutes ?? 60) * 60
+  const total = Math.max(1, (c.content.minutes ?? 60) * 60)
   const [h, m, s, left] = useCountdown(c.id, c.content.minutes ?? 60)
   if (left === 0 && rt.live)
     return (
       <div className="text-center">
-        <p className="text-sm font-semibold" style={{ color: L.text }}>This offer has ended</p>
+        <p className="text-2xl" aria-hidden>⌛</p>
+        <p className="mt-1 text-sm font-semibold" style={{ color: L.text }}>This offer has ended</p>
         <p className="mt-1 text-[13px]" style={{ color: L.muted }}>Ask us if you would still like it.</p>
       </div>
     )
+  const frac = left / total
+  const color = timeColor(frac)
+  const urgent = frac < 0.1
   const d = Math.floor(h / 24)
   const units: [number, string][] = left > 86400 ? [[d, 'days'], [h % 24, 'hrs'], [m, 'min']] : [[h, 'hrs'], [m, 'min'], [s, 'sec']]
+  const style = c.content.countdownStyle ?? 'tiles'
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const button = c.content.buttonText && (
+    <div className="mt-4">
+      <Btn L={L} full onClick={act}>{c.content.buttonText}</Btn>
+    </div>
+  )
+  const bar = (height: number) => (
+    <div className={cn('w-full overflow-hidden rounded-full', urgent && 'nwp-urgent')} style={{ height, background: L.line }}>
+      <div className="nwp-stripes h-full rounded-full transition-[width,background-color] duration-1000 ease-linear" style={{ width: `${Math.max(3, frac * 100)}%`, backgroundColor: color }} />
+    </div>
+  )
+
+  if (style === 'ring') {
+    const R = 54
+    const C = 2 * Math.PI * R
+    return (
+      <div className="text-center">
+        <p className="text-[13px] font-semibold tracking-wide uppercase" style={{ color: L.muted }}>{c.content.heading}</p>
+        <div className={cn('relative mx-auto mt-3 size-[148px] rounded-full', urgent && 'nwp-urgent')}>
+          <svg viewBox="0 0 132 132" className="size-full -rotate-90">
+            <circle cx="66" cy="66" r={R} fill="none" stroke={L.line} strokeWidth="10" />
+            <circle cx="66" cy="66" r={R} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} style={{ transition: 'stroke-dashoffset 1s linear, stroke 1s linear' }} />
+          </svg>
+          {/* Seconds hand: a dot that laps the clock once a minute */}
+          <span className="absolute inset-0" style={{ rotate: `${(60 - s) * 6}deg`, transition: s === 0 ? 'none' : 'rotate 1s linear' }}>
+            <span className="absolute top-[3px] left-1/2 size-3 -translate-x-1/2 rounded-full border-2 border-white shadow" style={{ background: color }} />
+          </span>
+          <span className="absolute inset-0 grid place-content-center">
+            <span className="text-[26px] leading-none font-bold tracking-tight tabular-nums" style={{ color: L.text }}>{units.slice(0, 2).map(([v]) => pad(v)).join(':')}</span>
+            <span key={units[2][0]} className="nwp-tick mt-1 text-sm font-semibold tabular-nums" style={{ color }}>
+              {pad(units[2][0])} {units[2][1]}
+            </span>
+          </span>
+        </div>
+        {button}
+      </div>
+    )
+  }
+
+  if (style === 'bar') {
+    return (
+      <div>
+        <div className={cn('flex flex-wrap items-baseline justify-between gap-x-3', c.showClose && 'pr-8')}>
+          <p className="text-[15px] font-semibold" style={{ color: L.text }}>
+            <span aria-hidden>⚡</span> {c.content.heading}
+          </p>
+          <p className="shrink-0 text-[15px] font-bold tabular-nums" style={{ color }}>
+            {units.map(([v, l]) => `${v}${l[0]}`).join(' ')}
+          </p>
+        </div>
+        <div className="mt-3">{bar(18)}</div>
+        <p className="mt-2 text-[12px]" style={{ color: L.muted }}>{urgent ? 'Almost gone. Last chance at this price.' : 'The offer shrinks as the bar runs out.'}</p>
+        {button}
+      </div>
+    )
+  }
+
   return (
     <div className="text-center">
       <p className="text-[13px] font-semibold tracking-wide uppercase" style={{ color: L.muted }}>{c.content.heading}</p>
       <div className="mt-3 flex items-start justify-center gap-1.5">
         {units.map(([v, l], i) => (
           <div key={l} className="flex items-start gap-1.5">
-            {i > 0 && <span className="pt-2 text-2xl font-bold" style={{ color: L.muted }}>:</span>}
+            {i > 0 && <span className="pt-2 text-2xl font-bold" style={{ color }}>:</span>}
             <div>
-              <div className="relative min-w-[58px] overflow-hidden px-2 py-2" style={{ background: L.soft, border: `1px solid ${L.line}`, borderRadius: Math.min(L.radius, 10) }}>
-                <span key={v} className="nwp-anim-slide block text-[30px] leading-none font-bold tracking-tight tabular-nums" style={{ color: L.text }}>{String(v).padStart(2, '0')}</span>
-                <span className="absolute inset-x-0 top-1/2 h-px" style={{ background: L.line }} />
+              <div className="relative min-w-[58px] overflow-hidden px-2 py-2" style={{ background: L.soft, border: `1px solid ${L.line}`, borderBottom: `3px solid ${color}`, borderRadius: Math.min(L.radius, 10) }}>
+                <span key={v} className={cn('block text-[30px] leading-none font-bold tracking-tight tabular-nums', i === units.length - 1 && 'nwp-tick')} style={{ color: L.text }}>{pad(v)}</span>
               </div>
               <div className="mt-1 text-[10px] font-semibold tracking-wider uppercase" style={{ color: L.muted }}>{l}</div>
             </div>
           </div>
         ))}
       </div>
-      <div className="mx-auto mt-3 h-1.5 w-full overflow-hidden rounded-full" style={{ background: L.line }}>
-        <div className="h-full rounded-full transition-[width] duration-1000" style={{ width: `${Math.max(2, (left / total) * 100)}%`, background: L.accent }} />
-      </div>
-      {c.content.buttonText && (
-        <div className="mt-4">
-          <Btn L={L} full onClick={act}>{c.content.buttonText}</Btn>
-        </div>
-      )}
+      <div className="mt-3">{bar(8)}</div>
+      {button}
     </div>
   )
 }
@@ -915,7 +977,7 @@ function ImagesW({ c, L }: { c: StudioComponent; L: Look }) {
       <Heading L={L}>{c.content.heading}</Heading>
       {imgs.length ? (
         <>
-          <img src={imgs[i % imgs.length]} alt="" className="mt-3 max-h-[60vh] w-full object-contain" style={{ borderRadius: Math.min(L.radius, 12), background: L.soft }} />
+          <img src={imgs[i % imgs.length]} alt="" className="mt-3 max-h-[50cqh] w-full object-contain" style={{ borderRadius: Math.min(L.radius, 12), background: L.soft }} />
           {imgs.length > 1 && (
             <div className="mt-2 flex justify-center gap-1.5">
               {imgs.map((_, j) => (

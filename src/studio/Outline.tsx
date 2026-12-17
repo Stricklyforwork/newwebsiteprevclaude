@@ -249,6 +249,23 @@ export function HubSettings({ api, onTry }: { api: StudioApi; onTry: () => void 
             ))}
           </div>
         </div>
+        <div>
+          <div className="text-[13px] font-medium">Button border</div>
+          <p className="text-[11px] text-ink-2">A bright streak laps the button to catch the eye.</p>
+          <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+            {([['none', 'None'], ['slow', 'Racetrack'], ['fast', 'Fast lap']] as const).map(([v, l]) => {
+              const on = (hub.ring ?? 'none') === v
+              return (
+                <button key={v} onClick={() => set({ ring: v })} aria-pressed={on} className={cn('flex flex-col items-center gap-1.5 rounded-md border pt-2.5 pb-1.5 text-[11px] font-medium', on ? 'border-action bg-selected/60 text-action' : 'border-line text-ink-2 hover:border-line-strong')}>
+                  <span className="relative block h-5 w-14 rounded-full" style={{ background: api.doc.theme.accent }}>
+                    {v !== 'none' && <span aria-hidden className={cn('nwp-racetrack', v === 'fast' && 'nwp-racetrack-fast')} />}
+                  </span>
+                  {l}
+                </button>
+              )
+            })}
+          </div>
+        </div>
 
         <section>
           <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">What is inside</h3>

@@ -412,6 +412,15 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                 )
               })}
             </div>
+            {mode !== 'test' && (
+              <button
+                onClick={() => setMode(mode === 'feedback' ? 'browse' : 'feedback')}
+                className={cn('flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-bold text-white transition-transform hover:scale-[1.03] active:scale-[.98]', mode === 'feedback' ? 'bg-[#202124]' : 'bg-[#FF6D00] shadow-[0_6px_16px_-6px_rgb(255_109_0/.8)]')}
+              >
+                {mode === 'feedback' ? <Check size={15} strokeWidth={3} /> : <MessageSquarePlus size={15} strokeWidth={2.5} />}
+                {mode === 'feedback' ? 'Done commenting' : 'Comment'}
+              </button>
+            )}
             {mode === 'test' ? (
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <Button size="sm" variant="secondary" onClick={() => setMode('test')}>
@@ -434,7 +443,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                 </div>
               </div>
             ) : (
-              <span className="text-xs text-ink-2">
+              <span className="hidden text-xs text-ink-2 2xl:inline">
                 <span className="font-medium text-ink">{activeMode.label} mode.</span> {activeMode.hint}
               </span>
             )}
@@ -489,6 +498,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   startAt={page === 'pricing' ? 'review' : 'intro'}
                   onOpenSite={() => setPage('website')}
                   onResponse={() => true}
+                  peek={blocked && !DEMO_MODE ? undefined : site(preview.website_url, 'peek', 'Website preview')}
                 />
               </div>
             </Canvas>
@@ -590,18 +600,6 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                         {i + 1}
                       </span>
                     ))}
-                {mode !== 'test' && (
-                  <button
-                    onClick={() => setMode(mode === 'feedback' ? 'browse' : 'feedback')}
-                    className={cn(
-                      'absolute bottom-4 left-4 z-[60] flex h-11 items-center gap-2 rounded-full px-4 text-sm font-bold text-white ring-4 ring-white/90 transition-transform hover:scale-[1.03] active:scale-[.98]',
-                      mode === 'feedback' ? 'bg-[#202124] shadow-[0_8px_24px_-6px_rgb(0_0_0/.5)]' : 'bg-[#FF6D00] shadow-[0_8px_24px_-6px_rgb(255_109_0/.7)]',
-                    )}
-                  >
-                    {mode === 'feedback' ? <Check size={17} strokeWidth={3} /> : <MessageSquarePlus size={17} strokeWidth={2.5} />}
-                    {mode === 'feedback' ? 'Done commenting' : 'Comment'}
-                  </button>
-                )}
                 {mode === 'feedback' && (
                   <div className="pointer-events-none absolute top-3 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#FF6D00] px-4 py-2 text-[13px] font-semibold whitespace-nowrap text-white shadow-pop">
                     <MessageSquarePlus size={15} /> Click anywhere on the website to pin a comment

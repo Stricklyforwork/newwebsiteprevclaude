@@ -68,6 +68,8 @@ export type Content = {
   images?: string[]
   greeting?: string
   brandText?: string
+  /** Countdown look: number tiles, a ring clock, or a color bar that drains. */
+  countdownStyle?: 'tiles' | 'ring' | 'bar'
 }
 
 export type Design = {
@@ -135,7 +137,7 @@ export type Theme = { accent: string; font: string; radius: number; dark: boolea
 export type HubAction = { kind: 'approve' | 'url' | 'component' | 'none'; label: string; url?: string; targetId?: string }
 
 /** The Next Step widget: one floating button that holds the main action and any components you put in it. */
-export type Hub = { enabled: boolean; label: string; title: string; position: 'bottom-right' | 'bottom-left'; action: HubAction }
+export type Hub = { enabled: boolean; label: string; title: string; position: 'bottom-right' | 'bottom-left'; action: HubAction; /** Optional animated border that races around the button. */ ring?: 'none' | 'slow' | 'fast' }
 
 export const HUB_ID = '__hub'
 export const VIEW_ID = '__view'
@@ -296,6 +298,8 @@ export const catalog: Record<string, CatalogItem[]> = {
   ],
   promotions: [
     { type: 'countdown', label: 'Countdown', archetype: 'countdown', container: 'card', anchor: 'top-right', content: { heading: 'Launch special ends in', minutes: 1440, buttonText: 'Claim offer', action: 'none' } },
+    { type: 'countdownring', label: 'Ring clock', archetype: 'countdown', container: 'card', anchor: 'bottom-left', design: { width: 280 }, content: { heading: 'Offer ends in', minutes: 180, countdownStyle: 'ring', buttonText: 'Lock in my price', action: 'none' } },
+    { type: 'countdownbar', label: 'Draining bar', archetype: 'countdown', container: 'card', anchor: 'top-right', design: { width: 360 }, content: { heading: 'Launch price ends soon', minutes: 90, countdownStyle: 'bar', buttonText: 'Claim the launch price', action: 'none' } },
     { type: 'discount', label: 'Discount', archetype: 'discount', container: 'modal', anchor: 'center', trigger: 'delay', delay: 10, content: { heading: 'Save 15% today', body: 'Approve this week and get 15% off your website.', code: 'LAUNCH15', buttonText: 'Use discount', action: 'close' } },
     { type: 'announcement', label: 'Announcement', archetype: 'announcement', container: 'bar', anchor: 'top', content: { body: 'Free logo refresh when you approve this week', buttonText: 'Learn more', action: 'none' }, design: { bg: '#202124', text: '#FFFFFF' } },
   ],

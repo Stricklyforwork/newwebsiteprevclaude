@@ -111,6 +111,24 @@
 .nwp-lift { transition: translate .18s ease, box-shadow .18s ease }
 .nwp-lift:hover { translate: 0 -2px }
 
+/* Racetrack border: a bright streak that laps the Next Step button. */
+@property --nwp-lap { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes nwp-lap { to { --nwp-lap: 360deg } }
+.nwp-racetrack {
+  position: absolute; inset: -3px; border-radius: inherit; padding: 3px; pointer-events: none;
+  background: conic-gradient(from var(--nwp-lap), transparent 0deg 250deg, rgba(255,255,255,.15) 280deg, #FBBC04 330deg, #FFFFFF 352deg, transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: nwp-lap 3.2s linear infinite;
+}
+.nwp-racetrack-fast { animation-duration: 1.2s }
+/* Countdown bar: moving stripes and a pulse near the end. */
+@keyframes nwp-stripes { to { background-position: 28px 0 } }
+.nwp-stripes { background-image: linear-gradient(135deg, rgba(255,255,255,.28) 25%, transparent 25% 50%, rgba(255,255,255,.28) 50% 75%, transparent 75%); background-size: 28px 28px; animation: nwp-stripes .9s linear infinite }
+@keyframes nwp-pulse-glow { 50% { box-shadow: 0 0 0 6px rgb(234 67 53 / .18) } }
+.nwp-urgent { animation: nwp-pulse-glow 1s ease-in-out infinite }
+@keyframes nwp-tick { 0% { scale: 1.12 } 100% { scale: 1 } }
+.nwp-tick { animation: nwp-tick .35s ease-out }
+
 /* Homepage backdrop */
 @keyframes nwp-drift {
   0% { transform: translate(0, 0) scale(1) }

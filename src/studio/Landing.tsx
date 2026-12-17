@@ -31,10 +31,12 @@ type Props = {
   onResponse: (r: StageResponse) => Sent
   /** Open on this step (the Studio uses it to show the pricing page). */
   startAt?: 'intro' | 'review'
+  /** A live look at the website, shown small on the welcome screen. */
+  peek?: ReactNode
 }
 
 /** The welcome page: a short walkthrough with a receipt that updates as the customer adds extras. */
-export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse, startAt }: Props) {
+export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse, startAt, peek }: Props) {
   const steps: { id: StepId; label: string; icon: typeof Globe }[] = [
     { id: 'intro', label: 'Welcome', icon: Hand },
     { id: 'website', label: 'Your website', icon: Globe },
@@ -144,6 +146,111 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
     </button>
   )
   const field = 'block h-11 w-full rounded-lg border border-[#DADCE0] bg-white px-3 text-sm text-[#202124] outline-none focus:border-[#1A73E8]'
+
+  if (!done && step.id === 'intro') {
+    const rest = steps.slice(1)
+    return (
+      <div className="@container relative flex h-full flex-col overflow-hidden bg-[#0B0F17] text-white" style={{ fontFamily: theme.font }}>
+        <div aria-hidden className="pointer-events-none absolute inset-0 [background-image:linear-gradient(rgba(255,255,255,.045)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.045)_1px,transparent_1px)] [background-size:48px_48px] [mask-image:radial-gradient(ellipse_at_30%_25%,#000,transparent_72%)]" />
+        <div aria-hidden className="nwp-orb pointer-events-none absolute -top-48 right-[-12%] size-[620px] rounded-full opacity-35 blur-[110px]" style={{ background: accent }} />
+        <div aria-hidden className="nwp-orb nwp-orb-2 pointer-events-none absolute bottom-[-30%] left-[-10%] size-[480px] rounded-full bg-[#9334E6] opacity-20 blur-[120px]" />
+
+        <header className="relative flex shrink-0 items-center gap-3 px-5 py-4 sm:px-8">
+          {branding.agencyLogo ? (
+            <img src={branding.agencyLogo} alt="" className="size-9 shrink-0 rounded-xl bg-white object-contain p-1" />
+          ) : (
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl text-sm font-bold text-white ring-1 ring-white/20" style={{ background: branding.agencyColor || accent }}>
+              {(branding.agencyName || brandName).charAt(0).toUpperCase()}
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white/90">{branding.agencyName || brandName}</span>
+          <button onClick={onOpenSite} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 text-[13px] font-medium text-white/90 backdrop-blur hover:bg-white/10">
+            Skip to the website <ArrowRight size={14} />
+          </button>
+        </header>
+
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="mx-auto my-auto grid w-full max-w-6xl items-center gap-10 px-5 pt-6 pb-14 sm:px-8 @3xl:grid-cols-[1fr_1fr] @3xl:gap-10 @5xl:gap-14 @3xl:pt-12">
+            <div className="nwp-anim-slide">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[.06] py-1 pr-3 pl-1.5 text-[13px] font-medium text-white/80">
+                <span className="grid size-6 place-items-center rounded-full bg-white/10 text-sm" aria-hidden>👋</span>
+                Made for {brandName}
+              </span>
+              <h1 className="mt-5 text-[36px] leading-[1.04] font-bold tracking-[-0.035em] @xl:text-[44px] @5xl:text-[60px]">{landing.headline}</h1>
+              <p className="mt-5 max-w-xl text-[17px] leading-relaxed whitespace-pre-line text-white/65">{landing.message}</p>
+              {branding.offer && (
+                <p className="mt-6 inline-flex items-start gap-2 rounded-xl bg-[#FBBC04] px-4 py-2.5 text-sm font-semibold text-[#3B2A00]">
+                  <Tag size={16} className="mt-0.5 shrink-0" /> {branding.offer}
+                </p>
+              )}
+              <div className="mt-8 flex flex-wrap items-center gap-3">
+                <button onClick={onOpenSite} className="group inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-[#0B0F17] shadow-[0_10px_30px_-10px_rgba(255,255,255,.5)] transition-transform hover:scale-[1.03] active:scale-[.98]">
+                  See your new website <ArrowRight size={17} className="transition-transform group-hover:translate-x-0.5" />
+                </button>
+                {rest.length > 1 && (
+                  <button onClick={next} className="inline-flex h-12 items-center gap-2 rounded-full border border-white/20 px-5 text-[15px] font-semibold text-white hover:bg-white/10">
+                    Take the 2 minute tour
+                  </button>
+                )}
+              </div>
+              {rest.length > 1 && (
+                <ol className="mt-10 grid max-w-xl grid-cols-2 gap-2 @5xl:grid-cols-4">
+                  {rest.map((s, i) => (
+                    <li key={s.id}>
+                      <button onClick={() => setAt(i + 1)} className="flex w-full flex-col gap-2 rounded-xl border border-white/10 bg-white/[.04] p-3 text-left transition-colors hover:border-white/25 hover:bg-white/[.08]">
+                        <span className="flex items-center justify-between text-white/45">
+                          <s.icon size={16} />
+                          <span className="text-[11px] font-semibold tabular-nums">0{i + 1}</span>
+                        </span>
+                        <span className="text-[13px] font-semibold text-white/90">{s.label}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+
+            <div className="nwp-anim-pop relative [animation-delay:.12s]">
+              <div className="absolute -inset-4 rounded-[28px] opacity-60 blur-2xl" style={{ background: `${accent}55` }} aria-hidden />
+              {video ? (
+                <div className="relative aspect-video overflow-hidden rounded-2xl bg-black ring-1 ring-white/15 shadow-[0_40px_120px_-30px_rgba(0,0,0,.9)]">
+                  <iframe src={video} title="Video message" allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen className="size-full border-0" />
+                </div>
+              ) : (
+                <button onClick={onOpenSite} className="group relative block w-full overflow-hidden rounded-2xl bg-white text-left ring-1 ring-white/15 shadow-[0_40px_120px_-30px_rgba(0,0,0,.9)] transition-transform duration-300 hover:-translate-y-1 @3xl:[transform:perspective(1600px)_rotateY(-7deg)_rotateX(3deg)] @3xl:hover:[transform:perspective(1600px)_rotateY(-3deg)_rotateX(1deg)]">
+                  <span className="flex h-8 items-center gap-1.5 border-b border-[#E8EAED] bg-[#F6F7F9] px-3">
+                    <span className="size-2.5 rounded-full bg-[#FF5F57]" />
+                    <span className="size-2.5 rounded-full bg-[#FEBC2E]" />
+                    <span className="size-2.5 rounded-full bg-[#28C840]" />
+                    <span className="mx-auto truncate rounded-full bg-white px-3 py-0.5 text-[11px] text-[#5F6368]">{brandName}</span>
+                  </span>
+                  <span className="relative block aspect-[16/10] overflow-hidden bg-white">
+                    {peek ? (
+                      <span className="pointer-events-none absolute top-0 left-0 block h-[250%] w-[250%] origin-top-left scale-[.4]">{peek}</span>
+                    ) : (
+                      <span className="grid size-full place-items-center text-[#5F6368]">
+                        <Globe size={40} />
+                      </span>
+                    )}
+                    <span className="absolute inset-0 grid place-items-center bg-[#0B0F17]/0 transition-colors group-hover:bg-[#0B0F17]/35">
+                      <span className="translate-y-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#0B0F17] opacity-0 shadow-lg transition-all group-hover:translate-y-0 group-hover:opacity-100">Open the website</span>
+                    </span>
+                  </span>
+                </button>
+              )}
+              <span className="absolute -bottom-4 left-6 inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-2 text-[13px] font-semibold text-[#0B0F17] shadow-[0_10px_30px_-8px_rgba(0,0,0,.5)]">
+                <span className="relative flex size-2.5">
+                  <span className="absolute inset-0 animate-ping rounded-full bg-[#34A853] opacity-70" />
+                  <span className="relative size-2.5 rounded-full bg-[#34A853]" />
+                </span>
+                {designCount > 1 ? `${designCount} designs ready to review` : 'Ready to review'}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-full flex-col bg-[#F6F8FB] text-[#202124]" style={{ fontFamily: theme.font }}>
