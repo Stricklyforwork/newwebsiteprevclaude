@@ -11,15 +11,15 @@
   --font-display: 'Archivo', 'DM Sans', ui-sans-serif, system-ui, sans-serif;
 
   --color-brand: #4285f4;
-  --color-action: #1967d2;
-  --color-action-hover: #185abc;
+  --color-action: #185abc;
+  --color-action-hover: #174ea6;
   --color-green: #34a853;
   --color-green-ink: #137333;
   --color-red: #ea4335;
-  --color-red-ink: #c5221f;
-  --color-yellow: #fbbc04;
-  --color-yellow-ink: #8a5a00;
-  --color-orange: #ff6d00;
+  --color-red-ink: #b3261e;
+  --color-yellow: #fbbc05;
+  --color-yellow-ink: #7a4d00;
+  --color-orange: #ff6d01;
   --color-purple: #9334e6;
 
   --color-ink: #202124;
@@ -27,7 +27,7 @@
   --color-ink-3: #80868b;
   --color-app: #f8f9fa;
   --color-surface: #ffffff;
-  --color-line: #e2e6ea;
+  --color-line: #dadce0;
   --color-line-strong: #c9ced4;
   --color-hover: #f1f3f4;
   --color-selected: #e8f0fe;
