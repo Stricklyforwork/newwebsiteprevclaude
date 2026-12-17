@@ -1,9 +1,11 @@
 import { Check, MessageSquare, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { readPref, writePref } from '../lib/storage'
-import { HUB_ID, anchorsFor, isStandalone, nearestAnchor, uid, type Anchor, type Comment, type StudioComponent, type StudioDoc } from './model'
-import { HubWidget, type HubExtra } from './Hub'
+import { HUB_ID, anchorsFor, defaultRules, type PopupRules, isStandalone, nearestAnchor, uid, type Anchor, type Comment, type StudioComponent, type StudioDoc } from './model'
+import { SiteVideo } from './SiteVideo'
+import { HubWidget, type HubExtra, type HubGate } from './Hub'
+import { pricingArchetypes } from './componentCatalog'
 import { WidgetBody, look, type Emitted, type Runtime } from './render/Widgets'
 
 export type StageMode = 'browse' | 'design' | 'feedback' | 'test' | 'customer'
@@ -37,6 +39,10 @@ type Props = {
   hubExtras?: HubExtra[]
   /** Open one component right now (Try it). */
   openSignal?: { id: string; n: number }
+  /** Show the pricing page. Returns false when the preview has none. */
+  onPricing?: () => boolean
+  /** Asks for a favorite design before the Next Step main action. */
+  hubGate?: HubGate | null
   children: ReactNode
 }
 
@@ -54,7 +60,19 @@ export function Stage(props: Props) {
   const enabled = doc.components.filter((c) => c.enabled && c.devices[device])
   const comps = enabled.filter(isStandalone)
   const hubItems = enabled.filter((c) => c.inHub)
-  const { visible, open, close, exitIntent } = useTriggers(comps, live, props.runKey ?? 0, props.onEvent, mode === 'customer')
+  const { visible, open, close, exitIntent, responded } = useTriggers(comps, live, props.runKey ?? 0, props.onEvent, mode === 'customer', doc.rules)
+  const [hubSignal, setHubSignal] = useState({ id: '', n: 0 })
+  useEffect(() => {
+    if (props.openSignal?.n) setHubSignal((s) => ({ id: props.openSignal!.id, n: s.n + 1 }))
+  }, [props.openSignal])
+  /** "See pricing": the pricing page if there is one, else the first pricing widget, else the Next Step button. */
+  const pricing = () => {
+    if (props.onPricing?.()) return
+    const p = enabled.find((c) => pricingArchetypes.has(c.archetype))
+    if (p && isStandalone(p)) open(p.id)
+    else if (p) setHubSignal((s) => ({ id: p.id, n: s.n + 1 }))
+    else setHubSignal((s) => ({ id: HUB_ID, n: s.n + 1 }))
+  }
 
   useEffect(() => {
     if (props.openSignal?.n && comps.some((c) => c.id === props.openSignal!.id)) open(props.openSignal.id)
@@ -67,7 +85,7 @@ export function Stage(props: Props) {
   }, [props.exitSignal])
 
   // Drag of an existing component in Design mode
-  const [drag, setDrag] = useState<{ id: string; x: number; y: number; sx: number; sy: number; moved: boolean } | null>(null)
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number; sx: number; sy: number; cx: number; cy: number; moved: boolean } | null>(null)
   const [hoverDrop, setHoverDrop] = useState<{ x: number; y: number } | null>(null)
 
   function rel(clientX: number, clientY: number) {
@@ -87,7 +105,7 @@ export function Stage(props: Props) {
     if (!drag) return
     const move = (e: PointerEvent) => {
       const moved = drag.moved || Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6
-      setDrag((d) => (d ? { ...d, ...rel(e.clientX, e.clientY), moved } : d))
+      setDrag((d) => (d ? { ...d, ...rel(e.clientX, e.clientY), cx: e.clientX, cy: e.clientY, moved } : d))
     }
     const up = (e: PointerEvent) => {
       if (draggingComp && (drag.moved || Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6)) {
@@ -136,7 +154,11 @@ export function Stage(props: Props) {
       {(mode === 'design' || mode === 'feedback' || props.libraryDragging || drag) && (
         <div
           className={cn('absolute inset-0 z-10', mode === 'feedback' ? 'cursor-crosshair' : 'cursor-default', mode === 'design' && 'bg-[#1967D2]/[0.03]')}
-          onPointerDown={() => mode === 'design' && onSelect?.(null)}
+          onPointerDown={() => {
+            // Keep an open popup on screen while you edit it. Clicking the website only clears bars, buttons and cards.
+            const sel = doc.components.find((c) => c.id === selectedId)
+            if (mode === 'design' && !(sel && overlayContainers.has(sel.container))) onSelect?.(null)
+          }}
         />
       )}
 
@@ -147,14 +169,15 @@ export function Stage(props: Props) {
           doc={doc}
           mode={mode}
           selected={c.id === selectedId}
-          dimmed={!!drag?.moved && drag.id === c.id}
-          rt={{ live, open, close: () => close(c.id), emit: (kind, data, who, files) => props.onResponse?.({ kind, componentId: c.id, componentName: c.name, data, ...who, files }) }}
+          offset={drag?.moved && drag.id === c.id ? { dx: drag.cx - drag.sx, dy: drag.cy - drag.sy } : null}
+          rt={{ live, open, pricing, close: () => close(c.id), emit: (kind, data, who, files) => (responded(), props.onResponse?.({ kind, componentId: c.id, componentName: c.name, data, ...who, files })) }}
           onPointerDown={(e) => {
             if (mode !== 'design') return
             e.stopPropagation()
+            e.preventDefault() // no text selection while dragging
             onSelect?.(c.id)
             if (!c.locked && anchorsFor(c.container).length > 1) {
-              setDrag({ id: c.id, ...rel(e.clientX, e.clientY), sx: e.clientX, sy: e.clientY, moved: false })
+              setDrag({ id: c.id, ...rel(e.clientX, e.clientY), sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, moved: false })
             }
           }}
         />
@@ -171,13 +194,17 @@ export function Stage(props: Props) {
           lifted={shown.some((c) => (c.container === 'floating' || c.container === 'card') && (c.anchor === doc.hub.position || (device === 'mobile' && c.anchor.startsWith('bottom'))))}
           onSelect={() => onSelect?.(HUB_ID)}
           openOnPage={open}
-          rtFor={(c) => ({ live, open, close: () => {}, emit: (kind, data, who, files) => props.onResponse?.({ kind, componentId: c.id, componentName: c.name, data, ...who, files }) })}
+          rtFor={(c) => ({ live, open, pricing, close: () => {}, emit: (kind, data, who, files) => (responded(), props.onResponse?.({ kind, componentId: c.id, componentName: c.name, data, ...who, files })) })}
           onApprove={(name) => props.onResponse?.({ kind: 'approval', componentId: HUB_ID, componentName: doc.hub.label, data: { signature: name }, name })}
           onEvent={props.onEvent}
           extras={props.hubExtras}
-          openSignal={props.openSignal}
+          openSignal={hubSignal}
+          onPricing={props.onPricing}
+          gate={props.hubGate}
         />
       )}
+
+      {mode !== 'feedback' && <SiteVideo doc={doc} live={live} />}
 
       {/* Drop guides */}
       {((drag?.moved && draggingComp) || hoverDrop) && <DropGuides container={draggingComp?.container ?? 'card'} point={drag ?? hoverDrop!} />}
@@ -289,7 +316,7 @@ function Placed({
   doc,
   mode,
   selected,
-  dimmed,
+  offset,
   rt,
   onPointerDown,
 }: {
@@ -297,7 +324,7 @@ function Placed({
   doc: StudioDoc
   mode: StageMode
   selected: boolean
-  dimmed: boolean
+  offset: { dx: number; dy: number } | null
   rt: Runtime
   onPointerDown: (e: React.PointerEvent) => void
 }) {
@@ -320,6 +347,29 @@ function Placed({
   }
   const liveRt: Runtime = { ...rt, close }
 
+  // Smooth dragging: the box follows the pointer, then glides into the spot it snaps to.
+  const lastRect = useRef<DOMRect | null>(null)
+  const dragging = !!offset
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (dragging) {
+      lastRect.current = el.getBoundingClientRect()
+      return
+    }
+    const from = lastRect.current
+    lastRect.current = null
+    if (!from) return
+    const to = el.getBoundingClientRect()
+    const dx = from.left - to.left
+    const dy = from.top - to.top
+    if (Math.abs(dx) + Math.abs(dy) < 1) return
+    el.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' })
+  })
+  const dragStyle: CSSProperties = offset
+    ? { translate: `${c.container === 'bar' ? 0 : offset.dx}px ${offset.dy}px`, scale: '1.02', cursor: 'grabbing', transition: 'scale .15s', boxShadow: '0 24px 48px -12px rgb(16 24 40 / .35)', zIndex: 40 }
+    : {}
+
   const closeBtn = c.showClose && !design && <CloseX c={c} doc={doc} onClick={close} />
   const body = (
     <div className={design ? 'pointer-events-none' : ''}>
@@ -329,13 +379,13 @@ function Placed({
   const label = design && selected && (
     <span className="absolute -top-6 left-0 z-10 rounded-[4px] bg-action px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-white">{c.name}</span>
   )
-  const common = { ref, onPointerDown, 'data-component': c.id, style: { fontFamily: L.font, ...closing } }
+  const common = { ref, onPointerDown, 'data-component': c.id, style: { fontFamily: L.font, ...closing } as CSSProperties }
   const z = 20
-  const backdrop = (onClick: () => void) => !design && <div className={cn('absolute inset-0 bg-[#0B0F17]/40', closing ? 'nwp-fade-out' : 'nwp-anim-fade')} onClick={onClick} />
+  const backdrop = (onClick: () => void) => design ? <div className="pointer-events-none absolute inset-0 bg-[#0B0F17]/15" /> : <div className={cn('absolute inset-0 bg-[#0B0F17]/40', closing ? 'nwp-fade-out' : 'nwp-anim-fade')} onClick={onClick} />
 
   if (c.container === 'bar') {
     return (
-      <div {...common} className={cn('absolute right-0 left-0', animCls, outline, design && 'cursor-move', dimmed && 'opacity-40')} style={{ ...common.style, zIndex: z, [c.anchor === 'bottom' ? 'bottom' : 'top']: 0, boxShadow: c.design.shadow === 'none' ? 'none' : '0 1px 0 rgb(16 24 40 / .08), 0 4px 14px -6px rgb(16 24 40 / .18)' }}>
+      <div {...common} className={cn('absolute right-0 left-0', animCls, outline, design && 'cursor-move')} style={{ ...common.style, zIndex: z, [c.anchor === 'bottom' ? 'bottom' : 'top']: 0, boxShadow: c.design.shadow === 'none' ? 'none' : '0 1px 0 rgb(16 24 40 / .08), 0 4px 14px -6px rgb(16 24 40 / .18)', ...dragStyle }}>
         {label}
         {body}
       </div>
@@ -344,7 +394,7 @@ function Placed({
 
   if (c.container === 'floating') {
     return (
-      <div {...common} className={cn('absolute', animCls, outline, design && 'cursor-move', dimmed && 'opacity-40')} style={{ ...common.style, zIndex: z, ...anchorPos(c.anchor), borderRadius: 999 }}>
+      <div {...common} className={cn('absolute', animCls, outline, design && 'cursor-move')} style={{ ...common.style, zIndex: z, ...anchorPos(c.anchor), borderRadius: 999, ...dragStyle }}>
         {label}
         {body}
       </div>
@@ -358,8 +408,8 @@ function Placed({
     return (
       <div
         {...common}
-        className={cn('absolute max-h-[85%] overflow-y-auto p-5', animCls, outline, design && 'cursor-move', dimmed && 'opacity-40')}
-        style={{ ...common.style, ...panel, zIndex: z, ...anchorPos(c.anchor), width: `min(${c.design.width ?? 340}px, calc(100% - 32px))`, minHeight: minH, borderRadius: L.radius }}
+        className={cn('absolute max-h-[85%] overflow-y-auto p-5', animCls, outline, design && 'cursor-move')}
+        style={{ ...common.style, ...panel, zIndex: z, ...anchorPos(c.anchor), width: `min(${c.design.width ?? 340}px, calc(100% - 32px))`, minHeight: minH, borderRadius: L.radius, ...dragStyle }}
       >
         {label}
         {closeBtn}
@@ -422,7 +472,14 @@ function Placed({
 }
 
 /** Runs load, delay, exit-intent and button-opened triggers. */
-function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number, onEvent?: (t: string) => void, customer?: boolean) {
+function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number, onEvent?: (t: string) => void, customer?: boolean, rules: PopupRules = defaultRules) {
+  // Popup rules: at most rules.maxAuto popups open by themselves per visit,
+  // and none after the customer answers anything.
+  const autoShown = useRef(0)
+  const answered = useRef(false)
+  const rulesRef = useRef(rules)
+  rulesRef.current = rules
+  const allowAuto = () => !(rulesRef.current.stopAfterResponse && answered.current) && autoShown.current < Math.max(1, rulesRef.current.maxAuto)
   const [visible, setVisible] = useState<Set<string>>(new Set())
   // Customers see "first visit only" components once per browser. The list of
   // already-seen ids is read once, and an id is marked seen only after it shows.
@@ -454,6 +511,11 @@ function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number,
             if (!queue.current.includes(id)) queue.current.push(id)
             continue
           }
+          if (!allowAuto()) {
+            onEvent?.(`${byId.current.get(id)?.name ?? 'A popup'} held back by the popup rules`)
+            continue
+          }
+          autoShown.current += 1
           busy = true
         }
         n.add(id)
@@ -466,6 +528,8 @@ function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number,
   useEffect(() => {
     exited.current = false
     queue.current = []
+    autoShown.current = 0
+    answered.current = false
     setVisible(new Set())
     if (!live) return
     show(comps.filter((c) => c.trigger === 'load').map((c) => c.id))
@@ -495,7 +559,10 @@ function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number,
       n.delete(id)
       if (isOverlay(id) && ![...n].some(isOverlay)) {
         const next = queue.current.shift()
-        if (next) n.add(next)
+        if (next && allowAuto()) {
+          autoShown.current += 1
+          n.add(next)
+        } else queue.current = []
       }
       return n
     })
@@ -519,7 +586,12 @@ function useTriggers(allComps: StudioComponent[], live: boolean, runKey: number,
     return () => document.removeEventListener('visibilitychange', onHide)
   }, [live, customer, exitIntent])
 
-  return { visible, open, close, exitIntent }
+  const responded = useCallback(() => {
+    answered.current = true
+    if (rulesRef.current.stopAfterResponse) queue.current = []
+  }, [])
+
+  return { visible, open, close, exitIntent, responded }
 }
 
 /* ---------- Feedback pins ---------- */

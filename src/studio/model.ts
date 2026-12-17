@@ -47,7 +47,7 @@ export type Content = {
   body?: string
   buttonText?: string
   /** 'url' opens a link. 'open' shows another component. 'close' dismisses this one. */
-  action?: 'url' | 'open' | 'close' | 'none'
+  action?: 'url' | 'open' | 'close' | 'pricing' | 'none'
   url?: string
   targetId?: string
   imageUrl?: string
@@ -70,6 +70,10 @@ export type Content = {
   brandText?: string
   /** Countdown look: number tiles, a ring clock, or a color bar that drains. */
   countdownStyle?: 'tiles' | 'ring' | 'bar'
+  /** Urgency offers: the full price, and the discount at the start and at the end of the countdown. */
+  fullPrice?: number
+  maxDiscount?: number
+  minDiscount?: number
 }
 
 export type Design = {
@@ -131,13 +135,13 @@ export type Comment = {
   device: 'desktop' | 'tablet' | 'mobile'
 }
 
-export type Theme = { accent: string; font: string; radius: number; dark: boolean }
+export type Theme = { accent: string; font: string; radius: number; dark: boolean; /** Popup style every popup uses unless it picks its own. */ style?: PopupStyle }
 
 /** The one thing you want the customer to do. */
-export type HubAction = { kind: 'approve' | 'url' | 'component' | 'none'; label: string; url?: string; targetId?: string }
+export type HubAction = { kind: 'pricing' | 'approve' | 'url' | 'component' | 'none'; label: string; url?: string; targetId?: string }
 
 /** The Next Step widget: one floating button that holds the main action and any components you put in it. */
-export type Hub = { enabled: boolean; label: string; title: string; position: 'bottom-right' | 'bottom-left'; action: HubAction; /** Optional animated border that races around the button. */ ring?: 'none' | 'slow' | 'fast' }
+export type Hub = { enabled: boolean; label: string; title: string; position: 'bottom-right' | 'bottom-left'; action: HubAction; /** Optional animated border that races around the button. */ ring?: 'none' | 'slow' | 'fast'; /** At most one follow-up after the main step. */ second?: HubAction; /** With several designs, ask for a favorite before the main step. Default on. */ requirePick?: boolean }
 
 export const HUB_ID = '__hub'
 export const VIEW_ID = '__view'
@@ -152,6 +156,8 @@ export type Landing = {
   headline: string
   message: string
   videoUrl: string
+  /** Where the video shows: the welcome page, a bubble on the website, both, or only a button. */
+  videoPlace?: VideoPlace
   baseLabel: string
   basePrice: number
   addons: Addon[]
@@ -171,6 +177,28 @@ export const defaultLanding: Landing = {
 }
 
 /** Turn a Loom, YouTube or Vimeo share link into one that plays inside the page. */
+export type VideoPlace = 'welcome' | 'site' | 'both' | 'button'
+
+/**
+ * Any video link. Loom, YouTube, Vimeo and Wistia play on the page, a file
+ * link plays in a video player, and any other link opens in a new tab.
+ */
+export function videoSource(raw: string): { kind: 'iframe' | 'file' | 'link'; src: string } | null {
+  const v = raw.trim()
+  if (!v) return null
+  let u: URL
+  try {
+    u = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`)
+  } catch {
+    return null
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+  const embed = embedVideoUrl(u.href)
+  if (embed) return { kind: 'iframe', src: embed }
+  if (/\.(mp4|webm|mov|m4v)$/i.test(u.pathname)) return { kind: 'file', src: u.href }
+  return { kind: 'link', src: u.href }
+}
+
 export function embedVideoUrl(raw: string): string | null {
   const v = raw.trim()
   if (!v) return null
@@ -190,6 +218,7 @@ export function embedVideoUrl(raw: string): string | null {
     return y && /^[\w-]{6,}$/.test(y) ? `https://www.youtube.com/embed/${y}` : null
   }
   if ((host === 'vimeo.com' || host === 'player.vimeo.com') && /^\d+$/.test(last)) return `https://player.vimeo.com/video/${last}`
+  if ((host.endsWith('wistia.com') || host.endsWith('wistia.net')) && /\/(medias|iframe)\//.test(u.pathname) && /^\w{6,}$/.test(last)) return `https://fast.wistia.net/embed/iframe/${last}`
   return null
 }
 
@@ -199,7 +228,7 @@ export type Variant = { label: string; url: string }
 /** The bar customers use to switch designs, compare and comment. */
 export type ViewerBar = { enabled: boolean; position: 'top' | 'bottom' | 'left' | 'right' | 'widget'; compare: boolean; comments: boolean; mainLabel: string }
 export const defaultBar: ViewerBar = { enabled: true, position: 'top', compare: true, comments: true, mainLabel: 'Design A' }
-export const defaultHub: Hub = { enabled: true, label: 'Next step', title: 'What would you like to do?', position: 'bottom-right', action: { kind: 'approve', label: 'Approve this design' } }
+export const defaultHub: Hub = { enabled: true, label: 'Next step', title: 'What would you like to do?', position: 'bottom-right', action: { kind: 'pricing', label: 'See pricing and lock it in' }, requirePick: true }
 
 export type StudioDoc = {
   version: 1
@@ -211,7 +240,13 @@ export type StudioDoc = {
   variants: Variant[]
   bar: ViewerBar
   landing: Landing
+  /** Keeps customers from being flooded with popups. */
+  rules: PopupRules
 }
+
+/** How many popups may open by themselves in one visit, and whether offers stop once the customer responds. */
+export type PopupRules = { maxAuto: number; stopAfterResponse: boolean }
+export const defaultRules: PopupRules = { maxAuto: 2, stopAfterResponse: true }
 
 export const isStandalone = (c: StudioComponent) => c.standalone !== false
 
@@ -229,7 +264,7 @@ export const defaultTheme: Theme = { accent: '#1967D2', font: 'DM Sans', radius:
 export const fonts = ['DM Sans', 'Archivo', 'Georgia', 'Inter', 'Trebuchet MS', 'Verdana']
 
 export function emptyDoc(): StudioDoc {
-  return { version: 1, components: [], theme: { ...defaultTheme }, comments: [], compareUrl: '', hub: structuredClone(defaultHub), variants: [], bar: { ...defaultBar }, landing: structuredClone(defaultLanding) }
+  return { version: 1, components: [], theme: { ...defaultTheme }, comments: [], compareUrl: '', hub: structuredClone(defaultHub), variants: [], bar: { ...defaultBar }, landing: structuredClone(defaultLanding), rules: { ...defaultRules } }
 }
 
 /** Read whatever is stored in previews.settings into a valid document. */
@@ -245,6 +280,7 @@ export function parseDoc(raw: unknown): StudioDoc {
     variants: Array.isArray(d.variants) ? d.variants.slice(0, 2) : [],
     bar: { ...defaultBar, ...(d.bar ?? {}) },
     landing: { ...defaultLanding, ...(d.landing ?? {}), addons: Array.isArray(d.landing?.addons) ? d.landing.addons : [] },
+    rules: { ...defaultRules, ...(d.rules ?? {}) },
   }
 }
 
@@ -273,14 +309,14 @@ const contactFields: Field[] = [
 
 export const catalog: Record<string, CatalogItem[]> = {
   layout: [
-    { type: 'header', label: 'Header', archetype: 'bar', container: 'bar', anchor: 'top', content: { brandText: 'Your Agency', body: 'Your new website is ready to review', buttonText: 'See pricing', action: 'none' } },
+    { type: 'header', label: 'Header', archetype: 'bar', container: 'bar', anchor: 'top', content: { brandText: 'Your Agency', body: 'Your new website is ready to review', buttonText: 'See pricing', action: 'pricing' } },
     { type: 'footer', label: 'Footer', archetype: 'bar', container: 'bar', anchor: 'bottom', content: { brandText: 'Your Agency', body: 'Questions? We reply within the hour.', buttonText: 'Contact us', action: 'none' } },
     { type: 'toolbar', label: 'Toolbar', archetype: 'bar', container: 'bar', anchor: 'bottom', content: { links: [{ label: 'Overview', url: '' }, { label: 'Pricing', url: '' }, { label: 'Approve', url: '' }], buttonText: 'Get started', action: 'none' } },
     { type: 'pitchnav', label: 'Pitch navigation', archetype: 'bar', container: 'bar', anchor: 'top', content: { brandText: 'Proposal', links: [{ label: 'New design', url: '' }, { label: 'Pricing', url: '' }, { label: 'Add-ons', url: '' }, { label: 'Approve', url: '' }], buttonText: 'Approve', action: 'none' } },
   ],
   buttons: [
-    { type: 'purchase', label: 'Purchase', archetype: 'button', container: 'floating', anchor: 'bottom-center', content: { buttonText: 'Buy this website', action: 'none' } },
-    { type: 'pricingbtn', label: 'Pricing', archetype: 'button', container: 'floating', anchor: 'bottom-right', content: { buttonText: 'See pricing', action: 'none' } },
+    { type: 'purchase', label: 'Purchase', archetype: 'button', container: 'floating', anchor: 'bottom-center', content: { buttonText: 'Buy this website', action: 'pricing' } },
+    { type: 'pricingbtn', label: 'Pricing', archetype: 'button', container: 'floating', anchor: 'bottom-right', content: { buttonText: 'See pricing', action: 'pricing' } },
     { type: 'feedbackbtn', label: 'Feedback', archetype: 'button', container: 'floating', anchor: 'bottom-left', content: { buttonText: 'Leave feedback', action: 'none' }, design: { bg: '#FFFFFF', text: '#202124' } },
     { type: 'cta', label: 'Custom CTA', archetype: 'button', container: 'floating', anchor: 'bottom-right', content: { buttonText: 'Book a call', action: 'url', url: '' } },
   ],
@@ -292,14 +328,14 @@ export const catalog: Record<string, CatalogItem[]> = {
   ],
   popups: [
     { type: 'modal', label: 'Modal', archetype: 'popup', container: 'modal', anchor: 'center', trigger: 'delay', delay: 3, content: { heading: 'Welcome to your new website', body: 'Take a look around. Everything you see is ready to launch.', buttonText: 'Start the tour', action: 'close' } },
-    { type: 'drawer', label: 'Side drawer', archetype: 'popup', container: 'drawer', anchor: 'right', trigger: 'manual', content: { heading: 'What is included', body: 'Custom design, mobile friendly pages, SEO setup, hosting and 30 days of edits.', buttonText: 'See pricing', action: 'none' } },
+    { type: 'drawer', label: 'Side drawer', archetype: 'popup', container: 'drawer', anchor: 'right', trigger: 'manual', content: { heading: 'What is included', body: 'Custom design, mobile friendly pages, SEO setup, hosting and 30 days of edits.', buttonText: 'See pricing', action: 'pricing' } },
     { type: 'sheet', label: 'Bottom sheet', archetype: 'popup', container: 'sheet', anchor: 'bottom', trigger: 'delay', delay: 8, content: { heading: 'Ready when you are', body: 'Approve today and launch next week.', buttonText: 'Approve design', action: 'none' } },
     { type: 'floatcard', label: 'Floating card', archetype: 'popup', container: 'card', anchor: 'bottom-left', trigger: 'delay', delay: 5, content: { heading: 'Built for you', body: 'This design was made for your business. Click around!', buttonText: 'Got it', action: 'close' } },
   ],
   promotions: [
-    { type: 'countdown', label: 'Countdown', archetype: 'countdown', container: 'card', anchor: 'top-right', content: { heading: 'Launch special ends in', minutes: 1440, buttonText: 'Claim offer', action: 'none' } },
-    { type: 'countdownring', label: 'Ring clock', archetype: 'countdown', container: 'card', anchor: 'bottom-left', design: { width: 280 }, content: { heading: 'Offer ends in', minutes: 180, countdownStyle: 'ring', buttonText: 'Lock in my price', action: 'none' } },
-    { type: 'countdownbar', label: 'Draining bar', archetype: 'countdown', container: 'card', anchor: 'top-right', design: { width: 360 }, content: { heading: 'Launch price ends soon', minutes: 90, countdownStyle: 'bar', buttonText: 'Claim the launch price', action: 'none' } },
+    { type: 'countdown', label: 'Countdown', archetype: 'countdown', container: 'card', anchor: 'top-right', content: { heading: 'Launch price ends in', minutes: 1440, fullPrice: 2000, maxDiscount: 500, minDiscount: 0, buttonText: 'Lock in my price', action: 'pricing' } },
+    { type: 'countdownring', label: 'Ring clock', archetype: 'countdown', container: 'card', anchor: 'bottom-left', design: { width: 320 }, content: { heading: 'Your price goes up in', minutes: 180, fullPrice: 2000, maxDiscount: 400, minDiscount: 0, countdownStyle: 'ring', buttonText: 'Lock in my price', action: 'pricing' } },
+    { type: 'countdownbar', label: 'Draining bar', archetype: 'countdown', container: 'card', anchor: 'top-right', design: { width: 360 }, content: { heading: 'Launch price ends soon', minutes: 90, fullPrice: 2000, maxDiscount: 300, minDiscount: 0, countdownStyle: 'bar', buttonText: 'Claim the launch price', action: 'pricing' } },
     { type: 'discount', label: 'Discount', archetype: 'discount', container: 'modal', anchor: 'center', trigger: 'delay', delay: 10, content: { heading: 'Save 15% today', body: 'Approve this week and get 15% off your website.', code: 'LAUNCH15', buttonText: 'Use discount', action: 'close' } },
     { type: 'announcement', label: 'Announcement', archetype: 'announcement', container: 'bar', anchor: 'top', content: { body: 'Free logo refresh when you approve this week', buttonText: 'Learn more', action: 'none' }, design: { bg: '#202124', text: '#FFFFFF' } },
   ],

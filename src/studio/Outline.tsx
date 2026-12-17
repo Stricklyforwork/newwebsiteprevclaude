@@ -1,17 +1,18 @@
-import { ChevronRight, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, Copy, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { listProducts } from '../data/api'
 import type { ProductRow } from '../lib/database.types'
 import { billingSuffix, money } from '../lib/money'
 import { cn } from '../lib/cn'
-import { HUB_ID, VIEW_ID, anchorLabel, embedVideoUrl, isStandalone, uid, type Addon, type Hub, type Landing, type HubAction, type StudioComponent, type ViewerBar } from './model'
+import { HUB_ID, VIEW_ID, anchorLabel, videoSource, isStandalone, uid, type Addon, type Hub, type Landing, type HubAction, type StudioComponent, type ViewerBar } from './model'
 import type { StudioApi } from './useStudioDoc'
-import { groupOf, groups } from './componentCatalog'
+import { groupOf, pricingArchetypes } from './componentCatalog'
 
 const inputCls = 'h-9 w-full rounded-sm border border-line bg-surface px-2.5 text-sm text-ink hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none'
 
 function actionSummary(a: HubAction, comps: StudioComponent[]): string {
   if (a.kind === 'none') return 'No main action set'
+  if (a.kind === 'pricing') return a.label
   if (a.kind === 'approve') return `${a.label}: customer signs to approve`
   if (a.kind === 'url') return a.url ? `${a.label}: opens ${a.url.replace(/^https?:\/\//, '').slice(0, 40)}` : `${a.label}: add the link`
   const t = comps.find((c) => c.id === a.targetId)
@@ -40,57 +41,52 @@ export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boo
 }
 
 /**
- * The summary panel. Pages first (what the customer walks through), then the
- * Next Step button, then every widget grouped by what it does, each with a switch.
+ * The summary panel: the always-available pieces, then every widget in layer
+ * order (top of the list sits on top), each with a switch and quick actions.
  */
-export function Outline({ api, onPick, onTry, onPage, page }: { api: StudioApi; onPick: (id: string) => void; onTry: (id: string) => void; onPage: (p: StudioPage) => void; page: StudioPage }) {
+export function Outline({ api, onPick, onTry, part = 'all' }: { api: StudioApi; onPick: (id: string) => void; onTry: (id: string) => void; part?: 'all' | 'top' | 'layers' }) {
   const { doc } = api
   const comps = doc.components
+  const list = [...comps].reverse()
   const openers = (c: StudioComponent) => comps.filter((x) => x.content.action === 'open' && x.content.targetId === c.id).map((x) => x.name)
-  const setLanding = (enabled: boolean) => api.update((d) => ({ ...d, landing: { ...d.landing, enabled } }))
   const designs = 1 + doc.variants.filter((v) => v.url.trim()).length
-  const onCount = comps.filter((c) => c.enabled).length
+  const auto = comps.filter((c) => c.enabled && isStandalone(c) && (c.trigger === 'delay' || c.trigger === 'exit' || c.trigger === 'load') && ['modal', 'drawer', 'sheet'].includes(c.container)).length
 
   const note = (c: StudioComponent): [string, boolean] => {
     if (!c.enabled) return ['Off. Customers do not see it.', false]
-    if (!isStandalone(c)) return c.inHub ? [doc.hub.enabled ? 'Inside the Next Step button' : 'Inside the Next Step button, which is off', !doc.hub.enabled] : ['Not shown anywhere', true]
+    if (!isStandalone(c)) return c.inHub ? [doc.hub.enabled ? 'Inside the Next Step button' : 'Inside Next Step, which is off', !doc.hub.enabled] : ['Not shown anywhere', true]
+    const hub = c.inHub ? ' · also in Next Step' : ''
     if (c.trigger === 'manual') {
       const o = openers(c)
       const ok = o.length > 0 || c.inHub || (doc.hub.action.kind === 'component' && doc.hub.action.targetId === c.id)
-      return ok ? [`Opens from ${[...o, ...(c.inHub ? ['Next Step'] : [])].join(', ') || 'the main action'}`, false] : ['Nothing opens this yet', true]
+      return ok ? [`Opens from ${[...o, ...(c.inHub ? ['Next Step'] : [])].join(', ') || 'the main action'}`, false] : ['Nothing opens this yet. Put it in Next Step.', true]
     }
-    if (c.trigger === 'delay') return [`Shows after ${c.delay}s · ${anchorLabel[c.anchor]}`, false]
-    if (c.trigger === 'exit') return ['Shows when they try to leave', false]
-    return [`Always on · ${anchorLabel[c.anchor]}`, false]
+    if (c.trigger === 'delay') return [`Pops up after ${c.delay}s${hub}`, false]
+    if (c.trigger === 'exit') return [`Pops up when they try to leave${hub}`, false]
+    return [`Always on · ${anchorLabel[c.anchor]}${hub}`, false]
   }
 
-  const pageRow = (id: StudioPage, n: number, emoji: string, title: string, sub: string, sw?: ReactNode) => (
-    <li className={cn('flex items-center gap-2 rounded-md pr-2.5 transition-colors', page === id ? 'bg-[#D2E3FC]/70' : 'hover:bg-hover')}>
-      <button onClick={() => onPage(id)} className="flex min-w-0 flex-1 items-center gap-3 py-2 pl-2.5 text-left">
-        <span className={cn('grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold', page === id ? 'bg-action text-white' : 'bg-[#E8EAED] text-ink-2')}>{n}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-semibold text-ink">
-            <span aria-hidden>{emoji}</span> {title}
-          </span>
-          <span className="block truncate text-[11px] text-ink-2">{sub}</span>
-        </span>
-      </button>
-      {sw}
-    </li>
-  )
-
-  const active = groups.map((g) => ({ g, list: comps.filter((c) => groupOf(c.type).id === g.id) })).filter((x) => x.list.length)
+  function move(id: string, dir: -1 | 1) {
+    api.update((d) => {
+      const arr = [...d.components]
+      const i = arr.findIndex((c) => c.id === id)
+      const j = i + dir
+      if (j < 0 || j >= arr.length) return d
+      ;[arr[i], arr[j]] = [arr[j], arr[i]]
+      return { ...d, components: arr }
+    })
+  }
+  function duplicate(c: StudioComponent) {
+    const copy = { ...structuredClone(c), id: uid(), name: `${c.name} copy` }
+    api.update((d) => ({ ...d, components: [...d.components, copy] }))
+  }
+  const act = 'grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-surface hover:text-ink'
 
   return (
-    <div className="p-4">
-      <h2 className="text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Customer journey</h2>
-      <ul className="mt-2 space-y-0.5">
-        {pageRow('welcome', 1, '👋', 'Welcome page', doc.landing.enabled ? 'On · customers start here' : 'Off · the link opens the website', <Switch on={doc.landing.enabled} onChange={setLanding} label="Show the welcome page" />)}
-        {pageRow('website', 2, '🌐', 'Website', `${designs} design${designs > 1 ? 's' : ''} · ${onCount} widget${onCount === 1 ? '' : 's'} on top`)}
-        {pageRow('pricing', 3, '💳', 'Pricing and checkout', doc.landing.enabled ? `${doc.landing.addons.length} add-on${doc.landing.addons.length === 1 ? '' : 's'} · live receipt` : 'Part of the welcome page, which is off')}
-      </ul>
-
-      <h2 className="mt-5 text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Always available</h2>
+    <div className={part === 'layers' ? 'p-1' : 'p-4'}>
+      {part !== 'layers' && (
+      <>
+      <h2 className="text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Always available</h2>
       <ul className="mt-2 space-y-1.5">
         <li className={cn('flex items-center gap-3 rounded-md border px-2.5 py-2', doc.hub.enabled ? 'border-action/30 bg-selected/40' : 'border-line')}>
           <button onClick={() => onPick(HUB_ID)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
@@ -99,7 +95,9 @@ export function Outline({ api, onPick, onTry, onPage, page }: { api: StudioApi; 
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-[13px] font-semibold text-ink">Next Step button</span>
-              <span className={cn('block truncate text-[11px]', doc.hub.action.kind === 'none' ? 'text-yellow-ink' : 'text-ink-2')}>{actionSummary(doc.hub.action, comps)}</span>
+              <span className={cn('block truncate text-[11px]', doc.hub.action.kind === 'none' ? 'text-yellow-ink' : 'text-ink-2')}>
+                {comps.filter((c) => c.inHub).length} inside · {actionSummary(doc.hub.action, comps)}
+              </span>
             </span>
           </button>
           <Switch on={doc.hub.enabled} onChange={(enabled) => api.update((d) => ({ ...d, hub: { ...d.hub, enabled } }))} label="Show the Next Step button" />
@@ -110,48 +108,82 @@ export function Outline({ api, onPick, onTry, onPage, page }: { api: StudioApi; 
               <MonitorSmartphone size={15} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px] font-semibold text-ink">Customer toolbar</span>
-              <span className="block truncate text-[11px] text-ink-2">{doc.bar.enabled ? `Designs, compare and comment · ${doc.bar.position === 'widget' ? 'inside Next Step' : `on the ${doc.bar.position}`}` : 'Off'}</span>
+              <span className="block text-[13px] font-semibold text-ink">Designs and customer toolbar</span>
+              <span className="block truncate text-[11px] text-ink-2">
+                {designs} design{designs > 1 ? 's' : ''}
+                {doc.compareUrl.trim() ? ' + current site' : ''} · toolbar {doc.bar.enabled ? 'on' : 'off'}
+              </span>
             </span>
             <ChevronRight size={14} className="shrink-0 text-ink-3" />
           </button>
         </li>
       </ul>
+      </>
+      )}
 
-      <h2 className="mt-5 text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Widgets on the website</h2>
-      {active.length === 0 ? (
+      {part !== 'top' && (
+      <>
+      <div className={cn('flex items-baseline justify-between', part !== 'layers' && 'mt-5')}>
+        <h2 className="text-[11px] font-semibold tracking-wider text-ink-2 uppercase">On the website</h2>
+        {list.length > 1 && <span className="text-[11px] text-ink-3">Top of the list sits on top</span>}
+      </div>
+      {auto > (doc.rules.maxAuto) && (
+        <p className="mt-2 rounded-md bg-[#FEF7E0] px-3 py-2 text-[12px] text-[#7A4F01]">
+          {auto} popups open by themselves. Customers see at most {doc.rules.maxAuto} per visit, so the rest wait. Set the limit in Theme.
+        </p>
+      )}
+      {list.length === 0 ? (
         <div className="mt-2 rounded-md border border-dashed border-line-strong p-4 text-center">
           <p className="text-2xl" aria-hidden>✨</p>
           <p className="mt-1 text-[13px] font-semibold text-ink">No widgets yet</p>
           <p className="mt-0.5 text-xs text-ink-2">Pick one on the left, like a countdown or a spin wheel. Click it or drag it onto the website.</p>
         </div>
       ) : (
-        active.map(({ g, list }) => (
-          <section key={g.id} className="mt-3">
-            <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
-              <span aria-hidden>{g.emoji}</span> {g.label}
-            </h3>
-            <ul className="mt-1 space-y-0.5">
-              {list.map((c) => {
-                const [text, warn] = note(c)
-                return (
-                  <li key={c.id} className="group flex items-center gap-1.5 rounded-md pr-1 hover:bg-hover">
-                    <button onClick={() => onPick(c.id)} className={cn('flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left', !c.enabled && 'opacity-55')}>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium text-ink">{c.name}</span>
-                        <span className={cn('block truncate text-[11px]', warn ? 'text-yellow-ink' : 'text-ink-2')}>{text}</span>
-                      </span>
-                    </button>
-                    <button onClick={() => onTry(c.id)} title="Try it" aria-label={`Try ${c.name}`} className="grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-surface hover:text-action focus:opacity-100">
-                      <Play size={13} />
-                    </button>
-                    <Switch on={c.enabled} onChange={(enabled) => api.updateComponent(c.id, { enabled })} label={c.enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`} />
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        ))
+        <ul className="mt-2 space-y-0.5">
+          {list.map((c, i) => {
+            const [text, warn] = note(c)
+            const g = groupOf(c.type)
+            return (
+              <li key={c.id} className="group rounded-md hover:bg-hover">
+                <div className="flex items-center gap-2 pr-1">
+                  <button onClick={() => onPick(c.id)} className={cn('flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-1.5 text-left', !c.enabled && 'opacity-55')}>
+                    <span className="grid size-8 shrink-0 place-items-center rounded-md bg-app text-[15px]" title={g.label} aria-hidden>
+                      {g.emoji}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium text-ink">{c.name}</span>
+                      <span className={cn('block truncate text-[11px]', warn ? 'text-yellow-ink' : 'text-ink-2')}>{text}</span>
+                    </span>
+                  </button>
+                  <Switch on={c.enabled} onChange={(enabled) => api.updateComponent(c.id, { enabled })} label={c.enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`} />
+                </div>
+                <div className="hidden items-center gap-0.5 pb-1 pl-11 group-focus-within:flex group-hover:flex">
+                  <button onClick={() => onTry(c.id)} title="Try it like a customer" aria-label={`Try ${c.name}`} className={act}>
+                    <Play size={13} />
+                  </button>
+                  <button onClick={() => move(c.id, 1)} disabled={i === 0} title="Move up (in front)" aria-label="Move up" className={cn(act, 'disabled:opacity-30')}>
+                    <ArrowUp size={14} />
+                  </button>
+                  <button onClick={() => move(c.id, -1)} disabled={i === list.length - 1} title="Move down (behind)" aria-label="Move down" className={cn(act, 'disabled:opacity-30')}>
+                    <ArrowDown size={14} />
+                  </button>
+                  <button onClick={() => duplicate(c)} title="Duplicate" aria-label="Duplicate" className={act}>
+                    <Copy size={13} />
+                  </button>
+                  <button onClick={() => api.updateComponent(c.id, { inHub: !c.inHub })} title={c.inHub ? 'Remove from Next Step' : 'Put in Next Step'} aria-label={c.inHub ? 'Remove from Next Step' : 'Put in Next Step'} className={cn(act, c.inHub && 'text-action')}>
+                    <SquareArrowRight size={14} />
+                  </button>
+                  <span className="flex-1" />
+                  <button onClick={() => api.update((d) => ({ ...d, components: d.components.filter((x) => x.id !== c.id) }))} title="Delete" aria-label={`Delete ${c.name}`} className={cn(act, 'hover:text-red-ink')}>
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      </>
       )}
     </div>
   )
@@ -164,7 +196,7 @@ export function HubSettings({ api, onTry }: { api: StudioApi; onTry: () => void 
   const set = (patch: Partial<Hub>) => api.update((d) => ({ ...d, hub: { ...d.hub, ...patch } }))
   const setAction = (patch: Partial<HubAction>) => api.update((d) => ({ ...d, hub: { ...d.hub, action: { ...d.hub.action, ...patch } } }))
   const inHub = comps.filter((c) => c.inHub)
-  const defaults: Record<HubAction['kind'], string> = { approve: 'Approve this design', url: 'Book a call', component: 'See pricing', none: '' }
+  const defaults: Record<HubAction['kind'], string> = { pricing: 'See pricing and lock it in', approve: 'Approve this design', url: 'Get started', component: 'See pricing', none: '' }
 
   return (
     <div className="flex h-full flex-col">
@@ -187,39 +219,48 @@ export function HubSettings({ api, onTry }: { api: StudioApi; onTry: () => void 
         </label>
 
         <section className="space-y-3 rounded-md border border-line p-3">
-          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Main action</h3>
-          <p className="text-xs text-ink-2">What is the one thing you want this customer to do?</p>
-          <select
-            value={hub.action.kind}
-            onChange={(e) => {
-              const kind = e.target.value as HubAction['kind']
-              setAction({ kind, label: Object.values(defaults).includes(hub.action.label) || !hub.action.label ? defaults[kind] : hub.action.label })
-            }}
-            className={inputCls}
-            aria-label="Main action"
-          >
-            <option value="approve">Approve the design</option>
-            <option value="url">Open a link (book a call, buy now, sign up)</option>
-            <option value="component">Open one of my components</option>
-            <option value="none">No main action</option>
-          </select>
-          {hub.action.kind !== 'none' && (
-            <label className="block text-[13px] font-medium">
-              Button text
-              <input value={hub.action.label} onChange={(e) => setAction({ label: e.target.value })} className={cn(inputCls, 'mt-1')} />
-            </label>
-          )}
+          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Next step flow</h3>
+          <p className="text-xs text-ink-2">The one thing you want them to do, and at most one follow-up. Picking a design always leads here.</p>
+
+          <div className="flex items-center gap-2">
+            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-action text-[11px] font-bold text-white">1</span>
+            <span className="text-[13px] font-semibold">Main step</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                ['pricing', '💳', 'See pricing and lock it in'],
+                ['approve', '✍️', 'Approve and sign'],
+                ['url', '🔗', 'Open a link'],
+                ['component', '🧩', 'Open a widget'],
+              ] as const
+            ).map(([kind, emoji, label]) => (
+              <button
+                key={kind}
+                onClick={() => setAction({ kind, label: Object.values(defaults).includes(hub.action.label) || !hub.action.label ? defaults[kind] : hub.action.label })}
+                aria-pressed={hub.action.kind === kind}
+                className={cn('flex flex-col items-start gap-1 rounded-md border p-2 text-left text-[12px] font-medium', hub.action.kind === kind ? 'border-action bg-selected/60 text-action' : 'border-line text-ink-2 hover:border-line-strong')}
+              >
+                <span className="text-base" aria-hidden>{emoji}</span>
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="block text-[13px] font-medium">
+            Button text
+            <input value={hub.action.label} onChange={(e) => setAction({ label: e.target.value })} className={cn(inputCls, 'mt-1')} />
+          </label>
           {hub.action.kind === 'url' && (
             <label className="block text-[13px] font-medium">
               Link
-              <input value={hub.action.url ?? ''} onChange={(e) => setAction({ url: e.target.value })} placeholder="https://calendly.com/you" className={cn(inputCls, 'mt-1')} />
+              <input value={hub.action.url ?? ''} onChange={(e) => setAction({ url: e.target.value })} placeholder="https://yourcheckout.com/website" className={cn(inputCls, 'mt-1')} />
             </label>
           )}
           {hub.action.kind === 'component' && (
             <label className="block text-[13px] font-medium">
               Opens
               <select value={hub.action.targetId ?? ''} onChange={(e) => setAction({ targetId: e.target.value })} className={cn(inputCls, 'mt-1')}>
-                <option value="">Pick a component</option>
+                <option value="">Pick a widget</option>
                 {comps.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -228,7 +269,57 @@ export function HubSettings({ api, onTry }: { api: StudioApi; onTry: () => void 
               </select>
             </label>
           )}
+          {hub.action.kind === 'pricing' && (
+            <p className="text-xs text-ink-2">
+              {api.doc.landing.enabled ? 'Opens your pricing page with the live receipt.' : comps.some((c) => pricingArchetypes.has(c.archetype)) ? 'Opens your pricing widget.' : 'Add a pricing widget or turn on the pricing page. Until then it asks them to approve.'}
+            </p>
+          )}
           {hub.action.kind === 'approve' && <p className="text-xs text-ink-2">The customer types their name. You get it in Feedback as Approved.</p>}
+
+          <div className="flex items-center gap-2 border-t border-line pt-3">
+            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#E8EAED] text-[11px] font-bold text-ink-2">2</span>
+            <span className="text-[13px] font-semibold">Follow-up (optional)</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                ['none', 'None'],
+                ['url', '📅 Meeting'],
+                ['component', '📋 Form'],
+              ] as const
+            ).map(([kind, label]) => {
+              const on = (hub.second?.kind ?? 'none') === kind
+              return (
+                <button key={kind} onClick={() => set({ second: kind === 'none' ? undefined : { kind, label: kind === 'url' ? 'Schedule a meeting' : 'Tell us about your project', url: hub.second?.url, targetId: hub.second?.targetId } })} aria-pressed={on} className={cn('rounded-md border px-1 py-2 text-[12px] font-medium', on ? 'border-action bg-selected/60 text-action' : 'border-line text-ink-2 hover:border-line-strong')}>
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+          {hub.second && (
+            <>
+              <input value={hub.second.label} onChange={(e) => set({ second: { ...hub.second!, label: e.target.value } })} className={inputCls} aria-label="Follow-up button text" />
+              {hub.second.kind === 'url' ? (
+                <input value={hub.second.url ?? ''} onChange={(e) => set({ second: { ...hub.second!, url: e.target.value } })} placeholder="https://calendly.com/you" className={inputCls} aria-label="Booking link" />
+              ) : (
+                <select value={hub.second.targetId ?? ''} onChange={(e) => set({ second: { ...hub.second!, targetId: e.target.value } })} className={inputCls} aria-label="Form to open">
+                  <option value="">Pick a form</option>
+                  {comps.filter((c) => c.archetype === 'form' || c.archetype === 'calendar').map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <p className="text-xs text-ink-2">Shows after the main step is done, and as a smaller button under it.</p>
+            </>
+          )}
+
+          <label className="flex items-center justify-between gap-2 border-t border-line pt-3 text-[13px] font-medium">
+            Design pick required first
+            <input type="checkbox" checked={hub.requirePick !== false} onChange={(e) => set({ requirePick: e.target.checked })} className="size-4 accent-[#1A73E8]" />
+          </label>
+          <p className="-mt-2 text-xs text-ink-2">With more than one design, customers choose their favorite before the main step.</p>
         </section>
 
         <label className="block text-[13px] font-medium">
@@ -392,7 +483,9 @@ export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi;
       .then((p) => setProducts(p.filter((x) => x.is_active)))
       .catch(() => {})
   }, [workspaceId])
-  const videoBad = l.videoUrl.trim() !== '' && !embedVideoUrl(l.videoUrl)
+  const vs = videoSource(l.videoUrl)
+  const videoBad = l.videoUrl.trim() !== '' && vs?.kind === 'link'
+  const place = l.videoPlace ?? 'welcome'
   const label = (text: string, node: ReactNode) => (
     <label className="block text-[13px] font-medium">
       {text}
@@ -422,8 +515,24 @@ export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi;
           <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Welcome</h3>
           {label('Headline', <input value={l.headline} onChange={(e) => set({ headline: e.target.value })} className={inputCls} />)}
           {label('Message', <textarea value={l.message} onChange={(e) => set({ message: e.target.value })} rows={3} className={cn(inputCls, 'h-auto py-2')} />)}
-          {label('Video link (Loom, YouTube or Vimeo)', <input value={l.videoUrl} onChange={(e) => set({ videoUrl: e.target.value })} placeholder="https://www.loom.com/share/..." className={inputCls} />)}
-          {videoBad && <p className="text-[11px] text-yellow-ink">This link will show as a button. Paste a Loom, YouTube or Vimeo share link to play the video on the page.</p>}
+          {label('Video link', <input value={l.videoUrl} onChange={(e) => set({ videoUrl: e.target.value })} placeholder="Loom, YouTube, Vimeo, Wistia or any review link" className={inputCls} />)}
+          {videoBad && <p className="text-[11px] text-ink-2">This link opens in a new tab with a "Watch the review" button. Loom, YouTube, Vimeo and Wistia links play right on the page.</p>}
+          {l.videoUrl.trim() && (
+            <div>
+              <div className="text-[13px] font-medium">Where the video shows</div>
+              <div className="mt-1 grid grid-cols-4 gap-1">
+                {([['welcome', 'Welcome', '👋'], ['site', 'Website', '🌐'], ['both', 'Both', '👋🌐'], ['button', 'Button', '▶️']] as const).map(([p, t, e]) => (
+                  <button key={p} onClick={() => set({ videoPlace: p })} aria-pressed={place === p} className={cn('rounded-md border px-1 py-1.5 text-[11px] font-medium', place === p ? 'border-action bg-selected text-action ring-2 ring-action/20' : 'border-line text-ink-2 hover:bg-hover')}>
+                    <span className="block text-sm" aria-hidden>{e}</span>
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-[11px] text-ink-3">
+                {place === 'welcome' ? 'Plays on the welcome page.' : place === 'site' ? 'A small player sits on the website. Customers shrink it to a button.' : place === 'both' ? 'On the welcome page and as a small player on the website.' : 'A "Watch the video" button on the website opens it.'}
+              </p>
+            </div>
+          )}
         </section>
 
         <section className="space-y-3 rounded-md border border-line p-3">

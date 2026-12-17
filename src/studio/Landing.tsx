@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, Globe, Heart, PartyPopper, P
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { billingSuffix, money } from '../lib/money'
-import { embedVideoUrl, type Landing as LandingDoc, type Theme } from './model'
+import { videoSource, type Landing as LandingDoc, type Theme } from './model'
 import type { Sent, StageResponse } from './Stage'
 import { priceSummary } from '../lib/pricing'
 import type { Branding, Who } from './Viewer'
@@ -58,7 +58,9 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
 
   const step = steps[Math.min(at, steps.length - 1)]
   const accent = theme.accent
-  const video = embedVideoUrl(landing.videoUrl)
+  const place = landing.videoPlace ?? 'welcome'
+  const vsrc = place === 'welcome' || place === 'both' ? videoSource(landing.videoUrl) : null
+  const video = vsrc?.kind === 'iframe' ? vsrc.src : null
   const items = [
     ...(landing.basePrice > 0 || landing.baseLabel ? [{ id: 'base', name: landing.baseLabel || 'Website design', price: landing.basePrice, billing: 'one_time' as const }] : []),
     ...landing.addons.filter((a) => chosen.includes(a.id)),
@@ -307,9 +309,13 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
                   <div className="mt-6 aspect-video overflow-hidden rounded-2xl bg-black shadow-[0_4px_16px_rgba(60,64,67,0.2)]">
                     <iframe src={video} title="Video message" allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen className="size-full border-0" />
                   </div>
+                ) : vsrc?.kind === 'file' ? (
+                  <div className="mt-6 aspect-video overflow-hidden rounded-2xl bg-black shadow-[0_4px_16px_rgba(60,64,67,0.2)]">
+                    <video src={vsrc.src} controls className="size-full" />
+                  </div>
                 ) : (
-                  landing.videoUrl.trim() && (
-                    <a href={landing.videoUrl} target="_blank" rel="noreferrer" className="mt-6 inline-flex items-center gap-2 text-sm font-semibold" style={{ color: accent }}>
+                  vsrc && (
+                    <a href={vsrc.src} target="_blank" rel="noreferrer" className="mt-6 inline-flex items-center gap-2 text-sm font-semibold" style={{ color: accent }}>
                       <Play size={16} /> Watch the video message
                     </a>
                   )

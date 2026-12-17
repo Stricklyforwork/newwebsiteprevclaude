@@ -22,7 +22,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { SiteIcon } from '../components/SiteIcon'
@@ -36,8 +36,11 @@ import { readPref, writePref } from '../lib/storage'
 import { hostOf, normalizeUrl, suggestBrandName } from '../lib/url'
 import { StepIndicator } from '../pages/NewPreview'
 import { Inspector } from './Inspector'
+import { BarFrame } from './BarPreview'
+import { AreaBox } from './Viewer'
 import { HubSettings, LandingSettings, Outline, Switch, ViewSettings, type StudioPage } from './Outline'
 import { Landing } from './Landing'
+import { offerArchetypes } from './componentCatalog'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
 import { HUB_ID, LANDING_ID, VIEW_ID, allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
@@ -118,7 +121,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   const [share, setShare] = useState(false)
   const [compareView, setCompareView] = useState<'slider' | 'side'>('slider')
   const [design, setDesign] = useState('A')
-  const [pins, setPins] = useState<Array<{ id: string; x: number; y: number; design: string; text: string; name: string }>>([])
+  const [pins, setPins] = useState<Array<{ id: string; x: number; y: number; w?: number; h?: number; design: string; text: string; name: string }>>([])
   const [openSignal, setOpenSignal] = useState({ id: '', n: 0 })
   const [page, setPageState] = useState<StudioPage>('website')
   const setPage = (p: StudioPage) => {
@@ -137,7 +140,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
           rows.flatMap((r) => {
             const d = (r.data ?? {}) as Record<string, unknown>
             if (r.kind !== 'comment' || typeof d.x !== 'number' || typeof d.y !== 'number') return []
-            return [{ id: r.id, x: d.x, y: d.y, design: String(d.design ?? ''), text: String(d.message ?? ''), name: r.visitor_name || 'Customer' }]
+            return [{ id: r.id, x: d.x, y: d.y, w: typeof d.w === 'number' ? d.w : undefined, h: typeof d.h === 'number' ? d.h : undefined, design: String(d.design ?? ''), text: String(d.message ?? ''), name: r.visitor_name || 'Customer' }]
           }),
         ),
       )
@@ -152,6 +155,14 @@ function Studio({ initial }: { initial: PreviewDetail }) {
       setRunKey((k) => k + 1)
     }
   }
+
+  // Picking a widget anywhere (list, layers, canvas) opens it on the website in Design mode, so it never vanishes while you edit.
+  useEffect(() => {
+    if (!api.selected) return
+    setPageState('website')
+    setModeState((m) => (m === 'design' ? m : 'design'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api.selectedId])
 
   /** Check embedding, title and icon, then fill in anything still blank. */
   const runCheck = useCallback(async (p: PreviewDetail) => {
@@ -186,7 +197,9 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   function addComponent(item: CatalogItem, at?: { x: number; y: number }) {
     const c = createComponent(item, api.doc.components)
     if (at) c.anchor = nearestAnchor(c.container, at.x, at.y)
-    api.update((d) => ({ ...d, components: [...d.components, c] }))
+    // Offers and games compete, so a new one swaps out the old one.
+    const offer = offerArchetypes.has(item.archetype)
+    api.update((d) => ({ ...d, components: [...d.components.filter((x) => !(offer && offerArchetypes.has(x.archetype))), c] }))
     setPageState('website')
     setModeState('design')
     api.select(c.id)
@@ -392,7 +405,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
       </div>
 
       <div className="flex min-h-0 flex-1">
-        {left && mode !== 'test' && <Library api={api} onAdd={(item) => addComponent(item)} onDragState={setLibDrag} workspaceId={preview.workspace_id} />}
+        {left && mode !== 'test' && <Library api={api} onAdd={(item) => addComponent(item)} onDragState={setLibDrag} workspaceId={preview.workspace_id} onPick={(id) => api.select(id)} onTry={tryIt} />}
 
         <section className="flex min-w-0 flex-1 flex-col bg-[#EEF0F2]">
           {page === 'website' ? (
@@ -570,6 +583,16 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                 </Tooltip>
               </div>
               <div className="relative min-h-0 flex-1">
+                <BarFrame
+                  doc={api.doc}
+                  designs={designs}
+                  current={shown.key}
+                  onDesign={setDesign}
+                  setBar={(patch) => api.update((d) => ({ ...d, bar: { ...d.bar, ...patch } }))}
+                  editable={mode === 'design' || mode === 'browse'}
+                  onOpenSettings={() => api.select(VIEW_ID)}
+                >
+                <div className="relative size-full">
                 <Stage
                   doc={api.doc}
                   device={device}
@@ -587,6 +610,11 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   runKey={runKey}
                   exitSignal={exitSignal}
                   openSignal={openSignal}
+                  onPricing={() => {
+                    if (!api.doc.landing.enabled) return false
+                    setPage('pricing')
+                    return true
+                  }}
                   libraryDragging={libDrag}
                   onEvent={(t) => setEvents((ev) => [...ev.slice(-9), t])}
                 >
@@ -596,9 +624,12 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   pins
                     .filter((p) => p.design === shown.label)
                     .map((p, i) => (
-                      <span key={p.id} title={`${p.name}: ${p.text}`} className="absolute z-40 grid size-7 -translate-x-1/2 -translate-y-full place-items-center rounded-full rounded-bl-none bg-[#FF6D00] text-xs font-bold text-white shadow-pop" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}>
+                      <Fragment key={p.id}>
+                      {p.w && p.h ? <AreaBox at={p} /> : null}
+                      <span title={`${p.name}: ${p.text}`} className="absolute z-40 grid size-7 -translate-x-1/2 -translate-y-full place-items-center rounded-full rounded-bl-none bg-[#FF6D00] text-xs font-bold text-white shadow-pop" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}>
                         {i + 1}
                       </span>
+                      </Fragment>
                     ))}
                 {mode === 'feedback' && (
                   <div className="pointer-events-none absolute top-3 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#FF6D00] px-4 py-2 text-[13px] font-semibold whitespace-nowrap text-white shadow-pop">
@@ -613,6 +644,8 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                 {mode === 'design' && api.doc.components.length === 0 && (
                   <div className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#3c4043] px-4 py-2 text-xs whitespace-nowrap text-white shadow-pop">Pick a component on the left to add it to this website.</div>
                 )}
+                              </div>
+                </BarFrame>
               </div>
             </Canvas>
           )}
@@ -659,8 +692,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
               <div className="h-full overflow-y-auto">
                 <Outline
                   api={api}
-                  page={page}
-                  onPage={setPage}
+                  part="top"
                   onPick={(id) => {
                     setPageState('website')
                     setModeState('design')

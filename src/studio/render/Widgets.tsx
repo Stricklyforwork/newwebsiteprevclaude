@@ -1,13 +1,15 @@
 import { Check, ChevronLeft, Copy, FileText, Gift, MessageCircle, Phone, Play, Send, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { cn } from '../../lib/cn'
-import type { PopupStyle, StudioComponent, Theme } from '../model'
+import { videoSource, type PopupStyle, type StudioComponent, type Theme } from '../model'
 
 export type Runtime = {
   /** Interactive widgets respond to clicks. False while designing. */
   live: boolean
   open: (id: string) => void
   close: () => void
+  /** Show prices: the pricing page, or the first pricing widget. */
+  pricing?: () => void
   /** Rendered inside the Next Step widget, so skip any launcher button. */
   embedded?: boolean
   /** Reports something the visitor did (form entry, prize, approval). Stored on shared previews. */
@@ -90,7 +92,7 @@ const shadowOverride = { none: 'none', soft: '0 6px 20px -6px rgb(16 24 40 / .22
 
 /** Colors and shape for a component: its own overrides, else the shared style, else the project theme. */
 export function look(c: StudioComponent, t: Theme) {
-  const style: PopupStyle = c.design.style ?? (t.dark ? 'dark' : 'clean')
+  const style: PopupStyle = c.design.style ?? t.style ?? (t.dark ? 'dark' : 'clean')
   const accent = c.design.accent || t.accent
   const dark = style === 'dark'
   const bold = style === 'bold'
@@ -179,6 +181,7 @@ function useAction(c: StudioComponent, rt: Runtime) {
     if (a === 'url' && c.content.url) window.open(c.content.url, '_blank', 'noopener')
     else if (a === 'open' && c.content.targetId) rt.open(c.content.targetId)
     else if (a === 'close') rt.close()
+    else if (a === 'pricing') rt.pricing?.()
   }
 }
 
@@ -388,7 +391,7 @@ function FormW({ c, L, rt }: P) {
 
 /** The deadline is fixed on the first visit and kept, so a refresh does not restart it. */
 function useCountdown(id: string, minutes: number) {
-  const [end] = useKept(`countdown:${id}:${minutes}`, () => Date.now() + minutes * 60_000)
+  const [end] = useKept(`countdown:${id}:${minutes}`, () => Date.now() + minutes * 60_000 * 0.92) // starts 8% in, so the customer sees it already moving
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 1000)
@@ -403,34 +406,90 @@ function timeColor(frac: number) {
   const hue = Math.round(4 + 136 * Math.max(0, Math.min(1, frac)) ** 0.8)
   return `hsl(${hue} 80% 46%)`
 }
+const cents = (n: number) => n.toLocaleString(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
+/**
+ * Urgency offer. The discount shrinks with the clock, so the customer sees
+ * what they pay right now and what they will pay when time runs out.
+ */
 function CountdownW({ c, L, rt }: P) {
   const act = useAction(c, rt)
   const total = Math.max(1, (c.content.minutes ?? 60) * 60)
   const [h, m, s, left] = useCountdown(c.id, c.content.minutes ?? 60)
+  const full = Math.max(0, c.content.fullPrice ?? 0)
+  const maxD = Math.max(0, Math.min(full, c.content.maxDiscount ?? 0))
+  const minD = Math.max(0, Math.min(maxD, c.content.minDiscount ?? 0))
+  const priced = full > 0 && maxD > 0
   if (left === 0 && rt.live)
     return (
       <div className="text-center">
         <p className="text-2xl" aria-hidden>⌛</p>
         <p className="mt-1 text-sm font-semibold" style={{ color: L.text }}>This offer has ended</p>
+        {priced && <p className="mt-1 text-[13px]" style={{ color: L.muted }}>The price is now {money(full - minD)}.</p>}
         <p className="mt-1 text-[13px]" style={{ color: L.muted }}>Ask us if you would still like it.</p>
       </div>
     )
   const frac = left / total
   const color = timeColor(frac)
   const urgent = frac < 0.1
+  const discount = minD + (maxD - minD) * frac
+  const now = full - discount
+  const end = full - minD
   const d = Math.floor(h / 24)
   const units: [number, string][] = left > 86400 ? [[d, 'days'], [h % 24, 'hrs'], [m, 'min']] : [[h, 'hrs'], [m, 'min'], [s, 'sec']]
   const style = c.content.countdownStyle ?? 'tiles'
   const pad = (n: number) => String(n).padStart(2, '0')
-  const button = c.content.buttonText && (
-    <div className="mt-4">
-      <Btn L={L} full onClick={act}>{c.content.buttonText}</Btn>
+
+  const prices = priced && (
+    <div className="mt-3 grid grid-cols-2 gap-2 text-left">
+      <div className="rounded-lg px-3 py-2" style={{ background: L.soft, border: `2px solid ${color}` }}>
+        <div className="text-[10px] font-bold tracking-wider uppercase" style={{ color }}>Pay now</div>
+        <div className="text-[22px] leading-tight font-bold tabular-nums" style={{ color: L.text }}>{cents(now)}</div>
+        <div className="text-[11px] tabular-nums" style={{ color: L.muted }}>
+          <s>{money(full)}</s> · save {cents(discount)}
+        </div>
+      </div>
+      <div className="rounded-lg px-3 py-2" style={{ background: L.soft, border: `1px solid ${L.line}` }}>
+        <div className="text-[10px] font-bold tracking-wider uppercase" style={{ color: L.muted }}>When time runs out</div>
+        <div className="text-[22px] leading-tight font-bold tabular-nums" style={{ color: L.muted }}>{money(end)}</div>
+        <div className="text-[11px]" style={{ color: L.muted }}>{minD > 0 ? `still ${money(minD)} off` : 'full price'}</div>
+      </div>
     </div>
   )
+
+  // Milestones along the bar: what the price will be at each quarter.
+  const marks = [0.75, 0.5, 0.25]
   const bar = (height: number) => (
-    <div className={cn('w-full overflow-hidden rounded-full', urgent && 'nwp-urgent')} style={{ height, background: L.line }}>
-      <div className="nwp-stripes h-full rounded-full transition-[width,background-color] duration-1000 ease-linear" style={{ width: `${Math.max(3, frac * 100)}%`, backgroundColor: color }} />
+    <div className="relative">
+      <div className={cn('w-full overflow-hidden rounded-full', urgent && 'nwp-urgent')} style={{ height, background: L.line }}>
+        <div className="nwp-stripes h-full rounded-full transition-[width,background-color] duration-1000 ease-linear" style={{ width: `${Math.max(3, frac * 100)}%`, backgroundColor: color }} />
+      </div>
+      {priced && (
+        <div className="relative mt-1 h-7">
+          {marks.map((p) => {
+            const passed = frac < p
+            return (
+              <span key={p} className="absolute -translate-x-1/2 text-center text-[10px] leading-tight tabular-nums" style={{ left: `${p * 100}%`, color: passed ? L.muted : L.text }}>
+                <span className="mx-auto mb-0.5 block h-1.5 w-px" style={{ background: L.muted }} />
+                {passed ? '✓ ' : ''}
+                {money(full - (minD + (maxD - minD) * p))}
+              </span>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+  const button = c.content.buttonText && (
+    <div className="mt-4">
+      <button
+        onClick={act}
+        className="nwp-cta relative inline-flex h-12 w-full items-center justify-center gap-2 overflow-hidden px-5 text-[15px] font-bold transition-transform hover:scale-[1.02] active:scale-[.98]"
+        style={{ background: L.accent, color: L.onAccent, borderRadius: Math.min(L.radius, 12), boxShadow: `0 10px 24px -10px ${L.style === 'bold' ? '#0008' : L.accent}` }}
+      >
+        {c.content.buttonText}
+        {priced && <span className="rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums" style={{ background: 'rgba(255,255,255,.22)' }}>{money(now)}</span>}
+      </button>
     </div>
   )
 
@@ -445,7 +504,6 @@ function CountdownW({ c, L, rt }: P) {
             <circle cx="66" cy="66" r={R} fill="none" stroke={L.line} strokeWidth="10" />
             <circle cx="66" cy="66" r={R} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} style={{ transition: 'stroke-dashoffset 1s linear, stroke 1s linear' }} />
           </svg>
-          {/* Seconds hand: a dot that laps the clock once a minute */}
           <span className="absolute inset-0" style={{ rotate: `${(60 - s) * 6}deg`, transition: s === 0 ? 'none' : 'rotate 1s linear' }}>
             <span className="absolute top-[3px] left-1/2 size-3 -translate-x-1/2 rounded-full border-2 border-white shadow" style={{ background: color }} />
           </span>
@@ -456,6 +514,7 @@ function CountdownW({ c, L, rt }: P) {
             </span>
           </span>
         </div>
+        {prices}
         {button}
       </div>
     )
@@ -473,7 +532,8 @@ function CountdownW({ c, L, rt }: P) {
           </p>
         </div>
         <div className="mt-3">{bar(18)}</div>
-        <p className="mt-2 text-[12px]" style={{ color: L.muted }}>{urgent ? 'Almost gone. Last chance at this price.' : 'The offer shrinks as the bar runs out.'}</p>
+        {prices}
+        {!priced && <p className="mt-2 text-[12px]" style={{ color: L.muted }}>{urgent ? 'Almost gone. Last chance at this price.' : 'The offer shrinks as the bar runs out.'}</p>}
         {button}
       </div>
     )
@@ -495,7 +555,8 @@ function CountdownW({ c, L, rt }: P) {
           </div>
         ))}
       </div>
-      <div className="mt-3">{bar(8)}</div>
+      <div className="mt-3 text-left">{bar(8)}</div>
+      {prices}
       {button}
     </div>
   )
@@ -905,16 +966,10 @@ function ChatW({ c, L, rt }: P) {
 }
 
 /** YouTube, Vimeo, Loom or direct video file URL. */
-function videoEmbed(url: string): { kind: 'iframe' | 'video'; src: string } | null {
-  if (!url) return null
-  const yt = url.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/)
-  if (yt) return { kind: 'iframe', src: `https://www.youtube.com/embed/${yt[1]}` }
-  const vm = url.match(/vimeo\.com\/(\d+)/)
-  if (vm) return { kind: 'iframe', src: `https://player.vimeo.com/video/${vm[1]}` }
-  const loom = url.match(/loom\.com\/share\/(\w+)/)
-  if (loom) return { kind: 'iframe', src: `https://www.loom.com/embed/${loom[1]}` }
-  if (/\.(mp4|webm|mov)(\?|$)/i.test(url)) return { kind: 'video', src: url }
-  return { kind: 'iframe', src: url }
+function videoEmbed(url: string): { kind: 'iframe' | 'video' | 'link'; src: string } | null {
+  const v = videoSource(url)
+  if (!v) return null
+  return { kind: v.kind === 'file' ? 'video' : v.kind, src: v.src }
 }
 
 function VideoW({ c, L }: { c: StudioComponent; L: Look }) {
@@ -928,11 +983,18 @@ function VideoW({ c, L }: { c: StudioComponent; L: Look }) {
           <iframe src={v.src} title={c.name} className="size-full border-0" allow="autoplay; fullscreen; picture-in-picture" />
         ) : v?.kind === 'video' ? (
           <video src={v.src} controls className="size-full" />
+        ) : v?.kind === 'link' ? (
+          <a href={v.src} target="_blank" rel="noreferrer" className="grid size-full place-items-center bg-gradient-to-br from-[#1a73e8] to-[#9334E6] text-center text-sm font-semibold text-white">
+            <span>
+              <span className="mx-auto mb-2 grid size-12 place-items-center rounded-full bg-white/25"><Play size={22} fill="currentColor" /></span>
+              Watch the review
+            </span>
+          </a>
         ) : (
           <div className="grid size-full place-items-center text-center text-xs text-white/80">
             <span>
               <Play size={28} className="mx-auto mb-1" />
-              Add a YouTube, Vimeo or Loom link
+              Add any video link
             </span>
           </div>
         )}

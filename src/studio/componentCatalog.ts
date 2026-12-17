@@ -6,8 +6,7 @@ export type Group = { id: string; emoji: string; label: string; note: string; ty
 
 export const groups: Group[] = [
   { id: 'welcome', emoji: '👋', label: 'Welcome', note: 'Say hello and set the scene.', types: ['modal', 'videointro', 'announcement', 'floatcard'] },
-  { id: 'urgency', emoji: '⏳', label: 'Urgency offers', note: 'Reward a quick yes.', types: ['countdown', 'countdownring', 'countdownbar', 'discount'] },
-  { id: 'games', emoji: '🎁', label: 'Games', note: 'One game per preview.', types: ['spinwheel', 'scratch', 'mystery'] },
+  { id: 'offers', emoji: '🎯', label: 'Offers and games', note: 'Pick one. A new one swaps out the old.', types: ['countdown', 'countdownring', 'countdownbar', 'discount', 'spinwheel', 'scratch', 'mystery'] },
   { id: 'pricing', emoji: '💳', label: 'Plans and pricing', note: 'Packages, quotes and a live receipt.', types: ['packages', 'comparison', 'calculator', 'services', 'receipt', 'purchase', 'pricingbtn'] },
   { id: 'talk', emoji: '💬', label: 'Talk to us', note: 'Chat, calls and booking.', types: ['chat', 'calendar', 'sms', 'videocall', 'cta'] },
   { id: 'feedback', emoji: '📝', label: 'Feedback', note: 'Comments, screenshots and approval.', types: ['comments', 'screenshots', 'approvals', 'approval', 'feedbackbtn'] },
@@ -16,9 +15,15 @@ export const groups: Group[] = [
   { id: 'embeds', emoji: '🧩', label: 'Embeds and media', note: 'Outside forms, widgets, images and files.', types: ['extform', 'widget', 'integration', 'images', 'documents'] },
 ]
 
-export const gameArchetypes = new Set(['spinwheel', 'scratch', 'mystery'])
+/** Offers and games compete with each other, so a preview gets one. */
+export const offerArchetypes = new Set<string>(['countdown', 'discount', 'spinwheel', 'scratch', 'mystery'])
+/** Best practice: one of each of these per preview. */
+export const singleTypes = new Set<string>(['videointro', 'floatcard', 'announcement', 'chat', 'header', 'pitchnav', 'footer', 'toolbar', 'modal'])
 
 /** Which group a component belongs to, for the summary panel. */
 export function groupOf(type: string): Group {
   return groups.find((g) => g.types.includes(type)) ?? groups[groups.length - 1]
 }
+
+/** Widgets that show prices. "See pricing" opens the first of these. */
+export const pricingArchetypes = new Set<string>(['packages', 'calculator', 'comparison', 'services', 'receipt'])

@@ -4,6 +4,7 @@ import { DEMO_MODE } from '../lib/env'
 import { cn } from '../lib/cn'
 import { normalizeUrl } from '../lib/url'
 import { Landing } from './Landing'
+import { HUB_ID } from './model'
 import { MockSite } from './MockSite'
 import type { StudioDoc } from './model'
 import { CompareSlider } from './parts'
@@ -12,7 +13,8 @@ import { customerKey } from './render/Widgets'
 import type { MyFeedback } from '../data/api'
 
 export type Who = { name: string; email: string }
-export type Pin = { x: number; y: number; design: string; device: Device }
+/** A comment spot. w and h are set when the customer dragged a box around an area. */
+export type Pin = { x: number; y: number; w?: number; h?: number; design: string; device: Device }
 /** Who sent the preview (the agency) and who it is for (the customer's brand). */
 export type Branding = { agencyName?: string | null; agencyLogo?: string | null; agencyColor?: string | null; splash?: boolean | null; brandLogo?: string | null; offer?: string | null }
 type Target = { key: string; label: string; url: string; tint?: string }
@@ -109,9 +111,25 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       <iframe key={t.key} src={t.url} title={t.label} className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" />
     )
 
+  const [hubOpen, setHubOpen] = useState({ id: '', n: 0 })
+  const [landingAt, setLandingAt] = useState<{ at: 'intro' | 'review'; n: number }>({ at: 'intro', n: 0 })
+  /** Picking a design always leads straight to the one next step. */
+  function pickKey(key: string) {
+    setCurrent(key)
+    setPicked(key)
+    onChoice(byKey(key).label)
+    if (doc.hub.enabled) setHubOpen((s) => ({ id: HUB_ID, n: s.n + 1 }))
+  }
   function pick() {
-    setPicked(current)
-    onChoice(design.label)
+    pickKey(current)
+  }
+  const gate = designs.length > 1 && doc.hub.requirePick !== false && !picked ? { options: designs.map((d) => ({ key: d.key, label: d.label })), onPick: pickKey } : null
+  /** "See pricing" goes to the pricing page when there is one. */
+  const showPricing = () => {
+    if (!doc.landing.enabled) return false
+    setLandingAt((s) => ({ at: 'review', n: s.n + 1 }))
+    setScreen('landing')
+    return true
   }
 
   /** Buttons shared by the bar and the widget section. */
@@ -254,7 +272,10 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       )}
       {doc.landing.enabled && (
         <div className={cn('h-full', screen !== 'landing' && 'hidden')}>
-          <Landing landing={doc.landing} theme={doc.theme} brandName={brandName} branding={branding} who={who} designCount={designs.length} picked={pickedLabel}
+          <Landing
+            key={landingAt.n}
+            startAt={landingAt.at}
+            landing={doc.landing} theme={doc.theme} brandName={brandName} branding={branding} who={who} designCount={designs.length} picked={pickedLabel}
             onOpenSite={() => setScreen('site')}
             onResponse={onResponse}
             peek={DEMO_MODE ? <MockSite name={brandName} /> : <iframe src={websiteUrl} title="Website preview" tabIndex={-1} loading="lazy" className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin" />}
@@ -277,7 +298,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
             </div>
           </>
         ) : (
-          <Stage doc={doc} device={device} mode="customer" onResponse={onResponse} hubExtras={extras}>
+          <Stage doc={doc} device={device} mode="customer" onResponse={onResponse} hubExtras={extras} openSignal={hubOpen} onPricing={showPricing} hubGate={gate}>
             {site(design)}
           </Stage>
         )}
@@ -290,19 +311,14 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
 
         {mode === 'comment' && (
           <>
-            <div
-              className="absolute inset-0 z-[60] cursor-crosshair bg-[#1967D2]/[0.06]"
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect()
-                setDraft({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height })
-              }}
-            />
+            <BoxPicker onPick={(spot) => setDraft(spot)} />
             <div className="pointer-events-none absolute top-3 left-1/2 z-[65] flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#202124] py-1.5 pr-1.5 pl-3 text-xs whitespace-nowrap text-white shadow-pop">
-              <MousePointer2 size={13} /> Click the spot you want to comment on
+              <MousePointer2 size={13} /> Click a spot, or drag a box around an area
               <button onClick={() => setMode('browse')} className="pointer-events-auto rounded-full bg-white/15 px-2.5 py-1 font-semibold hover:bg-white/25">
                 Done
               </button>
             </div>
+            {shownPins.map((p, i) => p.w && p.h ? <AreaBox key={`b${i}`} at={p} /> : null)}
             {shownPins.map((p, i) => (
               <span key={i} className="absolute z-[62] grid size-7 -translate-x-1/2 -translate-y-full place-items-center rounded-full rounded-bl-none bg-[#FF6D00] text-xs font-bold text-white shadow-pop" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }} title={p.text}>
                 {i + 1}
@@ -343,7 +359,54 @@ function Pick({ value, onChange, options, label }: { value: string; onChange: (v
 
 const input = 'block w-full rounded-md border border-[#DADCE0] bg-white px-3 text-sm text-[#202124] outline-none focus:border-[#1A73E8]'
 
-function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number }; who: Who; onCancel: () => void; onSend: (who: Who, text: string) => Promise<boolean | void> }) {
+/** Click for a spot, or press and drag to draw a box around an area. */
+function BoxPicker({ onPick }: { onPick: (spot: { x: number; y: number; w?: number; h?: number }) => void }) {
+  const [start, setStart] = useState<{ x: number; y: number } | null>(null)
+  const [end, setEnd] = useState<{ x: number; y: number } | null>(null)
+  const at = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)), pw: r.width, ph: r.height }
+  }
+  const box = start && end ? { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w: Math.abs(end.x - start.x), h: Math.abs(end.y - start.y) } : null
+  return (
+    <div
+      className="absolute inset-0 z-[60] cursor-crosshair touch-none bg-[#1967D2]/[0.06]"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        const p = at(e)
+        setStart(p)
+        setEnd(p)
+      }}
+      onPointerMove={(e) => start && setEnd(at(e))}
+      onPointerUp={(e) => {
+        if (!start) return
+        const p = at(e)
+        const big = Math.abs(p.x - start.x) * p.pw > 12 && Math.abs(p.y - start.y) * p.ph > 12
+        setStart(null)
+        setEnd(null)
+        if (big) {
+          const x = Math.min(start.x, p.x)
+          const y = Math.min(start.y, p.y)
+          onPick({ x, y, w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) })
+        } else onPick({ x: p.x, y: p.y })
+      }}
+    >
+      {box && box.w > 0.005 && <AreaBox at={box} />}
+    </div>
+  )
+}
+
+/** The outline of an area a customer boxed. */
+export function AreaBox({ at }: { at: { x: number; y: number; w?: number; h?: number } }) {
+  return (
+    <span
+      className="pointer-events-none absolute z-[61] rounded-md border-2 border-[#FF6D00] bg-[#FF6D00]/10"
+      style={{ left: `${at.x * 100}%`, top: `${at.y * 100}%`, width: `${(at.w ?? 0) * 100}%`, height: `${(at.h ?? 0) * 100}%` }}
+    />
+  )
+}
+
+function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number; w?: number; h?: number }; who: Who; onCancel: () => void; onSend: (who: Who, text: string) => Promise<boolean | void> }) {
   const [name, setName] = useState(who.name)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -360,11 +423,12 @@ function PinDraft({ at, who, onCancel, onSend }: { at: { x: number; y: number };
   }
   return (
     <>
+      {at.w && at.h ? <AreaBox at={at} /> : null}
       <span className="absolute z-[63] size-7 -translate-x-1/2 -translate-y-full rounded-full rounded-bl-none bg-[#FF6D00] shadow-pop" style={{ left: `${at.x * 100}%`, top: `${at.y * 100}%` }} />
       <form
         onSubmit={submit}
         className="nwp-anim-pop absolute z-[64] w-64 space-y-2 rounded-xl bg-white p-3 shadow-pop"
-        style={{ left: `clamp(8px, calc(${at.x * 100}% - 128px), calc(100% - 264px))`, top: at.y > 0.6 ? undefined : `calc(${at.y * 100}% + 8px)`, bottom: at.y > 0.6 ? `calc(${(1 - at.y) * 100}% + 36px)` : undefined }}
+        style={{ left: `clamp(8px, calc(${at.x * 100}% - 128px), calc(100% - 264px))`, top: at.y + (at.h ?? 0) > 0.6 ? undefined : `calc(${(at.y + (at.h ?? 0)) * 100}% + 8px)`, bottom: at.y + (at.h ?? 0) > 0.6 ? `calc(${(1 - at.y) * 100}% + 36px)` : undefined }}
       >
         {!who.name && <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Your name" className={`${input} h-9`} />}
         <textarea autoFocus required value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="What should change here?" aria-label="Comment for this spot" className={`${input} py-2`} />
