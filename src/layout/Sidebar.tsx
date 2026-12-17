@@ -9,6 +9,7 @@ import {
   PanelLeftOpen,
   Plus,
   Settings,
+  ShieldCheck,
 } from 'lucide-react'
 import { useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
@@ -20,11 +21,13 @@ import { Tooltip } from '../components/ui/Tooltip'
 import { cn } from '../lib/cn'
 import { readPref, writePref } from '../lib/storage'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
-import { navSections, type NavItem } from './nav'
+import { navSections, settingsItem, type NavItem } from './nav'
 
 type Props = { collapsed: boolean; onToggle?: () => void; onNavigate?: () => void }
 
 export function Sidebar({ collapsed, onToggle, onNavigate }: Props) {
+  const { isPlatformAdmin } = useWorkspace()
+  const sections = navSections.filter((s) => !s.adminOnly || isPlatformAdmin)
   const [closedSections, setClosedSections] = useState<string[]>(() => readPref('closedSections', []))
 
   function toggleSection(id: string) {
@@ -75,13 +78,13 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: Props) {
       </div>
 
       <div className={cn('shrink-0 space-y-2 pb-3', collapsed ? 'px-3' : 'px-3')}>
-        <WorkspaceSelector collapsed={collapsed} />
+        {isPlatformAdmin && <WorkspaceSelector collapsed={collapsed} />}
         <NewPreviewButton collapsed={collapsed} onNavigate={onNavigate} />
       </div>
 
       {/* Sections */}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-        {navSections.map((section, i) => {
+        {sections.map((section, i) => {
           const open = collapsed || !closedSections.includes(section.id)
           return (
             <div key={section.id} className={cn(i > 0 && (collapsed ? 'mt-2 border-t border-line pt-2' : 'mt-3'))}>
@@ -107,6 +110,9 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: Props) {
             </div>
           )
         })}
+        <div className={cn(collapsed ? 'mt-2 border-t border-line pt-2' : 'mt-3')}>
+          <NavRow item={settingsItem} collapsed={collapsed} onNavigate={onNavigate} />
+        </div>
       </div>
 
       <BottomBar collapsed={collapsed} onNavigate={onNavigate} />
@@ -143,17 +149,17 @@ function NavRow({ item, collapsed, onNavigate, badge }: { item: NavItem; collaps
 function WorkspaceSelector({ collapsed }: { collapsed: boolean }) {
   const { workspaces, current, select } = useWorkspace()
   const [open, setOpen] = useState(false)
-  const name = current?.name ?? 'Workspace'
+  const name = current?.name ?? 'Agency'
   const initial = name[0]?.toUpperCase() ?? 'W'
 
   return (
     <div className="relative">
-      <Tooltip label={`Workspace: ${name}`} side="right" disabled={!collapsed}>
+      <Tooltip label={`Agency: ${name}`} side="right" disabled={!collapsed}>
         <button
           onClick={() => setOpen((o) => !o)}
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-label={collapsed ? `Switch workspace, current: ${name}` : undefined}
+          aria-label={collapsed ? `Switch agency, current: ${name}` : undefined}
           className={cn(
             'flex h-10 w-full items-center gap-2.5 rounded-sm border border-line text-left hover:bg-hover',
             collapsed ? 'justify-center border-transparent' : 'px-2',
@@ -171,7 +177,7 @@ function WorkspaceSelector({ collapsed }: { collapsed: boolean }) {
         </button>
       </Tooltip>
       <Popover open={open} onClose={() => setOpen(false)} className={collapsed ? 'top-0 left-full ml-2' : 'top-full left-0 mt-1 w-full'}>
-        <p className="px-2.5 pt-1.5 pb-1 text-xs text-ink-2">Workspaces</p>
+        <p className="px-2.5 pt-1.5 pb-1 text-xs text-ink-2">View as agency (admin only)</p>
         {workspaces.map((w) => (
           <MenuItem
             key={w.id}
@@ -214,6 +220,7 @@ function NewPreviewButton({ collapsed, onNavigate }: { collapsed: boolean; onNav
 
 function BottomBar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const { user, signOut, demo } = useAuth()
+  const { isPlatformAdmin } = useWorkspace()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const name = user?.name ?? 'You'
@@ -268,8 +275,19 @@ function BottomBar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?:
               onNavigate?.()
             }}
           >
-            <Settings size={16} className="text-ink-2" /> Settings
+            <Settings size={16} className="text-ink-2" /> Agency settings
           </MenuItem>
+          {isPlatformAdmin && (
+            <MenuItem
+              onClick={() => {
+                setOpen(false)
+                navigate('/admin')
+                onNavigate?.()
+              }}
+            >
+              <ShieldCheck size={16} className="text-ink-2" /> Admin settings
+            </MenuItem>
+          )}
           {!demo && (
             <MenuItem onClick={() => signOut()}>
               <LogOut size={16} className="text-ink-2" /> Sign out

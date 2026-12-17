@@ -49,7 +49,7 @@ export function Settings() {
 
   return (
     <Page>
-      <PageHeader title="Settings" summary="Your agency, branding and profile." />
+      <PageHeader title="Agency settings" summary="Your agency name, logo, branding and profile." />
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card className="p-5">
           <h2 className="font-sans text-base font-semibold tracking-normal">Agency branding</h2>

@@ -10,7 +10,9 @@ type Table<Row, Required extends keyof Row, Rel = []> = {
   Relationships: Rel
 }
 
-export type WorkspaceRole = 'owner' | 'admin' | 'member'
+export type WorkspaceRole = 'owner' | 'manager' | 'salesperson'
+export type BillingStatus = 'paid' | 'unpaid' | 'pending'
+export type AgencyPlan = 'standard' | 'prompt_studio'
 export type ProjectStatus = 'draft' | 'in_review' | 'sent' | 'negotiating' | 'won' | 'lost' | 'archived'
 export type PreviewStatus = 'draft' | 'published' | 'archived'
 
@@ -29,8 +31,21 @@ export type WorkspaceRow = {
   logo_url: string | null
   brand_color?: string | null
   show_splash?: boolean
+  billing_status?: BillingStatus
+  plan?: AgencyPlan
+  pitch_limit?: number | null
+  prompt_guide?: string | null
   created_at: string
   updated_at: string
+}
+
+export type FoundationRow = { id: string; body: string; note: string | null; created_by: string | null; created_at: string }
+export type StyleGuideRow = { id: string; industry: string; name: string; body: string; tags: string[]; archived: boolean; created_at: string; updated_at: string }
+export type PromptRunRow = { id: string; workspace_id: string; brand_id: string; status: 'running' | 'done' | 'failed'; error: string | null; style_guide_id: string | null; site_url: string | null; notes: string | null; created_by: string | null; created_at: string; finished_at: string | null }
+export type BrandPromptRow = { id: string; workspace_id: string; brand_id: string; run_id: string | null; variant: 'A' | 'B' | 'C'; title: string; body: string; style_guide_id: string | null; site_url: string | null; brief: string | null; created_by: string | null; created_at: string }
+export type AdminAgencyRow = {
+  id: string; name: string; logo_url: string | null; billing_status: BillingStatus; plan: AgencyPlan; pitch_limit: number | null; created_at: string
+  owner_name: string | null; users: number; salespeople: number; brands: number; projects: number; previews: number; prompt_runs_month: number; last_activity: string | null
 }
 
 export type WorkspaceMemberRow = {
@@ -240,6 +255,10 @@ export type Database = {
       preview_emails: Table<EmailRow, 'workspace_id' | 'preview_id' | 'to_email' | 'subject'>
       preview_presence: Table<PresenceRow, 'workspace_id' | 'preview_id' | 'visitor_id'>
       tasks: Table<TaskRow, 'workspace_id' | 'title'>
+      prompt_foundation: Table<FoundationRow, 'body'>
+      style_guides: Table<StyleGuideRow, 'industry' | 'name' | 'body'>
+      prompt_runs: Table<PromptRunRow, 'workspace_id' | 'brand_id'>
+      brand_prompts: Table<BrandPromptRow, 'workspace_id' | 'brand_id' | 'variant' | 'title' | 'body'>
     }
     Views: { [_ in never]: never }
     Functions: {
@@ -253,6 +272,8 @@ export type Database = {
         }
         Returns: string
       }
+      am_platform_admin: { Args: Record<string, never>; Returns: boolean }
+      admin_agencies: { Args: Record<string, never>; Returns: AdminAgencyRow[] }
       get_shared_preview: { Args: { p_slug: string }; Returns: Json }
       find_shared_previews: { Args: { p_query: string; p_place?: string | null }; Returns: Json }
       can_send_email: { Args: { p_workspace_id: string }; Returns: boolean }

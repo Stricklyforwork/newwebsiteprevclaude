@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ShoppingCart } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Card } from '../components/ui/Card'
@@ -12,7 +13,7 @@ import { Page, PageHeader } from '../layout/PageHeader'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 
 /** Won work: every accepted proposal. */
-export function Orders() {
+export function Orders({ toggle }: { toggle?: ReactNode }) {
   const { current } = useWorkspace()
   const wsId = current?.id
   const { data, error } = useAsync(() => (wsId ? listProposals(wsId).then((l) => l.filter((p) => p.status === 'accepted')) : Promise.resolve([])), [wsId])
@@ -22,7 +23,8 @@ export function Orders() {
 
   return (
     <Page>
-      <PageHeader title="Orders" summary="Work your customers said yes to." />
+      <PageHeader title="Proposals & orders" summary="Quotes you sent and the work customers said yes to." />
+      {toggle && <div className="mt-4">{toggle}</div>}
       <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-3">
         {[
           ['Orders', data?.length ?? 0],
