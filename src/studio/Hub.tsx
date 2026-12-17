@@ -1,7 +1,8 @@
 import { ArrowLeft, ArrowRight, Calculator, Calendar, Check, ChevronRight, FileSignature, FormInput, Gift, Image, type LucideIcon, MessageCircle, MessageSquareText, MousePointerClick, Package, Phone, SquareArrowRight, Video, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
-import { HUB_ID, type Archetype, type StudioComponent, type StudioDoc } from './model'
+import { HUB_ID, type Archetype, type HubAction, type StudioComponent, type StudioDoc } from './model'
+import { pricingArchetypes } from './componentCatalog'
 import { WidgetBody, type Runtime } from './render/Widgets'
 
 const icons: Partial<Record<Archetype, LucideIcon>> = {
@@ -31,13 +32,19 @@ type Props = {
   extras?: HubExtra[]
   /** Ask the widget to open on one component (Try it). */
   openSignal?: { id: string; n: number }
+  /** Show the pricing page. Returns false when there is none. */
+  onPricing?: () => boolean
+  /** Asks for a favorite design before the main step. */
+  gate?: HubGate | null
 }
 
 /**
  * The Next Step widget. One floating button the customer always sees.
  * It holds the main action and every component placed in it.
  */
-export function HubWidget({ doc, items, live, design, selected, lifted, onSelect, openOnPage, rtFor, onApprove, onEvent, extras = [], openSignal }: Props) {
+export type HubGate = { options: Array<{ key: string; label: string }>; onPick: (key: string) => void }
+
+export function HubWidget({ doc, items, live, design, selected, lifted, onSelect, openOnPage, rtFor, onApprove, onEvent, extras = [], openSignal, onPricing, gate }: Props) {
   const hub = doc.hub
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<string | null>(null)
@@ -89,12 +96,25 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
     onEvent?.(`${c.name} opened from the Next Step widget`)
   }
 
-  function mainAction() {
-    const a = hub.action
+  function run(a: HubAction) {
     if (a.kind === 'url' && a.url) window.open(a.url, '_blank', 'noopener')
     else if (a.kind === 'component' && a.targetId) go(a.targetId)
     else if (a.kind === 'approve') setView('approve')
+    else if (a.kind === 'pricing') {
+      onEvent?.('Opened pricing from Next Step')
+      if (onPricing?.()) return setOpen(false)
+      const p = doc.components.find((c) => c.enabled && pricingArchetypes.has(c.archetype))
+      if (p) go(p.id)
+      else setView('approve')
+    }
   }
+  const mainAction = () => run(hub.action)
+  const second = hub.second && hub.second.kind !== 'none' ? hub.second : null
+  const secondBtn = second && (
+    <button onClick={() => run(second)} className="mt-2 flex w-full items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-black/5" style={{ border: `1px solid ${line}`, color: text, borderRadius: Math.min(doc.theme.radius, 14) }}>
+      {second.label || 'Next'}
+    </button>
+  )
 
   const current = items.find((c) => c.id === view)
   const extra = extras.find((e) => e.id === view)
@@ -127,13 +147,31 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
             ) : extra ? (
               extra.render(() => setView(null))
             ) : view === 'approve' ? (
-              <Approve accent={accent} line={line} text={text} muted={muted} bg={bg} onApprove={(n) => onApprove?.(n)} />
+              <Approve accent={accent} line={line} text={text} muted={muted} bg={bg} onApprove={(n) => onApprove?.(n)} next={secondBtn} />
             ) : (
               <>
-                {hub.action.kind !== 'none' && (
-                  <button onClick={mainAction} className="flex w-full items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90" style={{ background: accent, borderRadius: Math.min(doc.theme.radius, 14) }}>
-                    {hub.action.label || 'Continue'} <ArrowRight size={16} />
-                  </button>
+                {gate ? (
+                  <div className="p-1">
+                    <p className="text-sm font-semibold">Which design is your favorite?</p>
+                    <p className="mt-0.5 text-xs" style={{ color: muted }}>Pick one, then we will show you the next step.</p>
+                    <div className="mt-3 grid gap-2">
+                      {gate.options.map((o) => (
+                        <button key={o.key} onClick={() => gate.onPick(o.key)} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition-colors hover:bg-black/5" style={{ border: `1px solid ${line}` }}>
+                          <span className="grid size-7 place-items-center rounded-full text-xs font-bold text-white" style={{ background: accent }}>{o.key}</span>
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  hub.action.kind !== 'none' && (
+                    <>
+                      <button onClick={mainAction} className="flex w-full items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90" style={{ background: accent, borderRadius: Math.min(doc.theme.radius, 14) }}>
+                        {hub.action.label || 'Continue'} <ArrowRight size={16} />
+                      </button>
+                      {secondBtn}
+                    </>
+                  )
                 )}
                 {(items.length > 0 || extras.length > 0) && (
                   <ul className={cn('space-y-1', hub.action.kind !== 'none' && 'mt-3')}>
@@ -192,7 +230,7 @@ function Row({ icon: Icon, label, accent, onClick }: { icon: LucideIcon; label: 
   )
 }
 
-function Approve({ accent, line, text, muted, bg, onApprove }: { accent: string; line: string; text: string; muted: string; bg: string; onApprove: (name: string) => void }) {
+function Approve({ accent, line, text, muted, bg, onApprove, next }: { accent: string; line: string; text: string; muted: string; bg: string; onApprove: (name: string) => void; next?: ReactNode }) {
   const [name, setName] = useState('')
   const [done, setDone] = useState(false)
   if (done)
@@ -203,6 +241,7 @@ function Approve({ accent, line, text, muted, bg, onApprove }: { accent: string;
         </span>
         <p className="mt-3 text-sm font-semibold">Approved. Thank you!</p>
         <p className="mt-1 text-xs" style={{ color: muted }}>We will be in touch with the next steps.</p>
+        {next && <div className="mt-4 w-full">{next}</div>}
       </div>
     )
   function submit(e: FormEvent) {

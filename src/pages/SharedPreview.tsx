@@ -79,7 +79,7 @@ export function SharedPreview() {
 
   function onComment(w: Who, message: string, pin?: Pin) {
     remember(w)
-    return send({ kind: 'comment', data: pin ? { message, design: pin.design, device: pin.device, x: Math.round(pin.x * 1000) / 1000, y: Math.round(pin.y * 1000) / 1000 } : { message } })
+    return send({ kind: 'comment', data: pin ? { message, design: pin.design, device: pin.device, x: Math.round(pin.x * 1000) / 1000, y: Math.round(pin.y * 1000) / 1000, ...(pin.w && pin.h ? { w: Math.round(pin.w * 1000) / 1000, h: Math.round(pin.h * 1000) / 1000 } : {}) } : { message } })
   }
 
   if (preview === undefined)

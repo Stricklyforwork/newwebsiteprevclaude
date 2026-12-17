@@ -139,8 +139,22 @@ function ContentTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Cont
       {has('body') && <Area label="Description" value={k.body} onChange={(v) => set({ body: v })} />}
       {has('greeting') && <Area label="Greeting message" value={k.greeting} onChange={(v) => set({ greeting: v })} rows={2} />}
       {has('imageUrl') || c.archetype === 'popup' ? <Text label="Image link" value={k.imageUrl} onChange={(v) => set({ imageUrl: v })} placeholder="https://…/photo.jpg" /> : null}
-      {has('videoUrl') && <Text label="Video link" value={k.videoUrl} onChange={(v) => set({ videoUrl: v })} placeholder="YouTube, Vimeo or Loom link" />}
+      {has('videoUrl') && <Text label="Video link" value={k.videoUrl} onChange={(v) => set({ videoUrl: v })} placeholder="Any video link: Loom, YouTube, Vimeo, Wistia" />}
       {has('code') && <Text label="Discount code" value={k.code} onChange={(v) => set({ code: v.toUpperCase() })} />}
+      {c.archetype === 'countdown' && (
+        <Section title="OFFER PRICE">
+          <Num label="Full price" value={k.fullPrice} onChange={(v) => set({ fullPrice: v, maxDiscount: Math.min(k.maxDiscount ?? 0, v) })} suffix="USD" />
+          <Num label="Biggest discount (at the start)" value={k.maxDiscount} onChange={(v) => set({ maxDiscount: Math.min(v, k.fullPrice ?? v), minDiscount: Math.min(k.minDiscount ?? 0, v) })} suffix="USD" />
+          <Num label="Smallest discount (when time runs out)" value={k.minDiscount} onChange={(v) => set({ minDiscount: Math.min(v, k.maxDiscount ?? 0) })} suffix="USD" />
+          {(k.fullPrice ?? 0) > 0 && (k.maxDiscount ?? 0) > 0 ? (
+            <p className="rounded-md bg-surface-2 px-2.5 py-2 text-[12px] text-ink-2">
+              Starts at <b className="text-ink">${((k.fullPrice ?? 0) - (k.maxDiscount ?? 0)).toLocaleString()}</b> and climbs to <b className="text-ink">${((k.fullPrice ?? 0) - (k.minDiscount ?? 0)).toLocaleString()}</b> as the clock runs.
+            </p>
+          ) : (
+            <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">Add a full price and a discount so the customer sees what they save by acting now.</p>
+          )}
+        </Section>
+      )}
       {has('minutes') && <Num label="Countdown length" value={k.minutes} onChange={(v) => set({ minutes: v })} suffix="minutes" />}
       {has('phone') && <Text label="Phone number" value={k.phone} onChange={(v) => set({ phone: v })} placeholder="(555) 123-4567" />}
       {c.archetype === 'calendar' && <Text label="Booking link" value={k.url} onChange={(v) => set({ url: v })} placeholder="https://calendly.com/…" />}
@@ -166,6 +180,7 @@ function ActionEditor({ c, set, api }: { c: StudioComponent; set: (p: Partial<Co
     <Section title="WHEN CLICKED">
       <select value={c.content.action ?? 'none'} onChange={(e) => set({ action: e.target.value as Content['action'] })} className={inputCls}>
         <option value="none">Do nothing</option>
+        <option value="pricing">See pricing</option>
         <option value="open">Open another component</option>
         <option value="url">Go to a link</option>
         <option value="close">Close this component</option>

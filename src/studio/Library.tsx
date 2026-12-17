@@ -1,15 +1,15 @@
-import { ArrowDown, ArrowUp, BookmarkPlus, ChevronDown, Copy, Eye, EyeOff, Layers as LayersIcon, Lock, Monitor, Palette, Plus, Search, Smartphone, Tablet, Trash2, Unlock } from 'lucide-react'
+import { BookmarkPlus, ChevronDown, Layers as LayersIcon, Palette, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { deleteSaved, listSaved, saveSaved, type Saved } from '../data/api'
 import { savedKindOf } from '../pages/SavedLibrary'
-import { Tooltip } from '../components/ui/Tooltip'
 import { cn } from '../lib/cn'
 import { readPref, writePref } from '../lib/storage'
-import { gameArchetypes, groups } from './componentCatalog'
+import { groups, offerArchetypes, singleTypes } from './componentCatalog'
 import { WidgetBody, look } from './render/Widgets'
+import { Outline } from './Outline'
 import { DRAG_TYPE } from './Stage'
-import { allCatalogItems, createComponent, fonts, popupStyles, summary, type CatalogItem, type StudioComponent, type Theme } from './model'
+import { allCatalogItems, createComponent, fonts, popupStyles, summary, type CatalogItem, type Theme } from './model'
 import type { StudioApi } from './useStudioDoc'
 
 type Props = {
@@ -17,17 +17,20 @@ type Props = {
   onAdd: (item: CatalogItem) => void
   onDragState: (dragging: boolean) => void
   workspaceId: string
+  onPick: (id: string) => void
+  onTry: (id: string) => void
 }
 
 const libraryTabs = [
-  { id: 'components', label: 'Add widgets', icon: Plus },
+  { id: 'components', label: 'Widgets', icon: Plus },
+  { id: 'layers', label: 'Layers', icon: LayersIcon },
   { id: 'theme', label: 'Theme', icon: Palette },
 ] as const
 type LibraryTab = (typeof libraryTabs)[number]['id']
 const byType = new Map(allCatalogItems.map((i) => [i.type, i]))
 
 /** Left panel: every widget as a live mini preview, in an accordion of groups. */
-export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
+export function Library({ api, onAdd, onDragState, workspaceId, onPick, onTry }: Props) {
   const [tab, setTab] = useState<LibraryTab>('components')
   const [q, setQ] = useState('')
   const [open, setOpenState] = useState<string | null>(() => readPref('studio.openGroup', 'welcome' as string | null))
@@ -35,14 +38,19 @@ export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
     setOpenState(id)
     writePref('studio.openGroup', id)
   }
-  const hasGame = api.doc.components.some((c) => gameArchetypes.has(c.archetype))
+  const used = new Map<string, number>()
+  api.doc.components.forEach((c) => used.set(c.type, (used.get(c.type) ?? 0) + 1))
+  const currentOffer = api.doc.components.find((c) => offerArchetypes.has(c.archetype))
   const needle = q.trim().toLowerCase()
   const sections = [
     ...groups.map((g) => ({ g, items: g.types.map((t) => byType.get(t)!).filter((i) => i && (!needle || i.label.toLowerCase().includes(needle) || g.label.toLowerCase().includes(needle))) })),
   ].filter((x) => x.items.length)
 
   const card = (item: CatalogItem) => {
-    const blocked = gameArchetypes.has(item.archetype) && hasGame
+    const inUse = used.get(item.type) ?? 0
+    const isOffer = offerArchetypes.has(item.archetype)
+    const swap = isOffer && !!currentOffer && currentOffer.type !== item.type
+    const blocked = (isOffer && currentOffer?.type === item.type) || (singleTypes.has(item.type) && inUse > 0)
     return (
       <li key={item.type}>
         <button
@@ -55,10 +63,14 @@ export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
           }}
           onDragEnd={() => onDragState(false)}
           onClick={() => onAdd(item)}
-          title={blocked ? 'One game per preview. Remove the current game first.' : `Add ${item.label}. Or drag it onto the website.`}
-          className="group nwp-lift w-full cursor-grab rounded-md border border-line bg-surface p-1 text-left hover:border-action hover:shadow-[0_6px_16px_-8px_rgb(26_115_232/.5)] active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0"
+          title={blocked ? 'Already on this preview. One is best.' : swap ? `Swap ${currentOffer!.name} for ${item.label}` : `Add ${item.label}. Or drag it onto the website.`}
+          className="group nwp-lift w-full cursor-grab rounded-md border border-line bg-surface p-1 text-left hover:border-action hover:shadow-[0_6px_16px_-8px_rgb(26_115_232/.5)] active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
         >
-          <LiveThumb item={item} theme={api.doc.theme} />
+          <span className="relative block">
+            <LiveThumb item={item} theme={api.doc.theme} />
+            {inUse > 0 && <span className="absolute top-1 left-1 rounded-full bg-[#137333] px-1.5 py-px text-[10px] font-bold text-white shadow">✓ In use{inUse > 1 ? ` ×${inUse}` : ''}</span>}
+            {swap && <span className="absolute top-1 right-1 rounded-full bg-[#202124] px-1.5 py-px text-[10px] font-bold text-white opacity-0 shadow transition-opacity group-hover:opacity-100">Swap in</span>}
+          </span>
           <div className="flex items-center justify-between gap-1 px-1 pt-1.5 pb-0.5 text-[12px] font-semibold text-ink">
             <span className="truncate">{item.label}</span>
             <span className="grid size-5 shrink-0 place-items-center rounded-full bg-action text-white opacity-0 transition-opacity group-hover:opacity-100" aria-hidden>
@@ -70,7 +82,7 @@ export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
     )
   }
 
-  const header = (id: string, emoji: string, label: string, note: string, count?: number) => {
+  const header = (id: string, emoji: string, label: string, note: string, count?: number, inUse = 0) => {
     const isOpen = needle ? true : open === id
     return (
       <button onClick={() => setOpen(isOpen && !needle ? null : id)} aria-expanded={isOpen} className={cn('flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left transition-colors', isOpen ? 'bg-[#D2E3FC]/60' : 'hover:bg-hover')}>
@@ -81,7 +93,11 @@ export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
           <span className="block text-[13px] font-semibold text-ink">{label}</span>
           <span className="block truncate text-[11px] text-ink-2">{note}</span>
         </span>
-        {count !== undefined && <span className="rounded-full bg-surface px-1.5 text-[11px] font-semibold text-ink-2 shadow-[0_0_0_1px_#E8EAED]">{count}</span>}
+        {inUse > 0 ? (
+          <span className="rounded-full bg-[#E6F4EA] px-1.5 text-[11px] font-semibold text-[#137333]">{inUse} in use</span>
+        ) : (
+          count !== undefined && <span className="rounded-full bg-surface px-1.5 text-[11px] font-semibold text-ink-2 shadow-[0_0_0_1px_#E8EAED]">{count}</span>
+        )}
         <ChevronDown size={15} className={cn('shrink-0 text-ink-3 transition-transform', !isOpen && '-rotate-90')} />
       </button>
     )
@@ -100,10 +116,15 @@ export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
           >
             <t.icon size={15} strokeWidth={2.2} />
             {t.label}
+            {t.id === 'layers' && api.doc.components.length > 0 && <span className="min-w-4 rounded-full bg-action px-1 text-[10px] leading-4 font-semibold text-white">{api.doc.components.length}</span>}
           </button>
         ))}
       </div>
-      {tab === 'theme' ? (
+      {tab === 'layers' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          <Outline api={api} part="layers" onPick={onPick} onTry={onTry} />
+        </div>
+      ) : tab === 'theme' ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           <ThemePanel api={api} />
         </div>
@@ -119,7 +140,7 @@ export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
             {sections.length === 0 && <p className="px-1 py-6 text-center text-sm text-ink-2">Nothing matches "{q}".</p>}
             {sections.map(({ g, items }) => (
               <section key={g.id}>
-                {header(g.id, g.emoji, g.label, g.note, items.length)}
+                {header(g.id, g.emoji, g.label, g.note, items.length, api.doc.components.filter((c) => g.types.includes(c.type)).length)}
                 {(needle || open === g.id) && <ul className="grid grid-cols-2 gap-2 px-1 pt-1.5 pb-3">{items.map(card)}</ul>}
               </section>
             ))}
