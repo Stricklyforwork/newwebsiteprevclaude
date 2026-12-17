@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, Loader2, MessageSquareText, MousePointerClick, Search } from 'lucide-react'
+import { ArrowRight, Loader2, Search } from 'lucide-react'
 import { useId, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
@@ -6,12 +6,6 @@ import { LogoMark } from '../components/ui/Logo'
 import { findSharedPreviews, type FoundPreview } from '../data/api'
 
 type Step = { kind: 'idle' } | { kind: 'verify'; places: string[]; near?: string; error?: string } | { kind: 'pick'; previews: FoundPreview[] } | { kind: 'msg'; text: string }
-
-const features = [
-  { icon: MousePointerClick, tint: '#E8F0FE', ink: '#185ABC', title: 'Click through your site', body: 'Your designer built a new website for you. Open it and look around like a visitor.' },
-  { icon: MessageSquareText, tint: '#FEF7E0', ink: '#7A4D00', title: 'Point out changes', body: 'Click any spot and leave a note. Your designer gets it right away.' },
-  { icon: CheckCircle2, tint: '#E6F4EA', ink: '#137333', title: 'Pick and approve', body: 'Choose your favorite design, add extras, and approve when you are ready.' },
-]
 
 /** Which of the places matches the visitor's approximate location, if any. Never throws. */
 async function nearestPlace(places: string[]): Promise<string | null> {
@@ -78,27 +72,28 @@ export function Home() {
   }
 
   return (
-    <div className="flex min-h-full flex-col bg-white text-[#202124]">
-      <header className="border-b border-[#E8EAED]">
+    <div className="relative isolate flex min-h-full flex-col overflow-hidden bg-[#0B0F17] text-[#202124]">
+      <HomeBackdrop />
+      <header className="relative">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-          <span className="flex items-center gap-2.5">
-            <LogoMark size={32} />
+          <span className="flex items-center gap-2.5 text-white">
+            <LogoMark size={30} />
             <span className="font-display text-[15px] font-semibold">New Website Preview</span>
           </span>
-          <Link to="/sign-in" className="rounded-lg px-3 py-2 text-sm font-medium text-[#5F6368] hover:bg-[#F1F3F4] hover:text-[#202124] focus-visible:outline-2 focus-visible:outline-[#185ABC]">
+          <Link to="/sign-in" className="rounded-lg px-3 py-2 text-sm font-medium text-white/75 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white">
             Agency sign in
           </Link>
         </div>
       </header>
 
-      <main className="flex-1">
-        <section className="mx-auto max-w-2xl px-4 pt-16 pb-20 text-center sm:px-6 sm:pt-24 sm:pb-24">
-          <h1 className="font-display text-[34px] leading-[1.15] font-bold tracking-tight sm:text-[48px]">See the website made for your business</h1>
-          <p className="mx-auto mt-4 max-w-lg text-base leading-6 text-[#5F6368]">Enter your website or company name. We open the preview your designer sent you.</p>
+      <main className="relative flex flex-1 items-center">
+        <section className="mx-auto w-full max-w-2xl px-4 pt-10 pb-24 text-center sm:px-6">
+          <h1 className="font-display text-[44px] leading-[1.05] font-bold tracking-tight text-white sm:text-[72px]">See your website</h1>
+          <p className="mx-auto mt-4 max-w-md text-base leading-6 text-white/70">Type your business name or website.</p>
 
-          <form onSubmit={submit} className="mx-auto mt-10 max-w-xl text-left">
-            <label htmlFor={inputId} className="mb-2 block text-sm font-semibold">
-              Your website or company name
+          <form onSubmit={submit} className="mx-auto mt-9 max-w-xl rounded-2xl bg-white p-3 text-left shadow-[0_20px_60px_rgb(0_0_0/0.35)] sm:p-4">
+            <label htmlFor={inputId} className="sr-only">
+              Your business name or website
             </label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <div className="flex h-12 min-w-0 shrink-0 items-center gap-2.5 rounded-lg sm:flex-1 border border-[#DADCE0] bg-white px-3.5 focus-within:border-[#185ABC] focus-within:ring-2 focus-within:ring-[#185ABC]/25">
@@ -111,7 +106,7 @@ export function Home() {
                     setStep({ kind: 'idle' })
                     setPlace('')
                   }}
-                  placeholder="yourbusiness.com"
+                  placeholder="Business name or yourbusiness.com"
                   autoComplete="organization"
                   autoFocus
                   maxLength={200}
@@ -123,7 +118,7 @@ export function Home() {
               </button>
             </div>
 
-            <div aria-live="polite" className="mt-3">
+            <div aria-live="polite" className="mt-3 empty:hidden">
               {step.kind === 'verify' && (
                 <div className="rounded-lg border border-[#D2E3FC] bg-[#E8F0FE] p-4">
                   <label htmlFor={placeId} className="block text-sm font-semibold text-[#202124]">
@@ -181,34 +176,20 @@ export function Home() {
           </form>
         </section>
 
-        <section aria-labelledby="what-title" className="border-t border-[#E8EAED] bg-[#F8F9FA]">
-          <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6">
-            <h2 id="what-title" className="text-center font-sans text-lg font-semibold tracking-normal">
-              What you can do with your preview
-            </h2>
-            <div className="mt-8 grid gap-4 sm:grid-cols-3">
-              {features.map((f) => (
-                <div key={f.title} className="rounded-xl border border-[#DADCE0] bg-white p-5">
-                  <span className="grid size-10 place-items-center rounded-lg" style={{ background: f.tint, color: f.ink }}>
-                    <f.icon size={20} aria-hidden />
-                  </span>
-                  <h3 className="mt-4 font-sans text-[15px] leading-[22px] font-semibold tracking-normal">{f.title}</h3>
-                  <p className="mt-1 text-sm leading-5 text-[#5F6368]">{f.body}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
       </main>
 
-      <footer className="border-t border-[#E8EAED] bg-white">
-        <p className="mx-auto max-w-6xl px-4 py-5 text-center text-[13px] text-[#5F6368] sm:px-6">
-          Designers and agencies:{' '}
-          <Link to="/sign-in" className="font-semibold text-[#185ABC] hover:underline">
-            sign in here
-          </Link>
-        </p>
-      </footer>
+    </div>
+  )
+}
+
+/** Slow drifting color fields behind the homepage. Still when the visitor prefers less motion. */
+function HomeBackdrop() {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
+      <div className="nwp-orb absolute -top-40 -left-32 size-[560px] rounded-full bg-[#1A73E8] opacity-40 blur-[120px]" />
+      <div className="nwp-orb nwp-orb-2 absolute top-1/3 -right-40 size-[520px] rounded-full bg-[#9334E6] opacity-30 blur-[120px]" />
+      <div className="nwp-orb nwp-orb-3 absolute -bottom-48 left-1/4 size-[520px] rounded-full bg-[#34A853] opacity-25 blur-[120px]" />
+      <div className="absolute inset-0 bg-[linear-gradient(rgb(255_255_255/0.04)_1px,transparent_1px),linear-gradient(90deg,rgb(255_255_255/0.04)_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_75%)]" />
     </div>
   )
 }

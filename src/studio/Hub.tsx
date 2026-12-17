@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Calculator, Calendar, Check, ChevronRight, FileSignature, FormInput, Gift, Image, type LucideIcon, MessageCircle, MessageSquareText, MousePointerClick, Package, Phone, Sparkles, Video, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Calculator, Calendar, Check, ChevronRight, FileSignature, FormInput, Gift, Image, type LucideIcon, MessageCircle, MessageSquareText, MousePointerClick, Package, Phone, SquareArrowRight, Video, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { HUB_ID, type Archetype, type StudioComponent, type StudioDoc } from './model'
@@ -138,7 +138,7 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
                 {(items.length > 0 || extras.length > 0) && (
                   <ul className={cn('space-y-1', hub.action.kind !== 'none' && 'mt-3')}>
                     {items.map((c) => {
-                      const Icon = icons[c.archetype] ?? Sparkles
+                      const Icon = icons[c.archetype] ?? SquareArrowRight
                       return (
                         <li key={c.id}>
                           <Row icon={Icon} label={c.content.heading || c.name} accent={accent} onClick={() => go(c.id)} />
@@ -173,7 +173,7 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
         className={cn('flex items-center gap-2 px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.25)] transition-transform hover:scale-[1.03]', design && 'outline-offset-2', design && (selected ? 'outline-2 outline-action' : 'outline-dashed hover:outline-2 hover:outline-action/50'))}
         style={{ background: accent, borderRadius: 999 }}
       >
-        <Sparkles size={16} /> {hub.label || 'Next step'}
+        <SquareArrowRight size={16} /> {hub.label || 'Next step'}
       </button>
     </div>
   )

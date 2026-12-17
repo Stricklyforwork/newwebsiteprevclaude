@@ -157,7 +157,7 @@ export function PropertiesPanel({
         </div>
       </form>
       <dl className="space-y-3 p-4 text-sm">
-        <Row label="Page title" value={preview.page_title ?? '—'} />
+        <Row label="Page title" value={preview.page_title ?? 'Not found'} />
         <Row label="Brand" value={preview.project.brand.name} />
         <Row label="Status" value={<StatusBadge status={preview.project.status} />} />
         <Row label="Version" value={preview.label} />

@@ -666,7 +666,7 @@ function CompareW({ c, L }: { c: StudioComponent; L: Look }) {
             <tr key={r.label} className="border-t" style={{ borderColor: L.line }}>
               <td className="py-2 pr-2" style={{ color: L.muted }}>{r.label}</td>
               {r.values.map((v, i) => (
-                <td key={i} className="py-2 text-center">{v ? <Check size={16} className="mx-auto" style={{ color: '#34A853' }} /> : <span style={{ color: L.line }}>—</span>}</td>
+                <td key={i} className="py-2 text-center">{v ? <Check size={16} className="mx-auto" style={{ color: '#34A853' }} /> : <X size={14} className="mx-auto" style={{ color: L.line }} aria-label="Not included" />}</td>
               ))}
             </tr>
           ))}

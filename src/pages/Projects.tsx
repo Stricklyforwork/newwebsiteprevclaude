@@ -150,7 +150,7 @@ export function ProjectTable({ projects, showBrand, stats }: { projects: Project
                         {p.brand.name}
                       </Link>
                     ) : (
-                      '—'
+                      'None'
                     )}
                   </td>
                 )}

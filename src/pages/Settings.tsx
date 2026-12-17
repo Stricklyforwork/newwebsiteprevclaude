@@ -85,9 +85,9 @@ export function Settings() {
           <Card className="p-5">
             <h2 className="font-sans text-base font-semibold tracking-normal">Your profile</h2>
             <dl className="mt-4 space-y-3 text-sm">
-              <Row label="Name" value={user?.name ?? '—'} />
-              <Row label="Email" value={user?.email ?? '—'} />
-              <Row label="Workspace" value={current ? `Created ${new Date(current.created_at).toLocaleDateString()}` : '—'} />
+              <Row label="Name" value={user?.name ?? 'Not set'} />
+              <Row label="Email" value={user?.email ?? 'Not set'} />
+              <Row label="Workspace" value={current ? `Created ${new Date(current.created_at).toLocaleDateString()}` : 'Not set'} />
             </dl>
           </Card>
           <ChangePassword />
