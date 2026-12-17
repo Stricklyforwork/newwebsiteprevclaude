@@ -22,6 +22,7 @@ const FIELDS = [
   'places.googleMapsUri',
   'places.primaryTypeDisplayName',
   'places.businessStatus',
+  'places.location',
   'nextPageToken',
 ].join(',')
 
@@ -37,6 +38,7 @@ type Place = {
   googleMapsUri?: string
   primaryTypeDisplayName?: { text?: string }
   businessStatus?: string
+  location?: { latitude?: number; longitude?: number }
 }
 
 Deno.serve(async (req) => {
@@ -45,7 +47,7 @@ Deno.serve(async (req) => {
   const auth = req.headers.get('Authorization')
   if (!auth) return json({ error: 'Sign in first' }, 401)
 
-  let input: { workspaceId?: string; query?: string; pageToken?: string }
+  let input: { workspaceId?: string; query?: string; pageToken?: string; area?: { lat?: number; lng?: number; radius?: number } }
   try {
     input = await req.json()
   } catch {
@@ -70,10 +72,22 @@ Deno.serve(async (req) => {
   const { count } = await db.from('lead_searches').select('id', { count: 'exact', head: true }).eq('workspace_id', ws.id).gte('created_at', hourAgo)
   if ((count ?? 0) >= 60) return json({ error: 'Too many searches this hour. Try again soon.' }, 429)
 
+  // "Search this area" on the map: keep results inside the box on screen.
+  const a = input.area
+  const ok = (n: unknown, max: number) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= max
+  const area =
+    a && ok(a.lat, 90) && ok(a.lng, 180) && ok(a.radius, 50000) && a.radius! > 100
+      ? (() => {
+          const dLat = a.radius! / 111_320
+          const dLng = a.radius! / (111_320 * Math.max(0.2, Math.cos((a.lat! * Math.PI) / 180)))
+          return { low: { latitude: Math.max(-90, a.lat! - dLat), longitude: Math.max(-180, a.lng! - dLng) }, high: { latitude: Math.min(90, a.lat! + dLat), longitude: Math.min(180, a.lng! + dLng) } }
+        })()
+      : null
+
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': FIELDS },
-    body: JSON.stringify({ textQuery: query, pageSize: 20, ...(input.pageToken ? { pageToken: input.pageToken } : {}) }),
+    body: JSON.stringify({ textQuery: query, pageSize: 20, ...(input.pageToken ? { pageToken: input.pageToken } : {}), ...(area ? { locationRestriction: { rectangle: area } } : {}) }),
     signal: AbortSignal.timeout(15000),
   }).catch(() => null)
   if (!res) return json({ error: 'Google Maps did not answer. Try again.' }, 502)
@@ -102,6 +116,8 @@ Deno.serve(async (req) => {
         website: p.websiteUri ?? null,
         phone: p.nationalPhoneNumber ?? null,
         mapsUrl: p.googleMapsUri ?? null,
+        lat: p.location?.latitude ?? null,
+        lng: p.location?.longitude ?? null,
       }
     })
 

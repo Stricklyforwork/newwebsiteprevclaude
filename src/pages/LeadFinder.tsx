@@ -1,6 +1,7 @@
 import { ExternalLink, Loader2, MapPin, Plus, Search } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { LeadMap, type MapArea } from '../components/LeadMap'
 import { SavedViewBar } from '../components/SavedViews'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -10,7 +11,11 @@ import { cn } from '../lib/cn'
 import { Page, PageHeader } from '../layout/PageHeader'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 
-type Filters = { site: 'any' | 'none' | 'has'; rating: 'any' | 'under4' | '4plus'; minReviews: number }
+type Filters = {
+  site: 'any' | 'none' | 'has'
+  rating: 'any' | 'under4' | '4plus'
+  minReviews: number
+}
 const noFilters: Filters = { site: 'any', rating: 'any', minReviews: 0 }
 
 /** Search Google Maps, pick businesses, add them as brands. */
@@ -21,20 +26,34 @@ export function LeadFinder() {
   const [leads, setLeads] = useState<Lead[] | null>(null)
   const [next, setNext] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<{ message: string; setup?: boolean } | null>(null)
+  const [error, setError] = useState<{
+    message: string
+    setup?: boolean
+  } | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [f, setF] = useState<Filters>(noFilters)
   const [added, setAdded] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [focus, setFocus] = useState<string | null>(null)
+  const [area, setArea] = useState<MapArea | null>(null)
+  const toggle = (id: string) => {
+    const n = new Set(picked)
+    if (n.has(id)) n.delete(id)
+    else n.add(id)
+    setPicked(n)
+  }
 
-  async function search(e?: FormEvent, more = false) {
+  async function search(e?: FormEvent, more = false, inArea?: MapArea | null) {
     e?.preventDefault()
     if (!current || !query.trim()) return
+    // A new typed search covers the whole map again. "Search this area" keeps the box.
+    const box = more ? area : (inArea ?? null)
+    if (!more) setArea(box)
     setBusy(true)
     setError(null)
     setAdded(null)
     try {
-      const r = await findLeads(current.id, more ? lastQuery : query.trim(), more ? next : null)
+      const r = await findLeads(current.id, more ? lastQuery : query.trim(), more ? next : null, box)
       setLeads(more ? [...(leads ?? []), ...r.leads] : r.leads)
       setNext(r.nextPageToken)
       if (!more) {
@@ -42,20 +61,17 @@ export function LeadFinder() {
         setPicked(new Set())
       }
     } catch (err) {
-      setError({ message: err instanceof Error ? err.message : 'Search failed', setup: (err as { setup?: boolean }).setup })
+      setError({
+        message: err instanceof Error ? err.message : 'Search failed',
+        setup: (err as { setup?: boolean }).setup,
+      })
     } finally {
       setBusy(false)
     }
   }
 
   const shown = useMemo(
-    () =>
-      (leads ?? []).filter(
-        (l) =>
-          (f.site === 'any' || (f.site === 'none' ? !l.website : !!l.website)) &&
-          (f.rating === 'any' || (f.rating === 'under4' ? (l.rating ?? 0) < 4 : (l.rating ?? 0) >= 4)) &&
-          l.reviews >= f.minReviews,
-      ),
+    () => (leads ?? []).filter((l) => (f.site === 'any' || (f.site === 'none' ? !l.website : !!l.website)) && (f.rating === 'any' || (f.rating === 'under4' ? (l.rating ?? 0) < 4 : (l.rating ?? 0) >= 4)) && l.reviews >= f.minReviews),
     [leads, f],
   )
   const allPicked = shown.length > 0 && shown.every((l) => picked.has(l.placeId))
@@ -71,7 +87,9 @@ export function LeadFinder() {
       setAdded(`Added ${n} ${n === 1 ? 'brand' : 'brands'}.${skipped ? ` ${skipped} ${skipped === 1 ? 'was' : 'were'} already saved.` : ''}`)
       setPicked(new Set())
     } catch (err) {
-      setError({ message: err instanceof Error ? err.message : 'Could not add them' })
+      setError({
+        message: err instanceof Error ? err.message : 'Could not add them',
+      })
     } finally {
       setAdding(false)
     }
@@ -86,7 +104,13 @@ export function LeadFinder() {
       <form onSubmit={search} className="mt-6 flex max-w-2xl gap-2">
         <div className="relative min-w-0 flex-1">
           <Search size={18} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-3" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="barbershops in Tampa, FL" aria-label="Search Google Maps" className="h-11 w-full rounded-sm border border-line bg-surface pr-3 pl-11 text-[15px] focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="barbershops in Tampa, FL"
+            aria-label="Search Google Maps"
+            className="h-11 w-full rounded-sm border border-line bg-surface pr-3 pl-11 text-[15px] focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none"
+          />
         </div>
         <Button type="submit" disabled={busy || !query.trim()} className="h-11">
           {busy && !leads?.length ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />} Search
@@ -134,7 +158,8 @@ export function LeadFinder() {
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-ink-2">
-              {shown.length} of {leads.length} shown{picked.size ? `, ${picked.size} picked` : ''}
+              {shown.length} of {leads.length} shown
+              {picked.size ? `, ${picked.size} picked` : ''}
             </p>
             <div className="flex items-center gap-3">
               {added && (
@@ -151,84 +176,95 @@ export function LeadFinder() {
             </div>
           </div>
 
-          <Card className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[820px] text-[13px]">
-              <thead className="border-b border-line text-left text-xs text-ink-2">
-                <tr>
-                  <th className="w-10 px-3 py-2.5">
-                    <input
-                      type="checkbox"
-                      aria-label="Pick all shown"
-                      checked={allPicked}
-                      onChange={() => {
-                        const n = new Set(picked)
-                        for (const l of shown) {
-                          if (allPicked) n.delete(l.placeId)
-                          else n.add(l.placeId)
-                        }
-                        setPicked(n)
-                      }}
-                    />
-                  </th>
-                  {['Business', 'Rating', 'Reviews', 'Website', 'Phone', 'City'].map((h) => (
-                    <th key={h} className="px-3 py-2.5 font-medium">
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((l) => (
-                  <tr key={l.placeId} className={cn('border-b border-line last:border-0', picked.has(l.placeId) ? 'bg-selected/40' : 'hover:bg-hover/50')}>
-                    <td className="px-3 py-2">
-                      <input
-                        type="checkbox"
-                        aria-label={`Pick ${l.name}`}
-                        checked={picked.has(l.placeId)}
-                        onChange={() => {
-                          const n = new Set(picked)
-                          if (n.has(l.placeId)) n.delete(l.placeId)
-                          else n.add(l.placeId)
-                          setPicked(n)
-                        }}
-                      />
-                    </td>
-                    <td className="px-3 py-2">
-                      <span className="block font-medium">{l.name}</span>
-                      <span className="block text-xs text-ink-2">{l.category}</span>
-                    </td>
-                    <td className={cn('px-3 py-2 tabular-nums', (l.rating ?? 5) < 4 && 'font-medium text-[#B06000]')}>{l.rating?.toFixed(1) ?? 'None'}</td>
-                    <td className="px-3 py-2 tabular-nums">{l.reviews}</td>
-                    <td className="px-3 py-2">
-                      {l.website ? (
-                        <a href={/^https?:/.test(l.website) ? l.website : `https://${l.website}`} target="_blank" rel="noreferrer" className="inline-flex max-w-[220px] items-center gap-1 truncate text-action hover:underline">
-                          {l.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')} <ExternalLink size={12} className="shrink-0" />
-                        </a>
-                      ) : (
-                        <span className="rounded-full bg-[#FEF7E0] px-2 py-0.5 text-xs font-medium text-[#8A5A00]">No website</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">{l.phone ?? ''}</td>
-                    <td className="px-3 py-2">{[l.city, l.state].filter(Boolean).join(', ')}</td>
-                  </tr>
-                ))}
-                {!shown.length && (
-                  <tr>
-                    <td colSpan={7} className="px-3 py-8 text-center text-ink-2">
-                      No results match these filters.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </Card>
-          {next && (
-            <div className="mt-3 flex justify-center">
-              <Button variant="secondary" onClick={() => search(undefined, true)} disabled={busy}>
-                {busy && <Loader2 size={16} className="animate-spin" />} Load more results
-              </Button>
+          <div className="mt-3 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(340px,42%)]">
+            <div className="min-w-0">
+              <Card className="overflow-x-auto">
+                <table className="w-full min-w-[560px] text-[13px]">
+                  <thead className="border-b border-line text-left text-xs text-ink-2">
+                    <tr>
+                      <th className="w-10 px-3 py-2.5">
+                        <input
+                          type="checkbox"
+                          aria-label="Pick all shown"
+                          checked={allPicked}
+                          onChange={() => {
+                            const n = new Set(picked)
+                            for (const l of shown) {
+                              if (allPicked) n.delete(l.placeId)
+                              else n.add(l.placeId)
+                            }
+                            setPicked(n)
+                          }}
+                        />
+                      </th>
+                      {['#', 'Business', 'Rating', 'Reviews', 'Website'].map((h) => (
+                        <th key={h} className="px-3 py-2.5 font-medium">
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((l, i) => (
+                      <tr
+                        key={l.placeId}
+                        id={`lead-${l.placeId}`}
+                        onMouseEnter={() => setFocus(l.placeId)}
+                        onMouseLeave={() => setFocus(null)}
+                        className={cn('border-b border-line last:border-0', picked.has(l.placeId) ? 'bg-selected/40' : focus === l.placeId ? 'bg-hover' : 'hover:bg-hover/50')}
+                      >
+                        <td className="px-3 py-2">
+                          <input type="checkbox" aria-label={`Pick ${l.name}`} checked={picked.has(l.placeId)} onChange={() => toggle(l.placeId)} />
+                        </td>
+                        <td className="px-1 py-2">
+                          <span
+                            className="grid size-6 place-items-center rounded-full text-[11px] font-semibold text-white"
+                            style={{
+                              background: picked.has(l.placeId) ? '#137333' : l.website ? '#4285F4' : '#FF6D01',
+                            }}
+                          >
+                            {i + 1}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="block font-medium">{l.name}</span>
+                          <span className="block text-xs text-ink-2">{[l.category, [l.city, l.state].filter(Boolean).join(', '), l.phone].filter(Boolean).join(' · ')}</span>
+                        </td>
+                        <td className={cn('px-3 py-2 tabular-nums', (l.rating ?? 5) < 4 && 'font-medium text-[#B06000]')}>{l.rating?.toFixed(1) ?? 'None'}</td>
+                        <td className="px-3 py-2 tabular-nums">{l.reviews}</td>
+                        <td className="px-3 py-2">
+                          {l.website ? (
+                            <a href={/^https?:/.test(l.website) ? l.website : `https://${l.website}`} target="_blank" rel="noreferrer" className="inline-flex max-w-[200px] items-center gap-1 truncate text-action hover:underline">
+                              {l.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')} <ExternalLink size={12} className="shrink-0" />
+                            </a>
+                          ) : (
+                            <span className="rounded-full bg-[#FEF7E0] px-2 py-0.5 text-xs font-medium text-[#8A5A00]">No website</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {!shown.length && (
+                      <tr>
+                        <td colSpan={6} className="px-3 py-8 text-center text-ink-2">
+                          No results match these filters.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </Card>
+              {next && (
+                <div className="mt-3 flex justify-center">
+                  <Button variant="secondary" onClick={() => search(undefined, true)} disabled={busy}>
+                    {busy && <Loader2 size={16} className="animate-spin" />} Load more results
+                  </Button>
+                </div>
+              )}
             </div>
-          )}
+            <div className="h-[360px] lg:sticky lg:top-4 lg:h-[calc(100vh-140px)]">
+              <LeadMap leads={shown} picked={picked} focus={focus} onFocus={setFocus} onToggle={toggle} busy={busy} onSearchArea={(a) => search(undefined, false, a)} />
+            </div>
+          </div>
         </>
       )}
     </Page>

@@ -79,6 +79,8 @@ export type BrandRow = {
   place_id?: string | null
   rating?: number | null
   review_count?: number | null
+  lat?: number | null
+  lng?: number | null
   tags: string[]
   is_favorite: boolean
   notes: string | null
