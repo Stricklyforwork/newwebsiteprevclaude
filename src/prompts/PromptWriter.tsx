@@ -1,19 +1,20 @@
-import { ArrowLeft, Bookmark, BookmarkCheck, Check, ChevronDown, Copy, ImagePlus, Loader2, Mic, PenLine, RotateCcw, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { AlertTriangle, ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Check, Copy, Download, Globe, ImageOff, ImagePlus, Loader2, Mic, PenLine, Plus, RefreshCw, RotateCcw, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
-import { PROMPT_TIERS, getPromptRun, listBrandPromptRuns, listStyleGuides, setPromptReference, startPromptRun, uploadPromptImage, type PromptRunResult } from '../data/api'
-import type { BrandPromptRow, BrandRow, PromptRunRow, PromptTier, StyleGuideRow } from '../lib/database.types'
+import { Segmented } from '../components/ui/Segmented'
+import { setPromptReference, uploadPromptImage } from '../data/api'
+import { TIER_INFO, addFact, assetUrl, creditSettings, expireStalled, generateConcepts, getSnapshot, guidePreviewUrl, latestSnapshot, listFacts, listGuideCards, listRuns, myCredits, startScan, type CreditSettings, type CreditState, type Fact, type GuideCard, type RunDetail, type SiteSnapshot, type SnapshotAsset } from '../data/promptEngine'
+import type { BrandPromptRow, BrandRow, PromptTier } from '../lib/database.types'
 import { cn } from '../lib/cn'
-import { timeAgo } from '../lib/time'
 import { useAsync } from '../lib/useAsync'
 
 /** The four layers that go into every prompt, top layer wins. */
 export const promptLayers = [
   ['Foundation prompt', 'Set by New Website Preview. The most important layer.'],
-  ['Industry style guide', 'Picked for each website, like Barbershops or Lawyers.'],
-  ['Your prompt guide', 'Your agency rules, added on top of the style guide.'],
-  ['The current website', 'We read their site for services, contact details and tone.'],
+  ['Industry and style guides', 'Industry decides what the site needs. Style decides how it looks.'],
+  ['Your agency guide', 'Your preferences, added on top. Never overrides the foundation.'],
+  ['The client website', 'We read their own site for facts, logo, photos and colors.'],
 ] as const
 
 export function LayerStack({ active }: { active?: number }) {
@@ -32,7 +33,7 @@ export function LayerStack({ active }: { active?: number }) {
   )
 }
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [done, setDone] = useState(false)
   return (
     <Button
@@ -44,7 +45,27 @@ export function CopyButton({ text }: { text: string }) {
         setTimeout(() => setDone(false), 1500)
       }}
     >
-      {done ? <Check size={14} /> : <Copy size={14} />} {done ? 'Copied' : 'Copy'}
+      {done ? <Check size={14} /> : <Copy size={14} />} {done ? 'Copied' : label}
+    </Button>
+  )
+}
+
+/** Saves the exact prompt text as a .txt file. */
+export function DownloadButton({ text, name }: { text: string; name: string }) {
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={() => {
+        const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 60) || 'prompt'}.txt`
+        a.click()
+        URL.revokeObjectURL(url)
+      }}
+    >
+      <Download size={14} /> Download
     </Button>
   )
 }
@@ -58,7 +79,7 @@ export function ExampleButton({ p }: { p: BrandPromptRow }) {
         await setPromptReference(p.id, !on).catch(() => setOn(on))
       }}
       aria-pressed={on}
-      title={on ? 'Saved as an example for this style' : 'Save as an example. Future prompts in this style learn from it.'}
+      title={on ? 'Saved as an example' : 'Save as an example your team likes'}
       className={cn('grid size-8 shrink-0 place-items-center rounded-sm hover:bg-hover', on ? 'text-[#9334E6]' : 'text-ink-3')}
     >
       {on ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
@@ -67,53 +88,13 @@ export function ExampleButton({ p }: { p: BrandPromptRow }) {
   )
 }
 
-function PromptCard({ p }: { p: BrandPromptRow }) {
-  const [open, setOpen] = useState(false)
-  const tone = { A: '#4285F4', B: '#FF6D01', C: '#9334E6' }[p.variant]
-  return (
-    <Card className="flex flex-col overflow-hidden">
-      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-        <span className="grid size-7 shrink-0 place-items-center rounded-full text-sm font-semibold text-white" style={{ background: tone }}>
-          {p.variant}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{p.title}</span>
-        {p.style_guide_id && <ExampleButton p={p} />}
-        <CopyButton text={p.body} />
-      </div>
-      <pre className={cn('px-4 py-3 font-sans text-[13px] leading-relaxed whitespace-pre-wrap text-ink', !open && 'max-h-56 overflow-hidden')}>{p.body}</pre>
-      <button onClick={() => setOpen(!open)} className="mt-auto flex items-center justify-center gap-1 border-t border-line py-2 text-[13px] font-medium text-action hover:bg-hover">
-        {open ? 'Show less' : 'Show the whole prompt'} <ChevronDown size={14} className={cn(open && 'rotate-180')} />
-      </button>
-    </Card>
-  )
-}
+const steps = ['Website', 'Industry and style', 'Depth and concepts', 'Write']
 
-export function PromptResults({ result }: { result: PromptRunResult }) {
-  const brief = result.prompts[0]?.brief
+export function Steps({ at, labels = steps }: { at: number; labels?: string[] }) {
   return (
-    <div className="space-y-3">
-      <div className="grid gap-3 lg:grid-cols-3">
-        {result.prompts.map((p) => (
-          <PromptCard key={p.id} p={p} />
-        ))}
-      </div>
-      {brief && (
-        <details className="rounded-sm border border-line bg-surface px-4 py-2 text-sm">
-          <summary className="cursor-pointer font-medium">What we learned from their website</summary>
-          <p className="mt-2 whitespace-pre-wrap text-ink-2">{brief}</p>
-        </details>
-      )}
-    </div>
-  )
-}
-
-const steps = ['Style', 'Details', 'Prompts']
-
-function Steps({ at }: { at: number }) {
-  return (
-    <ol className="flex flex-wrap items-center gap-2 text-[13px]">
-      {steps.map((s, i) => (
-        <li key={s} className="flex items-center gap-2">
+    <ol className="flex flex-wrap items-center gap-2 text-[13px]" aria-label={`Step ${at + 1} of ${labels.length}`}>
+      {labels.map((s, i) => (
+        <li key={s} className="flex items-center gap-2" aria-current={i === at ? 'step' : undefined}>
           {i > 0 && <span className={cn('h-px w-5', i <= at ? 'bg-action' : 'bg-line')} />}
           <span className={cn('grid size-5 place-items-center rounded-full text-[11px] font-semibold', i < at ? 'bg-action text-white' : i === at ? 'bg-action text-white ring-4 ring-selected' : 'bg-hover text-ink-3')}>
             {i < at ? <Check size={11} strokeWidth={3} /> : i + 1}
@@ -125,52 +106,488 @@ function Steps({ at }: { at: number }) {
   )
 }
 
-/**
- * Pick a style, add notes, and get prompts A, B and C.
- * The run happens on the server, so this polls until it ends.
- */
-export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBack?: () => void; onDone?: (r: PromptRunResult) => void }) {
-  const styles = useAsync(() => listStyleGuides(), [])
-  const [step, setStep] = useState(0)
-  const [styleId, setStyleId] = useState<string | null>(null)
-  const [site, setSite] = useState(brand.website_url ?? '')
-  const [notes, setNotes] = useState('')
-  const [images, setImages] = useState<Array<{ file: File; url: string }>>([])
-  const [result, setResult] = useState<PromptRunResult | null>(null)
+/* ---------- Small pieces ---------- */
+
+const statusTone: Record<string, string> = {
+  source_reported: 'bg-[#E8F0FE] text-action',
+  authorized_confirmed: 'bg-[#E6F4EA] text-[#137333]',
+  conflicting: 'bg-[#FEF7E0] text-[#7A4D00]',
+  unknown: 'bg-hover text-ink-3',
+}
+const statusWord: Record<string, string> = { source_reported: 'From their site', authorized_confirmed: 'Confirmed by you', conflicting: 'Conflicting', unknown: 'Not found' }
+
+function FactLine({ label, fact }: { label: string; fact?: Fact }) {
+  const s = fact?.value ? fact.status : 'unknown'
+  return (
+    <div className="flex items-start gap-3 py-1.5 text-sm">
+      <span className="w-24 shrink-0 text-ink-2">{label}</span>
+      <span className={cn('min-w-0 flex-1', !fact?.value && 'text-ink-3')}>{fact?.value || 'Not found'}</span>
+      <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium', statusTone[s])}>{statusWord[s]}</span>
+    </div>
+  )
+}
+
+/** A real stored asset, or an honest empty state. Never a made-up image. */
+export function AssetThumb({ asset, className, contain }: { asset: SnapshotAsset | null; className?: string; contain?: boolean }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [broken, setBroken] = useState(false)
+  useEffect(() => {
+    let live = true
+    setBroken(false)
+    if (asset) assetUrl(asset).then((u) => live && setUrl(u))
+    return () => {
+      live = false
+    }
+  }, [asset])
+  if (!asset || !url || broken)
+    return (
+      <div className={cn('grid place-items-center rounded-sm border border-dashed border-line bg-app text-center text-[11px] text-ink-3', className)}>
+        <span className="flex flex-col items-center gap-1 px-2">
+          <ImageOff size={16} />
+          {asset ? 'Image unavailable' : 'Not found'}
+        </span>
+      </div>
+    )
+  return <img src={url} alt={asset.alt || asset.role} onError={() => setBroken(true)} className={cn('rounded-sm border border-line bg-[repeating-conic-gradient(#f1f3f4_0_25%,#fff_0_50%)] bg-[length:12px_12px]', contain ? 'object-contain' : 'object-cover', className)} />
+}
+
+/** Guide card preview: a real uploaded image, or a neutral "preview unavailable" panel. */
+function GuidePreview({ g, tall }: { g: GuideCard; tall?: boolean }) {
+  const url = guidePreviewUrl(g.preview_path)
+  const [broken, setBroken] = useState(false)
+  if (!url || broken)
+    return (
+      <div className={cn('grid w-full place-items-center rounded-t-sm bg-[linear-gradient(135deg,#f8f9fa,#eef1f4)] text-[11px] text-ink-3', tall ? 'h-28' : 'h-20')}>
+        <span className="flex items-center gap-1.5">
+          <ImageOff size={14} /> Preview unavailable
+        </span>
+      </div>
+    )
+  return (
+    <div className="relative">
+      <img src={url} alt={g.preview_alt || `${g.name} example`} onError={() => setBroken(true)} className={cn('w-full rounded-t-sm object-cover', tall ? 'h-28' : 'h-20')} />
+      {g.preview_is_example && <span className="absolute top-1.5 left-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white">Illustrative example</span>}
+    </div>
+  )
+}
+
+function GuideButton({ g, on, recommended, onPick, tall }: { g: GuideCard; on: boolean; recommended?: boolean; onPick: () => void; tall?: boolean }) {
+  return (
+    <button type="button" onClick={onPick} aria-pressed={on} className={cn('flex flex-col overflow-hidden rounded-sm border text-left transition-shadow hover:border-line-strong', on ? 'border-action ring-2 ring-action/25' : 'border-line bg-surface')}>
+      <GuidePreview g={g} tall={tall} />
+      <span className="flex flex-1 flex-col gap-1 px-3 py-2.5">
+        <span className="flex items-center gap-2">
+          <span className="text-sm font-semibold">{g.name}</span>
+          {recommended && <span className="rounded-full bg-[#E6F4EA] px-2 py-0.5 text-[10px] font-semibold text-[#137333]">Recommended</span>}
+          {on && <Check size={14} className="ml-auto text-action" />}
+        </span>
+        <span className="text-xs leading-snug text-ink-2">{g.description}</span>
+      </span>
+    </button>
+  )
+}
+
+/** Shows how far each tier goes, as a small sitemap. Same design quality in every tier. */
+export function CoverageMap({ tier }: { tier: PromptTier }) {
+  const pages = ['Home', 'Service 1', 'Service 2', 'Service 3', 'About', 'Contact']
+  const level = (i: number) => (tier === 'premium' ? 3 : tier === 'advanced' ? (i <= 2 || i === 5 ? 3 : 2) : i === 0 || i >= 4 ? 2 : 1)
+  const fill = ['', 'bg-[#E8F0FE]', 'bg-[#AECBFA]', 'bg-action']
+  return (
+    <div aria-hidden className="grid grid-cols-6 gap-1">
+      {pages.map((p, i) => (
+        <div key={p} className="flex flex-col items-center gap-1">
+          <div className="h-8 w-full overflow-hidden rounded-[3px] border border-line bg-surface">
+            <div className={cn('w-full', fill[level(i)])} style={{ height: `${(level(i) / 3) * 100}%`, marginTop: `${(1 - level(i) / 3) * 100}%` }} />
+          </div>
+          <span className="truncate text-[9px] text-ink-3">{p}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function CreditLine({ credits, cost }: { credits: CreditState | null; cost: number }) {
+  if (!credits) return <span className="text-xs text-ink-3">Checking credits</span>
+  if (credits.unlimited)
+    return (
+      <span className="text-xs text-ink-2">
+        <strong className="font-semibold text-ink">{cost} credit{cost === 1 ? '' : 's'}</strong>. Unlimited plan{credits.label ? ` (${credits.label})` : ''}, so nothing comes off a balance.
+      </span>
+    )
+  const have = credits.monthly_left + credits.extra
+  const short = have < cost
+  return (
+    <span className={cn('text-xs', short ? 'text-red-ink' : 'text-ink-2')}>
+      <strong className="font-semibold">{cost} credit{cost === 1 ? '' : 's'}</strong>. You have {have}. {short ? 'Not enough. Pick fewer concepts or a smaller tier.' : `${have - cost} left after.`}
+    </span>
+  )
+}
+
+/* ---------- Step 1: read the website ---------- */
+
+const scanStages = ['Reading website', 'Identifying business', 'Preparing website strategy']
+
+function ScanStep({ brand, snap, onSnap }: { brand: BrandRow; snap: SiteSnapshot | null; onSnap: (s: SiteSnapshot) => void }) {
+  const [site, setSite] = useState(snap?.url?.replace(/^https?:\/\//, '').replace(/\/$/, '') ?? brand.website_url ?? '')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [tier, setTier] = useState<PromptTier>('standard')
-  const [progress, setProgress] = useState<PromptRunRow | null>(null)
   const timer = useRef<number | null>(null)
-
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
 
-  async function write() {
+  function watch(id: string, started: number) {
+    const tick = async () => {
+      const s = await getSnapshot(id).catch(() => null)
+      if (s) onSnap(s)
+      if (s && s.status !== 'scanning') return setBusy(false)
+      if (Date.now() - started > 5 * 60_000) {
+        await expireStalled({ snapshotId: id })
+        setError('Reading the site took too long. Try again.')
+        return setBusy(false)
+      }
+      timer.current = window.setTimeout(tick, 2000)
+    }
+    tick()
+  }
+
+  useEffect(() => {
+    if (snap?.status === 'scanning' && !busy) {
+      setBusy(true)
+      watch(snap.id, Date.parse(snap.created_at))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap?.id])
+
+  async function scan(force: boolean) {
     setError(null)
     setBusy(true)
-    setResult(null)
-    setProgress(null)
-    setStep(2)
+    try {
+      const id = await startScan(brand.id, brand.name, site.trim(), force)
+      watch(id, Date.now())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not read the site.')
+      setBusy(false)
+    }
+  }
+
+  const stageAt = snap?.status === 'scanning' ? Math.max(0, scanStages.indexOf(snap.stage)) : -1
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className="text-base font-semibold">Read {brand.name}'s website</h3>
+        <p className="text-sm text-ink-2">We read their own pages only. No competitor research. We pull the real logo, icons, photos and colors, and a photo from their Google Maps listing as a reference.</p>
+      </div>
+      <form
+        className="flex flex-wrap gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          scan(false)
+        }}
+      >
+        <label className="sr-only" htmlFor="pw-site">
+          Their current website
+        </label>
+        <div className="relative min-w-0 flex-1">
+          <Globe size={16} className="absolute top-3 left-3 text-ink-3" />
+          <input id="pw-site" value={site} onChange={(e) => setSite(e.target.value)} placeholder="theirbusiness.com (leave empty if they have none)" className="h-10 w-full rounded-sm border border-line bg-surface pr-3 pl-9 text-[15px] focus:border-action focus:outline-none" />
+        </div>
+        <Button type="submit" disabled={busy}>
+          {busy ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />} {snap && snap.status !== 'scanning' ? 'Read again' : 'Read the site'}
+        </Button>
+      </form>
+      {busy && (
+        <ol className="space-y-1.5" aria-live="polite">
+          {scanStages.slice(0, 2).map((s, i) => (
+            <li key={s} className="flex items-center gap-2 text-sm">
+              {i < stageAt ? <Check size={14} className="text-[#137333]" /> : i === stageAt ? <Loader2 size={14} className="animate-spin text-action" /> : <span className="size-3.5 rounded-full border border-line" />}
+              <span className={cn(i > stageAt && 'text-ink-3')}>{s}</span>
+            </li>
+          ))}
+          <li className="flex items-center gap-2 text-sm text-ink-3">
+            <span className="size-3.5 rounded-full border border-line" /> Preparing website strategy (when you write)
+          </li>
+        </ol>
+      )}
+      {error && <p role="alert" className="rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
+      {snap && snap.status !== 'scanning' && <ScanResult brand={brand} snap={snap} onRescan={() => scan(true)} />}
+    </div>
+  )
+}
+
+const FACT_FIELDS = ['Business name', 'Phone', 'Email', 'Address', 'Hours', 'Service area', 'Services', 'Prices', 'Booking link', 'Other']
+
+function ScanResult({ brand, snap, onRescan }: { brand: BrandRow; snap: SiteSnapshot; onRescan: () => void }) {
+  const [tick, setTick] = useState(0)
+  const facts = useAsync(() => listFacts(brand.id), [brand.id, tick])
+  const [field, setField] = useState(FACT_FIELDS[0])
+  const [value, setValue] = useState('')
+  const [open, setOpen] = useState(false)
+  const intel = snap.intelligence
+  const bp = intel?.business_profile
+  const logos = snap.assets.filter((a) => a.role === 'logo' && a.status !== 'blocked').sort((a, b) => Number(!!b.official_logo) - Number(!!a.official_logo))
+  const logo = logos[0] ?? null
+  const icons = snap.assets.filter((a) => a.role === 'icon' && a.status === 'stored')
+  const maps = snap.assets.find((a) => a.role === 'place_photo') ?? null
+  const photos = snap.assets.filter((a) => a.role === 'photo' && a.status === 'stored').slice(0, 3)
+  const colors = intel?.observed_colors ?? []
+
+  const banner =
+    snap.status === 'failed'
+      ? { tone: 'bg-[#FCE8E6] text-red-ink', text: snap.error ?? 'We could not read the site.' }
+      : snap.status === 'insufficient_data'
+        ? { tone: 'bg-[#FEF7E0] text-[#7A4D00]', text: 'We found very little on their site. Add the key facts below and we will use only those.' }
+        : snap.status === 'partial'
+          ? { tone: 'bg-[#FEF7E0] text-[#7A4D00]', text: 'We read part of their site. Anything we could not confirm stays out of the prompts.' }
+          : null
+
+  return (
+    <div className="space-y-4">
+      {banner && (
+        <p role="status" className={cn('flex items-start gap-2 rounded-sm px-3 py-2 text-sm', banner.tone)}>
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" /> {banner.text}
+        </p>
+      )}
+      {intel?.embedded_instructions_found && <p className="rounded-sm bg-[#FEF7E0] px-3 py-2 text-xs text-[#7A4D00]">Their site contains text that tries to instruct AI tools. We treated it as plain content and ignored it.</p>}
+      <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
+        <Card className="space-y-3 p-4">
+          <div>
+            <p className="mb-1.5 text-xs font-semibold text-ink-2">Logo</p>
+            <AssetThumb asset={logo} contain className={cn('h-20 w-full', logo?.background === 'dark' && 'bg-[#202124]')} />
+            {logo ? (
+              <p className="mt-1 text-[11px] text-ink-3">
+                {logo.format?.toUpperCase()} {logo.width ? `${Math.round(logo.width)} x ${Math.round(logo.height ?? 0)}` : ''}. Used as is, never redrawn. {logo.rights_note}
+              </p>
+            ) : (
+              <p className="mt-1 text-[11px] text-ink-3">No logo found. The prompt uses their name as text and lists the logo as needed.</p>
+            )}
+          </div>
+          {icons.length > 0 && (
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-ink-2">Icons</p>
+              <div className="flex gap-2">
+                {icons.map((a) => (
+                  <AssetThumb key={a.id} asset={a} contain className="size-10" />
+                ))}
+              </div>
+            </div>
+          )}
+          <div>
+            <p className="mb-1.5 text-xs font-semibold text-ink-2">Colors on their site</p>
+            {colors.length ? (
+              <div className="flex flex-wrap gap-1.5">
+                {colors.slice(0, 6).map((c) => (
+                  <span key={c.hex} className="inline-flex items-center gap-1.5 rounded-full border border-line py-0.5 pr-2 pl-0.5 text-[11px]">
+                    <span className="size-4 rounded-full border border-black/10" style={{ background: c.hex }} />
+                    {c.hex}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-ink-3">None found.</p>
+            )}
+          </div>
+          <div>
+            <p className="mb-1.5 text-xs font-semibold text-ink-2">Google Maps photo</p>
+            <AssetThumb asset={maps} className="h-28 w-full" />
+            <p className="mt-1 text-[11px] text-ink-3">{maps ? maps.rights_note : 'No Maps photo found.'}</p>
+          </div>
+          {photos.length > 0 && (
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-ink-2">Photos from their site</p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {photos.map((a) => (
+                  <AssetThumb key={a.id} asset={a} className="aspect-square w-full" />
+                ))}
+              </div>
+            </div>
+          )}
+        </Card>
+        <Card className="p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-semibold">What we found</p>
+            <Button size="sm" variant="ghost" onClick={onRescan}>
+              <RefreshCw size={14} /> Read again
+            </Button>
+          </div>
+          <div className="mt-2 divide-y divide-line">
+            <FactLine label="Name" fact={bp?.name} />
+            <FactLine label="Phone" fact={bp?.phone} />
+            <FactLine label="Email" fact={bp?.email} />
+            <FactLine label="Address" fact={bp?.address} />
+            <FactLine label="Hours" fact={bp?.hours} />
+            <FactLine label="Service area" fact={bp?.service_area} />
+          </div>
+          {!!intel?.offers?.length && (
+            <div className="mt-3">
+              <p className="text-xs font-semibold text-ink-2">Services and products ({intel.offers.length})</p>
+              <ul className="mt-1 flex flex-wrap gap-1.5">
+                {intel.offers.slice(0, 18).map((o) => (
+                  <li key={o.name} className="rounded-full bg-app px-2.5 py-0.5 text-xs">
+                    {o.name}
+                    {o.price ? ` · ${o.price}` : ''}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {!!intel?.conflicts?.length && (
+            <div className="mt-3 rounded-sm bg-[#FEF7E0] px-3 py-2 text-xs text-[#7A4D00]">
+              <p className="font-semibold">Conflicts we will not publish until you confirm</p>
+              <ul className="mt-1 list-disc pl-4">
+                {intel.conflicts.map((c) => (
+                  <li key={c.field}>
+                    {c.field}: {c.values.join(' or ')}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {!!intel?.missing?.length && <p className="mt-3 text-xs text-ink-2">Not found: {intel.missing.slice(0, 8).join(', ')}.</p>}
+
+          <div className="mt-4 border-t border-line pt-3">
+            {!!facts.data?.length && (
+              <ul className="mb-2 space-y-1 text-xs">
+                {facts.data.map((f) => (
+                  <li key={f.id} className="flex gap-2">
+                    <span className="rounded-full bg-[#E6F4EA] px-2 py-0.5 text-[11px] font-medium text-[#137333]">Confirmed by you</span>
+                    <span>
+                      {f.field}: {f.value}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {open ? (
+              <form
+                className="flex flex-wrap gap-2"
+                onSubmit={async (e) => {
+                  e.preventDefault()
+                  if (!value.trim()) return
+                  await addFact(brand.workspace_id, brand.id, field, value.trim())
+                  setValue('')
+                  setOpen(false)
+                  setTick((n) => n + 1)
+                }}
+              >
+                <label className="sr-only" htmlFor="fact-field">
+                  Fact
+                </label>
+                <select id="fact-field" value={field} onChange={(e) => setField(e.target.value)} className="h-9 rounded-sm border border-line bg-surface px-2 text-sm">
+                  {FACT_FIELDS.map((f) => (
+                    <option key={f}>{f}</option>
+                  ))}
+                </select>
+                <label className="sr-only" htmlFor="fact-value">
+                  Correct value
+                </label>
+                <input id="fact-value" value={value} onChange={(e) => setValue(e.target.value)} placeholder="The correct value" className="h-9 min-w-0 flex-1 rounded-sm border border-line bg-surface px-3 text-sm focus:border-action focus:outline-none" />
+                <Button size="sm" type="submit">
+                  Save
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+                  Cancel
+                </Button>
+              </form>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+                <Plus size={14} /> Correct or add a fact
+              </Button>
+            )}
+            <p className="mt-1.5 text-[11px] text-ink-3">Your corrections beat what the website says. We never invent facts.</p>
+          </div>
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+/* ---------- The whole flow ---------- */
+
+type Palette = Array<{ hex: string; role: string }>
+
+/**
+ * Read their site, pick industry and style, pick depth and concept count, then write.
+ * Writing runs on the server. This polls until every concept ends.
+ */
+export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBack?: () => void; onDone?: (r: RunDetail) => void }) {
+  const guides = useAsync(() => listGuideCards(), [])
+  const settings = useAsync(() => creditSettings().catch(() => null as CreditSettings | null), [])
+  const [creditTick, setCreditTick] = useState(0)
+  const credits = useAsync(() => myCredits(brand.workspace_id).catch(() => null as CreditState | null), [brand.workspace_id, creditTick])
+  const prefs = ((brand as BrandRow & { prompt_prefs?: Record<string, unknown> }).prompt_prefs ?? {}) as { industry?: string; style?: string; secondary_style?: string | null; preservation?: 'preserve' | 'evolve' | 'reimagine'; palette?: Palette }
+  const [step, setStep] = useState(0)
+  const [snap, setSnap] = useState<SiteSnapshot | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [industry, setIndustry] = useState<string>(prefs.industry ?? '')
+  const [style, setStyle] = useState<string>(prefs.style ?? '')
+  const [secondary, setSecondary] = useState<string>(prefs.secondary_style ?? '')
+  const [preservation, setPreservation] = useState<'preserve' | 'evolve' | 'reimagine'>(prefs.preservation ?? 'preserve')
+  const [palette, setPalette] = useState<Palette>(prefs.palette ?? [])
+  const [direction, setDirection] = useState('')
+  const [allStyles, setAllStyles] = useState(false)
+  const [tier, setTier] = useState<PromptTier>('standard')
+  const [count, setCount] = useState(2)
+  const [notes, setNotes] = useState('')
+  const [images, setImages] = useState<Array<{ file: File; url: string }>>([])
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<RunDetail | null>(null)
+  const key = useRef(crypto.randomUUID().replace(/-/g, ''))
+  const timer = useRef<number | null>(null)
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
+
+  // Reuse the last scan for this brand.
+  useEffect(() => {
+    latestSnapshot(brand.id)
+      .then((s) => setSnap(s))
+      .finally(() => setLoaded(true))
+  }, [brand.id])
+
+  // Apply the recommendation once, unless the agency already chose.
+  useEffect(() => {
+    const r = snap?.recommendation
+    if (!r) return
+    setIndustry((v) => v || r.industry)
+    setStyle((v) => v || r.style)
+    setSecondary((v) => v || r.secondary_style || '')
+    setPalette((v) => (v.length ? v : r.palette.map((p) => ({ hex: p.hex.toUpperCase(), role: p.role }))))
+  }, [snap?.recommendation])
+
+  const industries = (guides.data ?? []).filter((g) => g.kind === 'industry')
+  const styles = (guides.data ?? []).filter((g) => g.kind === 'style')
+  const fits = styles.filter((s) => s.tags.includes(industry))
+  const rest = styles.filter((s) => !s.tags.includes(industry))
+  const perConcept = settings.data?.tier_credits?.[tier] ?? { standard: 1, advanced: 2, premium: 5 }[tier]
+  const cost = perConcept * count
+  const enough = !credits.data || credits.data.unlimited || credits.data.monthly_left + credits.data.extra >= cost
+  const ready = snap && ['ready', 'partial', 'insufficient_data'].includes(snap.status)
+  const rec = snap?.recommendation
+
+  const pickedNames = useMemo(() => ({ industry: industries.find((g) => g.slug === industry)?.name, style: styles.find((g) => g.slug === style)?.name }), [industries, styles, industry, style])
+
+  async function write() {
+    if (!snap) return
+    setError(null)
+    setBusy(true)
+    setStep(4)
     try {
       const imagePaths: string[] = []
       for (const img of images) imagePaths.push(await uploadPromptImage(brand.workspace_id, brand.id, img.file))
-      const id = await startPromptRun({ brandId: brand.id, styleGuideId: styleId, websiteUrl: site.trim() || null, notes, imagePaths, tier })
+      const runId = await generateConcepts({ brandId: brand.id, brandName: brand.name, snapshotId: snap.id, tier, conceptCount: count, industry, style, secondaryStyle: secondary || null, palette, preservation, direction, notes, imagePaths, idempotencyKey: key.current })
       const started = Date.now()
       const poll = async () => {
-        const r = await getPromptRun(id).catch(() => null)
-        if (r) setProgress(r.run)
-        if (r?.run.status === 'done') {
-          setResult(r)
+        const all = await listRuns(brand.id).catch(() => [] as RunDetail[])
+        const r = all.find((x) => x.run.id === runId) ?? null
+        if (r) setProgress(r)
+        if (r && r.run.status !== 'running') {
           setBusy(false)
-          onDone?.(r)
+          setCreditTick((n) => n + 1)
+          key.current = crypto.randomUUID().replace(/-/g, '')
+          if (r.run.status === 'done') onDone?.(r)
+          else setError(r.run.error ?? 'No concept could be delivered. Your credits were returned.')
           return
         }
-        if (r?.run.status === 'failed') {
-          setError(r.run.error ?? 'The writer could not finish.')
-          setBusy(false)
-          return
-        }
-        if (Date.now() - started > 10 * 60_000) {
+        if (Date.now() - started > 9 * 60_000) await expireStalled({ runId })
+        if (Date.now() - started > 12 * 60_000) {
           setError('This is taking too long. Check the Prompts tab on the brand in a few minutes.')
           setBusy(false)
           return
@@ -181,19 +598,16 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not start the writer.')
       setBusy(false)
+      setStep(3)
     }
   }
 
-  const byIndustry = new Map<string, StyleGuideRow[]>()
-  for (const s of styles.data ?? []) byIndustry.set(s.industry, [...(byIndustry.get(s.industry) ?? []), s])
-  const picked = styles.data?.find((s) => s.id === styleId)
-
-  const back = step > 0 ? () => setStep(step - 1) : onBack
+  const back = step > 0 && step < 4 ? () => setStep(step - 1) : step === 0 ? onBack : undefined
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Steps at={step} />
+        <Steps at={Math.min(step, 3)} />
         {back && !busy && (
           <Button variant="ghost" size="sm" onClick={back}>
             <ArrowLeft size={14} /> Back
@@ -203,61 +617,165 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
 
       {step === 0 && (
         <div className="space-y-4">
-          <div>
-            <h3 className="text-base font-semibold">Pick a style for {brand.name}</h3>
-            <p className="text-sm text-ink-2">The style guide shapes the look. Your prompt guide and their website get added on top.</p>
-          </div>
-          {styles.data === null ? (
-            <Loader2 className="animate-spin text-ink-3" />
-          ) : (
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {[...byIndustry].map(([industry, list]) =>
-                list.map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => setStyleId(s.id)}
-                    aria-pressed={styleId === s.id}
-                    className={cn('rounded-sm border px-3 py-2.5 text-left hover:border-line-strong', styleId === s.id ? 'border-action bg-selected/50 ring-2 ring-action/20' : 'border-line bg-surface')}
-                  >
-                    <span className="block text-sm font-semibold">{industry}</span>
-                    <span className="block text-xs text-ink-2">{s.name}</span>
-                  </button>
-                )),
-              )}
-              <button
-                onClick={() => setStyleId(null)}
-                aria-pressed={styleId === null}
-                className={cn('rounded-sm border px-3 py-2.5 text-left hover:border-line-strong', styleId === null ? 'border-action bg-selected/50 ring-2 ring-action/20' : 'border-dashed border-line bg-surface')}
-              >
-                <span className="block text-sm font-semibold">Let the writer choose</span>
-                <span className="block text-xs text-ink-2">Picks a style from what they sell</span>
-              </button>
-            </div>
-          )}
+          {loaded ? <ScanStep brand={brand} snap={snap} onSnap={setSnap} /> : <Loader2 className="animate-spin text-ink-3" />}
           <div className="flex justify-end">
-            <Button onClick={() => setStep(1)}>Continue</Button>
+            <Button onClick={() => setStep(1)} disabled={!ready}>
+              Continue <ArrowRight size={16} />
+            </Button>
           </div>
         </div>
       )}
 
       {step === 1 && (
+        <div className="space-y-5">
+          {rec?.explanation_short && (
+            <p className="rounded-sm bg-selected/60 px-3 py-2 text-sm">
+              <strong className="font-semibold">Our pick:</strong> {rec.explanation_short} You can change anything here. Choices before writing are free.
+            </p>
+          )}
+          <section>
+            <h3 className="text-base font-semibold">Industry</h3>
+            <p className="mb-2 text-sm text-ink-2">What the site needs: pages, trust and actions.</p>
+            {guides.data === null ? (
+              <Loader2 className="animate-spin text-ink-3" />
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {industries.map((g) => (
+                  <GuideButton key={g.id} g={g} on={industry === g.slug} recommended={rec?.industry === g.slug} onPick={() => setIndustry(g.slug)} />
+                ))}
+              </div>
+            )}
+          </section>
+          <section>
+            <h3 className="text-base font-semibold">Style</h3>
+            <p className="mb-2 text-sm text-ink-2">How it looks. Styles are creative direction, not fixed templates. Each concept takes its own path within the style.</p>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {(allStyles ? [...fits, ...rest] : fits.length ? fits : styles).map((g) => (
+                <GuideButton key={g.id} g={g} tall on={style === g.slug} recommended={rec?.style === g.slug} onPick={() => setStyle(g.slug)} />
+              ))}
+            </div>
+            {fits.length > 0 && rest.length > 0 && (
+              <button type="button" onClick={() => setAllStyles(!allStyles)} className="mt-2 text-sm font-medium text-action">
+                {allStyles ? `Show only styles for ${pickedNames.industry}` : `Show all ${styles.length} styles`}
+              </button>
+            )}
+            <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-ink-2">Secondary influence (optional)</span>
+              <select value={secondary} onChange={(e) => setSecondary(e.target.value)} className="h-9 rounded-sm border border-line bg-surface px-2 text-sm">
+                <option value="">None</option>
+                {styles
+                  .filter((s) => s.slug !== style)
+                  .map((s) => (
+                    <option key={s.slug} value={s.slug}>
+                      {s.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </section>
+          <section className="grid gap-4 lg:grid-cols-2">
+            <div>
+              <h3 className="text-sm font-semibold">Their brand</h3>
+              <div className="mt-2">
+                <Segmented label="Brand preservation" value={preservation} onChange={setPreservation} options={[['preserve', 'Keep it'], ['evolve', 'Evolve it'], ['reimagine', 'Reimagine']]} />
+              </div>
+              <p className="mt-1.5 text-xs text-ink-2">{preservation === 'preserve' ? 'Logo, colors and recognizable cues stay.' : preservation === 'evolve' ? 'Logo and core colors stay. Everything else gets a refresh.' : 'A new look around the same logo and identity.'} The logo is never redrawn.</p>
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold">Palette</h3>
+              <ul className="mt-2 space-y-1.5">
+                {palette.map((p, i) => (
+                  <li key={i} className="flex items-center gap-2">
+                    <input type="color" aria-label={`Color ${i + 1}`} value={p.hex} onChange={(e) => setPalette(palette.map((x, j) => (j === i ? { ...x, hex: e.target.value.toUpperCase() } : x)))} className="h-8 w-10 cursor-pointer rounded-sm border border-line bg-surface" />
+                    <span className="w-20 font-mono text-xs">{p.hex}</span>
+                    <input aria-label={`Role for color ${i + 1}`} value={p.role} onChange={(e) => setPalette(palette.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))} className="h-8 min-w-0 flex-1 rounded-sm border border-line bg-surface px-2 text-sm" />
+                    {rec?.palette.find((r) => r.hex.toUpperCase() === p.hex)?.status === 'observed' && <span className="text-[11px] text-ink-3">On their site</span>}
+                    <button type="button" aria-label={`Remove color ${i + 1}`} onClick={() => setPalette(palette.filter((_, j) => j !== i))} className="grid size-7 place-items-center rounded-sm text-ink-3 hover:bg-hover">
+                      <X size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {palette.length < 8 && (
+                <button type="button" onClick={() => setPalette([...palette, { hex: '#4285F4', role: 'accent' }])} className="mt-1.5 text-sm font-medium text-action">
+                  Add a color
+                </button>
+              )}
+            </div>
+          </section>
+          <label className="block">
+            <span className="mb-1.5 block text-[13px] font-medium">Creative direction (optional)</span>
+            <input value={direction} onChange={(e) => setDirection(e.target.value)} maxLength={1500} placeholder="Lead with their storefront. Feel like a neighborhood institution." className="h-10 w-full rounded-sm border border-line bg-surface px-3 text-[15px] focus:border-action focus:outline-none" />
+          </label>
+          <div className="flex justify-end">
+            <Button onClick={() => setStep(2)} disabled={!industry || !style}>
+              Continue <ArrowRight size={16} />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-5">
+          <fieldset>
+            <legend className="mb-1 text-base font-semibold">How deep</legend>
+            <p className="mb-2 text-sm text-ink-2">Every tier gets the same design quality. Higher tiers write more of the pages.</p>
+            <div className="grid gap-2 md:grid-cols-3">
+              {TIER_INFO.map((t) => {
+                const per = settings.data?.tier_credits?.[t.id] ?? { standard: 1, advanced: 2, premium: 5 }[t.id]
+                return (
+                  <button key={t.id} type="button" onClick={() => setTier(t.id)} aria-pressed={tier === t.id} className={cn('flex flex-col gap-2 rounded-sm border px-3 py-3 text-left hover:border-line-strong', tier === t.id ? 'border-action ring-2 ring-action/25' : 'border-line bg-surface')}>
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold">{t.name}</span>
+                      <span className="rounded-full bg-app px-2 py-0.5 text-[11px] font-medium">
+                        {per} credit{per === 1 ? '' : 's'} per concept
+                      </span>
+                    </span>
+                    <CoverageMap tier={t.id} />
+                    <span className="text-xs font-medium">{t.size}</span>
+                    <span className="text-xs text-ink-2">{t.depth}</span>
+                    <span className="text-[11px] text-ink-3">{t.pages}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-ink-3">
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2.5 rounded-[2px] bg-[#E8F0FE]" /> Template
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2.5 rounded-[2px] bg-[#AECBFA]" /> Directed section by section
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="size-2.5 rounded-[2px] bg-action" /> Fully written
+              </span>
+            </p>
+          </fieldset>
+          <div>
+            <h3 className="text-base font-semibold">How many concepts</h3>
+            <p className="mb-2 text-sm text-ink-2">Each concept is its own complete prompt with a different design direction. Same facts, same pages.</p>
+            <Segmented label="Concepts" value={String(count) as '1' | '2' | '3'} onChange={(v) => setCount(Number(v))} options={[['1', '1 concept'], ['2', '2 concepts'], ['3', '3 concepts']]} />
+          </div>
+          <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <CreditLine credits={credits.data} cost={cost} />
+            <Button onClick={() => setStep(3)} disabled={!enough}>
+              Continue <ArrowRight size={16} />
+            </Button>
+          </Card>
+        </div>
+      )}
+
+      {step === 3 && (
         <div className="space-y-4">
           <div>
-            <h3 className="text-base font-semibold">Anything we should know?</h3>
-            <p className="text-sm text-ink-2">Style: {picked ? `${picked.industry}, ${picked.name}` : 'the writer chooses'}.</p>
-          </div>
-          <label className="block">
-            <span className="mb-1.5 block text-[13px] font-medium">Their current website</span>
-            <input value={site} onChange={(e) => setSite(e.target.value)} placeholder="theirbusiness.com (leave empty if they have none)" className="h-10 w-full rounded-sm border border-line bg-surface px-3 text-[15px] focus:border-action focus:outline-none" />
-          </label>
-          <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
-              <label htmlFor="pw-notes" className="text-[13px] font-medium">
-                Notes for this website (optional)
+              <label htmlFor="pw-notes" className="text-base font-semibold">
+                Anything you'd like us to consider?
               </label>
               <Dictate onText={(t) => setNotes((n) => (n ? `${n.trimEnd()} ${t}` : t).slice(0, 4000))} />
             </div>
-            <textarea id="pw-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} rows={4} placeholder="They want online booking. Use their blue. Mention 20 years in business." className="w-full rounded-sm border border-line bg-surface px-3 py-2 text-[15px] focus:border-action focus:outline-none" />
+            <p className="mb-2 text-sm text-ink-2">Optional. Goals, must-have pages, things to avoid.</p>
+            <textarea id="pw-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} rows={4} placeholder="They want online booking front and center. Their storefront photo is their best asset." className="w-full rounded-sm border border-line bg-surface px-3 py-2 text-[15px] focus:border-action focus:outline-none" />
           </div>
           <div>
             <span className="mb-1.5 block text-[13px] font-medium">Reference images (up to 3, optional)</span>
@@ -288,100 +806,97 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
                 </label>
               )}
             </div>
-            <p className="mt-1 text-xs text-ink-2">Screenshots of sites or designs you like. JPG, PNG or WebP, 4 MB each.</p>
+            <p className="mt-1 text-xs text-ink-2">Designs you like. We take mood and layout cues only.</p>
           </div>
-          <TierPicker value={tier} onChange={setTier} />
-          <div className="flex justify-end">
-            <Button onClick={write}>
-              <PenLine size={16} /> Write {PROMPT_TIERS.find((t) => t.id === tier)!.name} prompts A, B and C
-            </Button>
-          </div>
+          <Card className="space-y-2 px-4 py-3 text-sm">
+            <p>
+              <span className="text-ink-2">Writing:</span> {count} {TIER_INFO.find((t) => t.id === tier)!.name} concept{count > 1 ? 's' : ''}, {pickedNames.industry}, {pickedNames.style}
+              {secondary ? ` with ${styles.find((s) => s.slug === secondary)?.name}` : ''}.
+            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <CreditLine credits={credits.data} cost={cost} />
+              <Button onClick={write} disabled={!enough || busy}>
+                <PenLine size={16} /> Write {count} concept{count > 1 ? 's' : ''}
+              </Button>
+            </div>
+            <p className="text-[11px] text-ink-3">Credits are held when you start. Any concept we cannot deliver gives its credits back.</p>
+          </Card>
+          {error && <p role="alert" className="rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
         </div>
       )}
 
-      {step === 2 && (
+      {step === 4 && (
         <div className="space-y-4">
-          {busy && (
-            <Card className="flex items-center gap-3 px-5 py-4">
-              <Loader2 size={20} className="animate-spin text-action" />
-              <div>
-                <p className="text-sm font-medium">{runStage(progress)}</p>
-                <p className="text-xs text-ink-2">{PROMPT_TIERS.find((t) => t.id === tier)!.time}. You can leave this page. The prompts save to the brand.</p>
-              </div>
-            </Card>
-          )}
+          {busy && <RunProgress detail={progress} tier={tier} count={count} />}
           {error && (
             <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-sm bg-[#FCE8E6] px-4 py-3 text-sm text-red-ink">
               <span>{error}</span>
-              <Button size="sm" variant="secondary" onClick={write}>
-                <RotateCcw size={14} /> Try again
+              <Button size="sm" variant="secondary" onClick={() => setStep(3)}>
+                <RotateCcw size={14} /> Back
               </Button>
             </div>
           )}
-          {result && <PromptResults result={result} />}
         </div>
       )}
     </div>
   )
 }
 
-/** A short line on where a run is. */
-export function runStage(run: PromptRunRow | null) {
-  if (!run || run.status !== 'running') return 'Reading their website'
-  const done = run.parts_done ?? 0
-  const all = run.parts_expected ?? 3
-  if (!done) return 'Reading their website and planning three directions'
-  return `Writing the prompts: ${done} of ${all} parts done`
-}
+const runStages: Array<[string, string]> = [
+  ['strategy', 'Preparing website strategy'],
+  ['planning', 'Planning distinct concepts'],
+  ['writing', 'Writing and checking each concept'],
+]
 
-/** Standard, Advanced or Premium. Shows length, what each adds, and what it costs. */
-export function TierPicker({ value, onChange }: { value: PromptTier; onChange: (t: PromptTier) => void }) {
+/** Progress without private details: stages, then one line per concept. */
+export function RunProgress({ detail, tier, count }: { detail: RunDetail | null; tier?: PromptTier; count?: number }) {
+  const stage = detail?.run.stage ?? 'strategy'
+  const at = Math.max(0, runStages.findIndex(([k]) => k === stage))
+  const time = TIER_INFO.find((t) => t.id === (detail?.run.tier ?? tier))?.time
   return (
-    <fieldset>
-      <legend className="mb-1.5 block text-[13px] font-medium">Prompt length</legend>
-      <div className="grid gap-2 sm:grid-cols-3">
-        {PROMPT_TIERS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => onChange(t.id)}
-            aria-pressed={value === t.id}
-            className={cn('flex flex-col rounded-sm border px-3 py-2.5 text-left hover:border-line-strong', value === t.id ? 'border-action bg-selected/50 ring-2 ring-action/20' : 'border-line bg-surface')}
-          >
-            <span className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold">{t.name}</span>
-              <span className="text-[11px] text-ink-2">{t.units === 1 ? 'Counts as 1 run' : `Counts as ${t.units} runs`}</span>
-            </span>
-            <span className="mt-0.5 text-xs font-medium text-ink">{t.chars}</span>
-            <span className="mt-1 text-xs text-ink-2">{t.adds}</span>
-            <span className="mt-2 text-[11px] text-ink-3">About {t.cost} per run</span>
-          </button>
+    <Card className="space-y-3 px-5 py-4" aria-live="polite">
+      <ol className="space-y-1.5">
+        {runStages.map(([k, label], i) => (
+          <li key={k} className="flex items-center gap-2 text-sm">
+            {i < at ? <Check size={14} className="text-[#137333]" /> : i === at ? <Loader2 size={14} className="animate-spin text-action" /> : <span className="size-3.5 rounded-full border border-line" />}
+            <span className={cn(i > at && 'text-ink-3')}>{label}</span>
+          </li>
         ))}
-      </div>
-    </fieldset>
+      </ol>
+      {!!detail?.concepts.length && (
+        <ul className="grid gap-2 sm:grid-cols-3">
+          {detail.concepts.map((c) => (
+            <li key={c.id} className="rounded-sm border border-line px-3 py-2 text-sm">
+              <span className="flex items-center gap-2 font-medium">
+                <ConceptDot v={c.variant} /> {c.label}
+              </span>
+              <span className={cn('mt-1 block text-xs', c.status === 'failed' ? 'text-red-ink' : 'text-ink-2')}>{c.status === 'complete' ? 'Ready' : c.status === 'failed' ? (c.error ?? 'Could not finish') : c.status === 'validating' ? 'Checking quality and length' : 'Writing'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-xs text-ink-2">
+        {count ?? detail?.run.concept_count} concept{(count ?? detail?.run.concept_count) === 1 ? '' : 's'}. {time}. You can leave this page. Everything saves to the brand.
+      </p>
+    </Card>
   )
 }
 
-/** Past prompt runs for a brand, newest first. */
-export function PromptHistory({ brandId, tick }: { brandId: string; tick?: number }) {
-  const runs = useAsync(() => listBrandPromptRuns(brandId), [brandId, tick])
-  const done = (runs.data ?? []).filter((r) => r.prompts.length)
-  if (!done.length) return null
+export const conceptTone = { A: '#4285F4', B: '#FF6D01', C: '#9334E6' } as const
+export function ConceptDot({ v }: { v: 'A' | 'B' | 'C' }) {
   return (
-    <div className="space-y-4">
-      <h3 className="text-base font-semibold">All prompts for this brand</h3>
-      {done.map((r) => (
-        <details key={r.run.id} className="rounded-sm border border-line bg-surface">
-          <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
-            Written {timeAgo(r.run.created_at)} {r.run.site_url ? `from ${r.run.site_url}` : ''}
-          </summary>
-          <div className="border-t border-line p-4">
-            <PromptResults result={r} />
-          </div>
-        </details>
-      ))}
-    </div>
+    <span className="grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold text-white" style={{ background: conceptTone[v] }}>
+      {v}
+    </span>
   )
+}
+
+/** A short line on where an older run is. */
+export function runStage(run: { status: string; stage?: string; parts_done?: number; parts_expected?: number } | null) {
+  if (!run || run.status !== 'running') return 'Reading their website'
+  const s = runStages.find(([k]) => k === run.stage)
+  if (s) return s[1]
+  return `Writing: ${run.parts_done ?? 0} of ${run.parts_expected ?? 3} parts done`
 }
 
 type SpeechResultEvent = { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }

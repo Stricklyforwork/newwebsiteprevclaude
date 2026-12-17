@@ -1,7 +1,8 @@
 import { ExternalLink, KeyRound, Loader2 } from 'lucide-react'
 import { useParams } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
-import { getBrand, getStudioUrl, listBrandPromptRuns } from '../data/api'
+import { getBrand, getStudioUrl } from '../data/api'
+import { listRuns } from '../data/promptEngine'
 import { useAsync } from '../lib/useAsync'
 import { PromptReader, openStudio } from './PromptsTab'
 
@@ -12,7 +13,7 @@ import { PromptReader, openStudio } from './PromptsTab'
 export function PromptPanel() {
   const { brandId = '' } = useParams()
   const brand = useAsync(() => getBrand(brandId), [brandId])
-  const runs = useAsync(() => listBrandPromptRuns(brandId), [brandId])
+  const runs = useAsync(() => listRuns(brandId), [brandId])
   const studio = useAsync(() => getStudioUrl(brandId).then((url) => ({ url })), [brandId])
   const url = studio.data?.url
   const ready = (runs.data ?? []).some((r) => r.prompts.length)
