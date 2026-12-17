@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
   }
   const slug = String(form.get('slug') ?? '')
   const files = form.getAll('file').filter((f): f is File => f instanceof File).slice(0, MAX_FILES)
-  if (!/^[a-z0-9]{8,40}$/.test(slug) || files.length === 0) return json({ error: 'Missing link or image' }, 400)
+  if (!/^[a-z0-9-]{8,60}$/.test(slug) || files.length === 0) return json({ error: 'Missing link or image' }, 400)
 
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
   const { data: preview } = await db.from('previews').select('id, workspace_id').eq('share_slug', slug).eq('status', 'published').maybeSingle()
