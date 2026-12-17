@@ -5,6 +5,7 @@ import { billingSuffix, money } from '../lib/money'
 import { videoSource, type Landing as LandingDoc, type Theme } from './model'
 import type { Sent, StageResponse } from './Stage'
 import { priceSummary } from '../lib/pricing'
+import { PricingPage, type PayMode } from './PricingPage'
 import type { Branding, Who } from './Viewer'
 
 const palettes: { name: string; colors: string[] }[] = [
@@ -57,14 +58,22 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
   const [note, setNote] = useState('')
   const [done, setDone] = useState(false)
   const [sheet, setSheet] = useState(false)
+  const packages = landing.packages ?? []
+  const [pkg, setPkg] = useState<string | null>(() => (packages.find((p) => p.best) ?? packages[0])?.id ?? null)
+  const [pay, setPay] = useState<PayMode>('full')
 
   const step = steps[Math.min(at, steps.length - 1)]
   const accent = theme.accent
   const place = landing.videoPlace ?? 'welcome'
   const vsrc = place === 'welcome' || place === 'both' ? videoSource(landing.videoUrl) : null
   const video = vsrc?.kind === 'iframe' ? vsrc.src : null
+  const pack = packages.find((p) => p.id === pkg)
   const items = [
-    ...(landing.basePrice > 0 || landing.baseLabel ? [{ id: 'base', name: landing.baseLabel || 'Website design', price: landing.basePrice, billing: 'one_time' as const }] : []),
+    ...(pack
+      ? [{ id: 'base', name: `${landing.baseLabel || 'Website design'}: ${pack.name}`, price: pack.price, listPrice: pack.listPrice, billing: 'one_time' as const }]
+      : landing.basePrice > 0 || landing.baseLabel
+        ? [{ id: 'base', name: landing.baseLabel || 'Website design', price: landing.basePrice, listPrice: landing.listPrice, billing: 'one_time' as const }]
+        : []),
     ...landing.addons.filter((a) => chosen.includes(a.id)),
   ]
   const prices = priceSummary(items)
@@ -92,7 +101,14 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
       kind: 'quote',
       componentId: 'landing-order',
       componentName: 'Landing page order',
-      data: { total: money(oneTime) + (monthly ? ` + ${money(monthly)}/mo` : '') + (yearly ? ` + ${money(yearly)}/yr` : ''), items: items.map((i) => i.name).join(', '), ...(picked ? { design: picked } : {}), ...(note.trim() ? { message: note.trim() } : {}) },
+      data: {
+        total: money(oneTime) + (monthly ? ` + ${money(monthly)}/mo` : '') + (yearly ? ` + ${money(yearly)}/yr` : ''),
+        items: items.map((i) => i.name).join(', '),
+        ...(landing.depositPct ? { payment: pay === 'part' ? `Pay ${landing.depositPct}% now` : 'Pay in full' } : {}),
+        ...((landing.terms ?? []).some((t) => t.trim()) ? { agreement: `Signed by ${name.trim()} on ${new Date().toLocaleDateString()}` } : {}),
+        ...(picked ? { design: picked } : {}),
+        ...(note.trim() ? { message: note.trim() } : {}),
+      },
       name: name.trim(),
       email: email.trim(),
     })
@@ -149,7 +165,6 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
       {label}
     </button>
   )
-  const field = 'block h-11 w-full rounded-lg border border-[#DADCE0] bg-white px-3 text-sm text-[#202124] outline-none focus:border-[#1A73E8]'
 
   if (!done && step.id === 'intro') {
     const rest = steps.slice(1)
@@ -291,7 +306,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
       </nav>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto grid max-w-5xl gap-6 px-4 py-6 lg:grid-cols-[1fr_300px] lg:py-10">
+        <div className={cn('mx-auto grid max-w-5xl gap-6 px-4 py-6 lg:py-10', (done || step.id !== 'review') && 'lg:grid-cols-[1fr_300px]')}>
           <main className="min-w-0">
             {done ? (
               <div className="rounded-2xl bg-white p-8 text-center shadow-[0_1px_3px_rgba(60,64,67,0.15)]">
@@ -421,18 +436,29 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
                 </ul>
               </div>
             ) : (
-              <form onSubmit={accept}>
-                <h2 className="text-2xl font-bold">Review and confirm</h2>
-                <p className="mt-2 text-sm text-[#5F6368]">Check your summary, then tell us who you are. No payment is taken here.</p>
-                <div className="mt-4 rounded-2xl bg-white p-4 shadow-[0_1px_3px_rgba(60,64,67,0.15)] lg:hidden">{receipt}</div>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Your name" className={field} />
-                  <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" className={field} />
-                </div>
-                <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="Anything else we should know? (optional)" aria-label="Note" className={cn(field, 'mt-3 h-auto py-2')} />
-                <div className="mt-4">{primary(sending ? 'Sending…' : <>{landing.acceptLabel || 'Accept and continue'} <Check size={16} /></>, undefined, 'submit')}</div>
-                {failed && <p className="mt-2 text-[13px] text-[#B3261E]">Not sent. Check your connection and try again.</p>}
-              </form>
+              <PricingPage
+                landing={landing}
+                brandName={brandName}
+                accent={accent}
+                lines={items}
+                prices={prices}
+                picked={picked}
+                pkg={pkg}
+                onPkg={setPkg}
+                chosen={chosen}
+                onToggleAddon={toggle}
+                pay={pay}
+                onPay={setPay}
+                name={name}
+                email={email}
+                note={note}
+                onName={setName}
+                onEmail={setEmail}
+                onNote={setNote}
+                sending={sending}
+                failed={failed}
+                onSubmit={accept}
+              />
             )}
 
             {!done && step.id !== 'intro' && (
@@ -445,7 +471,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
             )}
           </main>
 
-          <aside className="hidden lg:block">
+          <aside className={cn('hidden', (done || step.id !== 'review') && 'lg:block')}>
             <div className="sticky top-0 rounded-2xl bg-white p-5 shadow-[0_1px_3px_rgba(60,64,67,0.15)]">{receipt}</div>
           </aside>
         </div>
