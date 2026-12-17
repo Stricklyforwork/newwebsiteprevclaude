@@ -104,6 +104,36 @@ function ContentTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Cont
   const has = (key: keyof Content) => key in k
   return (
     <>
+      {c.archetype === 'countdown' && (
+        <Section title="CLOCK DESIGN">
+          <div className="grid grid-cols-3 gap-1.5">
+            {([['tiles', 'Tiles'], ['ring', 'Ring clock'], ['bar', 'Color bar']] as const).map(([v, l]) => {
+              const on = (k.countdownStyle ?? 'tiles') === v
+              return (
+                <button key={v} onClick={() => set({ countdownStyle: v })} aria-pressed={on} className={cn('rounded-md border p-1 text-[11px] font-medium', on ? 'border-action ring-2 ring-action/20 text-action' : 'border-line text-ink-2 hover:border-line-strong')}>
+                  <span className="grid h-14 place-items-center rounded-sm bg-[#F6F7F9]">
+                    {v === 'tiles' ? (
+                      <span className="flex gap-0.5">
+                        {['12', '45', '09'].map((n) => (
+                          <span key={n} className="rounded-[3px] border border-[#E4E7EC] border-b-2 border-b-[#34A853] bg-white px-1 text-[11px] font-bold text-ink tabular-nums">{n}</span>
+                        ))}
+                      </span>
+                    ) : v === 'ring' ? (
+                      <span className="grid size-10 place-items-center rounded-full text-[9px] font-bold text-ink" style={{ background: 'conic-gradient(#34A853 0 250deg, #E4E7EC 0)', WebkitMask: 'radial-gradient(circle, transparent 13px, #000 14px)' }} />
+                    ) : (
+                      <span className="block h-2.5 w-16 overflow-hidden rounded-full bg-[#E4E7EC]">
+                        <span className="nwp-stripes block h-full w-2/3 rounded-full bg-[#FBBC04]" />
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-1 block">{l}</span>
+                </button>
+              )
+            })}
+          </div>
+          <p className="text-xs text-ink-2">Colors shift from green to red as time runs out.</p>
+        </Section>
+      )}
       {has('brandText') && <Text label="Brand text" value={k.brandText} onChange={(v) => set({ brandText: v })} />}
       {has('heading') && <Text label="Heading" value={k.heading} onChange={(v) => set({ heading: v })} />}
       {has('body') && <Area label="Description" value={k.body} onChange={(v) => set({ body: v })} />}

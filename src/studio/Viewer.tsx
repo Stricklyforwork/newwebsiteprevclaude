@@ -254,7 +254,11 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       )}
       {doc.landing.enabled && (
         <div className={cn('h-full', screen !== 'landing' && 'hidden')}>
-          <Landing landing={doc.landing} theme={doc.theme} brandName={brandName} branding={branding} who={who} designCount={designs.length} picked={pickedLabel} onOpenSite={() => setScreen('site')} onResponse={onResponse} />
+          <Landing landing={doc.landing} theme={doc.theme} brandName={brandName} branding={branding} who={who} designCount={designs.length} picked={pickedLabel}
+            onOpenSite={() => setScreen('site')}
+            onResponse={onResponse}
+            peek={DEMO_MODE ? <MockSite name={brandName} /> : <iframe src={websiteUrl} title="Website preview" tabIndex={-1} loading="lazy" className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin" />}
+          />
         </div>
       )}
     <div className={cn('flex h-full', screen !== 'site' && 'hidden', vertical ? (bar.position === 'right' ? 'flex-row-reverse' : 'flex-row') : bar.position === 'bottom' ? 'flex-col-reverse' : 'flex-col')}>

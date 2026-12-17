@@ -103,7 +103,7 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
     <div className="absolute" style={{ zIndex: 40, [side]: 16, bottom, fontFamily: doc.theme.font }} data-hub>
       {showPanel && (
         <div
-          className={cn('absolute bottom-[calc(100%+10px)] flex max-h-[min(70vh,520px)] w-[min(340px,calc(100vw-32px))] flex-col overflow-hidden shadow-[0_1px_2px_rgb(16_24_40/.06),0_24px_56px_-16px_rgb(16_24_40/.38)]', !design && 'nwp-anim-pop', side === 'left' ? 'left-0' : 'right-0', design && 'pointer-events-none')}
+          className={cn('absolute bottom-[calc(100%+10px)] flex max-h-[min(calc(100cqh-110px),520px)] w-[min(340px,calc(100cqw-32px))] flex-col overflow-hidden shadow-[0_1px_2px_rgb(16_24_40/.06),0_24px_56px_-16px_rgb(16_24_40/.38)]', !design && 'nwp-anim-pop', side === 'left' ? 'left-0' : 'right-0', design && 'pointer-events-none')}
           style={{ background: bg, color: text, border: `1px solid ${line}`, borderRadius: Math.min(doc.theme.radius + 4, 20), transformOrigin: side === 'left' ? 'bottom left' : 'bottom right' }}
           role="dialog"
           aria-label={hub.label}
@@ -170,9 +170,10 @@ export function HubWidget({ doc, items, live, design, selected, lifted, onSelect
           setView(null)
         }}
         aria-expanded={showPanel}
-        className={cn('flex items-center gap-2 px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.25)] transition-transform hover:scale-[1.03]', design && 'outline-offset-2', design && (selected ? 'outline-2 outline-action' : 'outline-dashed hover:outline-2 hover:outline-action/50'))}
+        className={cn('relative flex items-center gap-2 px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.25)] transition-transform hover:scale-[1.03]', design && 'outline-offset-4', design && (selected ? 'outline-2 outline-action' : 'hover:outline-2 hover:outline-action/50'))}
         style={{ background: accent, borderRadius: 999 }}
       >
+        {hub.ring && hub.ring !== 'none' && <span aria-hidden className={cn('nwp-racetrack', hub.ring === 'fast' && 'nwp-racetrack-fast')} />}
         <SquareArrowRight size={16} /> {hub.label || 'Next step'}
       </button>
     </div>

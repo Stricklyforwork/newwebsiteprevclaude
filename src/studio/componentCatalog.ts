@@ -6,7 +6,7 @@ export type Group = { id: string; emoji: string; label: string; note: string; ty
 
 export const groups: Group[] = [
   { id: 'welcome', emoji: '👋', label: 'Welcome', note: 'Say hello and set the scene.', types: ['modal', 'videointro', 'announcement', 'floatcard'] },
-  { id: 'urgency', emoji: '⏳', label: 'Urgency offers', note: 'Reward a quick yes.', types: ['countdown', 'discount'] },
+  { id: 'urgency', emoji: '⏳', label: 'Urgency offers', note: 'Reward a quick yes.', types: ['countdown', 'countdownring', 'countdownbar', 'discount'] },
   { id: 'games', emoji: '🎁', label: 'Games', note: 'One game per preview.', types: ['spinwheel', 'scratch', 'mystery'] },
   { id: 'pricing', emoji: '💳', label: 'Plans and pricing', note: 'Packages, quotes and a live receipt.', types: ['packages', 'comparison', 'calculator', 'services', 'receipt', 'purchase', 'pricingbtn'] },
   { id: 'talk', emoji: '💬', label: 'Talk to us', note: 'Chat, calls and booking.', types: ['chat', 'calendar', 'sms', 'videocall', 'cta'] },

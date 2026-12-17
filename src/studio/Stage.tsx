@@ -110,7 +110,7 @@ export function Stage(props: Props) {
     <div
       ref={stage}
       data-stage=""
-      className="relative size-full overflow-hidden"
+      className="relative size-full overflow-hidden [container-type:size]"
       onMouseLeave={(e) => {
         const r = stage.current?.getBoundingClientRect()
         if (live && r && e.clientY <= r.top + 10) exitIntent()

@@ -1,10 +1,11 @@
-import { ArrowDown, ArrowUp, BookmarkPlus, Copy, Eye, EyeOff, Layers as LayersIcon, Lock, Monitor, Palette, Plus, Search, Smartphone, Tablet, Trash2, Unlock } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookmarkPlus, ChevronDown, Copy, Eye, EyeOff, Layers as LayersIcon, Lock, Monitor, Palette, Plus, Search, Smartphone, Tablet, Trash2, Unlock } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { deleteSaved, listSaved, saveSaved, type Saved } from '../data/api'
 import { savedKindOf } from '../pages/SavedLibrary'
 import { Tooltip } from '../components/ui/Tooltip'
 import { cn } from '../lib/cn'
+import { readPref, writePref } from '../lib/storage'
 import { gameArchetypes, groups } from './componentCatalog'
 import { WidgetBody, look } from './render/Widgets'
 import { DRAG_TYPE } from './Stage'
@@ -31,6 +32,12 @@ export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
   const [tab, setTab] = useState<LibraryTab>('components')
   const [q, setQ] = useState('')
   const [only, setOnly] = useState<string | null>(null)
+  const [closed, setClosedState] = useState<string[]>(() => readPref('studio.closedGroups', [] as string[]))
+  const setClosed = (next: string[]) => {
+    setClosedState(next)
+    writePref('studio.closedGroups', next)
+  }
+  const toggleGroup = (id: string) => setClosed(closed.includes(id) ? closed.filter((x) => x !== id) : [...closed, id])
   const count = api.doc.components.length
   const hasGame = api.doc.components.some((c) => gameArchetypes.has(c.archetype))
   const needle = q.trim().toLowerCase()
@@ -38,6 +45,8 @@ export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
     .filter((g) => !only || g.id === only)
     .map((g) => ({ g, items: g.types.map((t) => byType.get(t)!).filter((i) => i && (!needle || i.label.toLowerCase().includes(needle) || g.label.toLowerCase().includes(needle))) }))
     .filter((x) => x.items.length)
+  /** Searching or picking one group always shows its items. */
+  const isClosed = (id: string) => !needle && !only && closed.includes(id)
 
   return (
     <aside aria-label="Components" className="hidden w-[300px] shrink-0 flex-col border-r border-line bg-surface md:flex">
@@ -72,7 +81,7 @@ export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
               <Search size={15} className="text-ink-3" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search components" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" />
             </label>
-            <div className="-mx-3 flex gap-1 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none]">
+            <div className="flex flex-wrap gap-1">
               <GroupChip on={!only} onClick={() => setOnly(null)}>All</GroupChip>
               {groups.map((g) => (
                 <GroupChip key={g.id} on={only === g.id} onClick={() => setOnly(only === g.id ? null : g.id)} title={g.label}>
@@ -84,19 +93,36 @@ export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
               </GroupChip>
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          <div className="min-h-0 flex-1 overflow-y-auto p-3 pt-2">
+            {!only && !needle && (
+              <div className="mb-1 flex justify-end">
+                <button onClick={() => setClosed(closed.length >= groups.length ? [] : groups.map((g) => g.id))} className="rounded-sm px-1.5 py-0.5 text-[12px] font-medium text-action hover:bg-selected/50">
+                  {closed.length >= groups.length ? 'Expand all' : 'Collapse all'}
+                </button>
+              </div>
+            )}
             {only === 'saved' ? (
               <SavedPanel api={api} onAdd={onAdd} workspaceId={workspaceId} />
             ) : shownGroups.length === 0 ? (
               <p className="px-1 py-6 text-center text-sm text-ink-2">Nothing matches "{q}".</p>
             ) : (
               shownGroups.map(({ g, items }) => (
-                <section key={g.id} className="mb-5">
-                  <h3 className="flex items-center gap-1.5 px-0.5 text-[13px] font-semibold text-ink">
-                    <span aria-hidden>{g.emoji}</span> {g.label}
-                  </h3>
-                  <p className="px-0.5 text-[11px] text-ink-2">{g.note}</p>
-                  <ul className="mt-2 grid grid-cols-2 gap-2">
+                <section key={g.id} className="mb-2">
+                  <button
+                    onClick={() => toggleGroup(g.id)}
+                    aria-expanded={!isClosed(g.id)}
+                    className="sticky top-0 z-10 -mx-1 flex w-[calc(100%+8px)] items-center gap-2 rounded-md bg-surface px-1.5 py-1.5 text-left hover:bg-hover"
+                  >
+                    <span className="grid size-7 shrink-0 place-items-center rounded-md bg-app text-[15px]" aria-hidden>{g.emoji}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-semibold text-ink">{g.label}</span>
+                      <span className="block truncate text-[11px] text-ink-2">{g.note}</span>
+                    </span>
+                    <span className="rounded-full bg-app px-1.5 text-[11px] font-semibold text-ink-2">{items.length}</span>
+                    <ChevronDown size={15} className={cn('shrink-0 text-ink-3 transition-transform', isClosed(g.id) && '-rotate-90')} />
+                  </button>
+                  {!isClosed(g.id) && (
+                  <ul className="mt-1.5 mb-3 grid grid-cols-2 gap-2">
                     {items.map((item) => {
                       const blocked = gameArchetypes.has(item.archetype) && hasGame
                       return (
@@ -126,6 +152,7 @@ export function Library({ api, onAdd, onDragState, workspaceId }: Props) {
                       )
                     })}
                   </ul>
+                  )}
                 </section>
               ))
             )}
