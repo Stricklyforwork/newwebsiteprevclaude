@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, FolderKanban, Globe, Mail, MessageSquareText, Plus, Tag, Users } from 'lucide-react'
+import { ArrowLeft, Check, RotateCcw, Trash2, FolderKanban, Globe, Mail, MessageSquareText, Plus, Tag, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PromptsTab } from '../prompts/PromptsTab'
@@ -13,7 +13,7 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
-import { canUseVault, getBrand, getStats, listContacts, listProjects, listResponses, updateBrand, type PreviewStats } from '../data/api'
+import { restoreFromTrash, canUseVault, getBrand, getStats, listContacts, listProjects, listResponses, updateBrand, type PreviewStats } from '../data/api'
 import type { BrandRow } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
@@ -21,13 +21,14 @@ import { Page } from '../layout/PageHeader'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { ContactList } from './Contacts'
 import { ProjectTable } from './Projects'
+import { BrandMenu } from './Brands'
 
 const tabs = ['Overview', 'Projects', 'Prompts', 'Contacts', 'Feedback', 'Chat', 'Activity', 'Brand kit', 'Vault'] as const
 type Tab = (typeof tabs)[number]
 
 export function BrandDetail() {
   const { brandId = '' } = useParams()
-  const { current, isPlatformAdmin } = useWorkspace()
+  const { current, isPlatformAdmin, canDelete } = useWorkspace()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const vault = useAsync(() => (current ? canUseVault(current.id) : Promise.resolve(false)), [current?.id])
@@ -103,6 +104,17 @@ export function BrandDetail() {
       <Link to="/brands" className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink">
         <ArrowLeft size={16} /> Brands
       </Link>
+      {b.deleted_at && (
+        <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-[#F9DEDC] bg-[#FCE8E6] px-4 py-3 text-sm text-red-ink">
+          <Trash2 size={16} />
+          <span className="flex-1">This brand is in Trash. Its share links are off for customers.</span>
+          {canDelete && (
+            <Button size="sm" variant="secondary" onClick={() => restoreFromTrash('brand', b.id).then(() => { brand.reload(); projects.reload() }, () => {})}>
+              <RotateCcw size={14} /> Restore
+            </Button>
+          )}
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-4">
         <SiteIcon src={b.logo_url ?? favicon} name={b.name} size={56} />
         <div className="min-w-0 flex-1">
@@ -127,6 +139,7 @@ export function BrandDetail() {
         <Button onClick={newProject}>
           <Plus size={18} /> New Project
         </Button>
+        <BrandMenu brand={b} onChanged={brand.reload} onTrashed={() => navigate('/brands')} />
       </div>
 
       <div role="tablist" aria-label="Brand sections" className="mt-6 flex gap-1 overflow-x-auto border-b border-line">
@@ -153,7 +166,7 @@ export function BrandDetail() {
           <div className="grid gap-6 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)]">
             <Card className="overflow-hidden">
               <SectionHead title="Projects" count={projects.data?.length} />
-              {projects.data === null ? <Skeleton className="m-5 h-24" /> : projects.data.length ? <ProjectTable projects={projects.data} stats={stats.data ?? undefined} /> : projectEmpty}
+              {projects.data === null ? <Skeleton className="m-5 h-24" /> : projects.data.length ? <ProjectTable projects={projects.data} stats={stats.data ?? undefined} onChanged={projects.reload} /> : projectEmpty}
             </Card>
             <Card className="overflow-hidden">
               <SectionHead title="Contacts" count={contacts.data?.length} action={<button onClick={() => setContactOpen(true)} className="text-sm font-medium text-action hover:underline">Add</button>} />
@@ -172,7 +185,7 @@ export function BrandDetail() {
                 </Button>
               </div>
             </div>
-            <Card className="overflow-hidden">{projects.data === null ? <Skeleton className="m-5 h-24" /> : projects.data.length ? <ProjectTable projects={projects.data} stats={stats.data ?? undefined} /> : projectEmpty}</Card>
+            <Card className="overflow-hidden">{projects.data === null ? <Skeleton className="m-5 h-24" /> : projects.data.length ? <ProjectTable projects={projects.data} stats={stats.data ?? undefined} onChanged={projects.reload} /> : projectEmpty}</Card>
           </div>
         )}
         {tab === 'Contacts' && (

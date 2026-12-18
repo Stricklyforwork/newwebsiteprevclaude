@@ -4,6 +4,7 @@
  */
 import { priceSummary } from '../lib/pricing'
 import type { BrandRow, ContactRow, EmailRow, Json, PreviewRow, ProductRow, ProjectRow, ProposalItem, ProposalRow, ProposalStatus, ResponseKind, ResponseRow, PresenceRow, SavedComponentRow, SavedKind, TaskRow, WorkspaceRow } from '../lib/database.types'
+import type { TrashKind, TrashRow, WorkspaceRole } from '../lib/database.types'
 import type { AdminAgencyRow, BillingStatus, AgencyPlan, BrandPromptRow, FoundationRow, PromptRunRow, PromptTier, StyleGuideRow } from '../lib/database.types'
 import type { AdminBuildRow, BrandLoginRow, BuildRequestRow, BuildStatus, VaultViewRow } from '../lib/database.types'
 import { emptyDoc } from '../studio/model'
@@ -49,9 +50,9 @@ function fail(error: { message: string } | null) {
 export async function listBrands(workspaceId: string): Promise<BrandRow[]> {
   if (!supabase) {
     await wait()
-    return demo.brands.filter((b) => b.workspace_id === workspaceId)
+    return demo.brands.filter((b) => b.workspace_id === workspaceId && !b.deleted_at)
   }
-  const { data, error } = await supabase.from('brands').select('*').eq('workspace_id', workspaceId).order('created_at', { ascending: false })
+  const { data, error } = await supabase.from('brands').select('*').eq('workspace_id', workspaceId).is('deleted_at', null).order('created_at', { ascending: false })
   fail(error)
   return data ?? []
 }
@@ -165,22 +166,23 @@ export async function listProjects(workspaceId: string, brandId?: string): Promi
   if (!supabase) {
     await wait()
     return demo.projects
-      .filter((p) => p.workspace_id === workspaceId && (!brandId || p.brand_id === brandId))
+      .filter((p) => p.workspace_id === workspaceId && !p.deleted_at && (!brandId || p.brand_id === brandId))
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map((p) => {
         const b = demo.brands.find((x) => x.id === p.brand_id)
-        return { ...p, brand: b ? { id: b.id, name: b.name, primary_color: b.primary_color } : null, previews: demo.previews.filter((v) => v.project_id === p.id) }
+        return { ...p, brand: b ? { id: b.id, name: b.name, primary_color: b.primary_color } : null, previews: demo.previews.filter((v) => v.project_id === p.id && !v.deleted_at) }
       })
   }
   let q = supabase
     .from('projects')
     .select('*, brand:brands(id, name, primary_color), previews(*)')
     .eq('workspace_id', workspaceId)
+    .is('deleted_at', null)
     .order('created_at', { ascending: false })
   if (brandId) q = q.eq('brand_id', brandId)
   const { data, error } = await q
   fail(error)
-  return (data ?? []) as unknown as ProjectSummary[]
+  return ((data ?? []) as unknown as ProjectSummary[]).map((p) => ({ ...p, previews: p.previews.filter((v) => !v.deleted_at) }))
 }
 
 export type PreviewDetail = PreviewRow & { project: ProjectRow & { brand: BrandRow } }
@@ -674,14 +676,128 @@ export async function deleteEmail(id: string) {
   fail(error)
 }
 
-export async function deleteProject(id: string) {
+/* ---------- Trash, restore and duplicate ---------- */
+
+/**
+ * Moves an item to Trash with everything under it. Owners and managers only.
+ * A trashed preview's link stops working until it is restored.
+ */
+export async function moveToTrash(kind: TrashKind, id: string) {
   if (!supabase) {
-    demo.projects = demo.projects.filter((x) => x.id !== id)
-    demo.previews = demo.previews.filter((x) => x.project_id !== id)
+    const at = nowIso()
+    const stamp = <T extends { deleted_at?: string | null }>(rows: T[], pick: (r: T) => boolean) => rows.forEach((r) => pick(r) && !r.deleted_at && (r.deleted_at = at))
+    if (kind === 'agency') {
+      stamp(demoWorkspaces, (w) => w.id === id)
+      stamp(demo.brands, (b) => b.workspace_id === id)
+      stamp(demo.projects, (p) => p.workspace_id === id)
+      stamp(demo.previews, (v) => v.workspace_id === id)
+    } else if (kind === 'brand') {
+      stamp(demo.brands, (b) => b.id === id)
+      const projects = new Set(demo.projects.filter((p) => p.brand_id === id && !p.deleted_at).map((p) => p.id))
+      stamp(demo.projects, (p) => projects.has(p.id))
+      stamp(demo.previews, (v) => projects.has(v.project_id))
+    } else if (kind === 'project') {
+      stamp(demo.projects, (p) => p.id === id)
+      stamp(demo.previews, (v) => v.project_id === id)
+    } else stamp(demo.previews, (v) => v.id === id)
     return
   }
-  const { error } = await supabase.from('projects').delete().eq('id', id)
+  const { error } = await supabase.rpc('move_to_trash', { p_kind: kind, p_id: id })
   fail(error)
+}
+
+export async function restoreFromTrash(kind: TrashKind, id: string) {
+  if (!supabase) {
+    const all = [...demoWorkspaces, ...demo.brands, ...demo.projects, ...demo.previews] as { id: string; deleted_at?: string | null }[]
+    const at = all.find((r) => r.id === id)?.deleted_at
+    if (!at) return
+    const scope = (r: { id: string; workspace_id?: string; brand_id?: string; project_id?: string }) =>
+      r.id === id || (kind === 'agency' && r.workspace_id === id) || (kind === 'brand' && (r.brand_id === id || demo.projects.some((p) => p.brand_id === id && p.id === r.project_id))) || (kind === 'project' && r.project_id === id)
+    ;(all as (typeof all[number] & { workspace_id?: string })[]).forEach((r) => r.deleted_at === at && scope(r) && (r.deleted_at = null))
+    return
+  }
+  const { error } = await supabase.rpc('restore_from_trash', { p_kind: kind, p_id: id })
+  fail(error)
+}
+
+/** Deletes an item in Trash for good. Platform admins only. */
+export async function purgeFromTrash(kind: TrashKind, id: string) {
+  if (!supabase) {
+    if (kind === 'agency') demoWorkspaces.splice(demoWorkspaces.findIndex((w) => w.id === id), 1)
+    demo.brands = demo.brands.filter((b) => !(b.id === id || (kind === 'agency' && b.workspace_id === id)))
+    demo.projects = demo.projects.filter((p) => !(p.id === id || (kind === 'brand' && p.brand_id === id) || (kind === 'agency' && p.workspace_id === id)))
+    demo.previews = demo.previews.filter((v) => v.id !== id && demo.projects.some((p) => p.id === v.project_id))
+    return
+  }
+  const { error } = await supabase.rpc('purge_from_trash', { p_kind: kind, p_id: id })
+  fail(error)
+}
+
+/** What is in Trash. With no agency, a platform admin sees every agency's Trash. */
+export async function listTrash(workspaceId: string | null): Promise<TrashRow[]> {
+  if (!supabase) {
+    await wait()
+    const ws = (id: string) => demoWorkspaces.find((w) => w.id === id)?.name ?? ''
+    const rows: TrashRow[] = []
+    if (!workspaceId) demoWorkspaces.filter((w) => w.deleted_at).forEach((w) => rows.push({ kind: 'agency', id: w.id, workspace_id: w.id, agency_name: w.name, name: w.name, detail: `${demo.brands.filter((b) => b.workspace_id === w.id && b.deleted_at === w.deleted_at).length} brands`, deleted_at: w.deleted_at!, deleted_by_name: 'You', items: demo.projects.filter((p) => p.workspace_id === w.id && p.deleted_at === w.deleted_at).length }))
+    const live = (wsId: string) => !demoWorkspaces.find((w) => w.id === wsId)?.deleted_at && (!workspaceId || wsId === workspaceId)
+    demo.brands.filter((b) => b.deleted_at && live(b.workspace_id)).forEach((b) => rows.push({ kind: 'brand', id: b.id, workspace_id: b.workspace_id, agency_name: ws(b.workspace_id), name: b.name, detail: b.website_url ?? '', deleted_at: b.deleted_at!, deleted_by_name: 'You', items: demo.projects.filter((p) => p.brand_id === b.id && p.deleted_at === b.deleted_at).length }))
+    demo.projects
+      .filter((p) => p.deleted_at && live(p.workspace_id) && demo.brands.find((b) => b.id === p.brand_id)?.deleted_at !== p.deleted_at)
+      .forEach((p) => rows.push({ kind: 'project', id: p.id, workspace_id: p.workspace_id, agency_name: ws(p.workspace_id), name: p.name, detail: demo.brands.find((b) => b.id === p.brand_id)?.name ?? '', deleted_at: p.deleted_at!, deleted_by_name: 'You', items: demo.previews.filter((v) => v.project_id === p.id && v.deleted_at === p.deleted_at).length }))
+    return rows.sort((a, b) => b.deleted_at.localeCompare(a.deleted_at))
+  }
+  const { data, error } = await supabase.rpc('list_trash', { p_workspace_id: workspaceId })
+  fail(error)
+  return data ?? []
+}
+
+/**
+ * Copies a project and its previews: Studio design, offers and pricing. Leaves out
+ * customer activity. The copy starts as a draft with its share link off.
+ * A target brand in another agency works for platform admins only.
+ */
+export async function duplicateProject(projectId: string, targetBrandId?: string | null, name?: string | null): Promise<string> {
+  if (!supabase) {
+    const src = demo.projects.find((p) => p.id === projectId)
+    if (!src) throw new Error('Project not found')
+    const brandId = targetBrandId ?? src.brand_id
+    const brand = demo.brands.find((b) => b.id === brandId)!
+    const copy: ProjectRow = { ...src, id: crypto.randomUUID(), brand_id: brandId, workspace_id: brand.workspace_id, name: name?.trim() || (brandId === src.brand_id ? `${src.name} (copy)` : src.name), status: 'draft', created_at: nowIso(), updated_at: nowIso() }
+    demo.projects.unshift(copy)
+    demo.previews
+      .filter((v) => v.project_id === projectId && !v.deleted_at)
+      .forEach((v) => demo.previews.unshift({ ...v, id: crypto.randomUUID(), project_id: copy.id, workspace_id: copy.workspace_id, status: 'draft', share_slug: slug(), published_at: null, settings: structuredClone(v.settings), created_at: nowIso(), updated_at: nowIso() }))
+    return copy.id
+  }
+  const { data, error } = await supabase.rpc('duplicate_project', { p_project_id: projectId, p_target_brand_id: targetBrandId ?? null, p_name: name ?? null })
+  fail(error)
+  return data as string
+}
+
+/** Copies a brand with its brand kit, contacts and projects. Another agency works for platform admins only. */
+export async function duplicateBrand(brandId: string, targetWorkspaceId?: string | null, name?: string | null): Promise<string> {
+  if (!supabase) {
+    const src = demo.brands.find((b) => b.id === brandId)
+    if (!src) throw new Error('Brand not found')
+    const ws = targetWorkspaceId ?? src.workspace_id
+    const copy: BrandRow = { ...src, id: crypto.randomUUID(), workspace_id: ws, name: name?.trim() || (ws === src.workspace_id ? `${src.name} (copy)` : src.name), is_favorite: false, created_at: nowIso(), updated_at: nowIso() }
+    demo.brands.unshift(copy)
+    demo.contacts.filter((c) => c.brand_id === brandId).forEach((c) => demo.contacts.push({ ...c, id: crypto.randomUUID(), brand_id: copy.id, workspace_id: ws }))
+    for (const p of demo.projects.filter((x) => x.brand_id === brandId && !x.deleted_at)) await duplicateProject(p.id, copy.id, p.name)
+    return copy.id
+  }
+  const { data, error } = await supabase.rpc('duplicate_brand', { p_brand_id: brandId, p_target_workspace_id: targetWorkspaceId ?? null, p_name: name ?? null })
+  fail(error)
+  return data as string
+}
+
+/** Brands in any agency the signed-in person can open. Used by "Copy to". */
+export async function listBrandsAcross(workspaceIds: string[]): Promise<BrandRow[]> {
+  if (!supabase) return demo.brands.filter((b) => workspaceIds.includes(b.workspace_id) && !b.deleted_at)
+  const { data, error } = await supabase.from('brands').select('*').in('workspace_id', workspaceIds).is('deleted_at', null).order('name')
+  fail(error)
+  return data ?? []
 }
 
 /* ---------- Products and services ---------- */
@@ -1125,6 +1241,33 @@ export async function setAgencyBilling(id: string, patch: { billing_status?: Bil
   }
   const { error } = await supabase.from('workspaces').update(patch).eq('id', id)
   fail(error)
+}
+
+/** Platform admins: a new agency. With no owner email, you own it until you hand it over. */
+export async function adminCreateAgency(name: string, ownerEmail?: string): Promise<string> {
+  if (!supabase) {
+    const row: WorkspaceRow = { id: crypto.randomUUID(), name: name.trim(), owner_id: 'demo-user', logo_url: null, billing_status: 'pending', plan: 'standard', created_at: nowIso(), updated_at: nowIso() }
+    demoWorkspaces.push(row)
+    return row.id
+  }
+  const { data, error } = await supabase.rpc('admin_create_agency', { p_name: name, p_owner_email: ownerEmail?.trim() || null })
+  fail(error)
+  return data as string
+}
+
+/** Platform admins: hand an agency to another account. The old owner stays on as a manager. */
+export async function adminSetAgencyOwner(workspaceId: string, ownerEmail: string) {
+  if (!supabase) return
+  const { error } = await supabase.rpc('admin_set_agency_owner', { p_workspace_id: workspaceId, p_owner_email: ownerEmail.trim() })
+  fail(error)
+}
+
+/** The signed-in person's role in an agency, or null when they are not on its team. */
+export async function myRole(workspaceId: string): Promise<WorkspaceRole | null> {
+  if (!supabase) return 'owner'
+  const uid = await userId()
+  const { data } = await supabase.from('workspace_members').select('role').eq('workspace_id', workspaceId).eq('user_id', uid ?? '').maybeSingle()
+  return (data?.role as WorkspaceRole | undefined) ?? null
 }
 
 export async function savePromptGuide(workspaceId: string, text: string, fields?: Record<string, string>) {

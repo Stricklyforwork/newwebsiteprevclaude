@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useAuth } from '../auth/AuthProvider'
-import { amPlatformAdmin } from '../data/api'
+import { amPlatformAdmin, myRole } from '../data/api'
 import { demoWorkspaces } from '../data/demo'
-import type { WorkspaceRow } from '../lib/database.types'
+import type { WorkspaceRole, WorkspaceRow } from '../lib/database.types'
 import { readPref, writePref } from '../lib/storage'
 import { supabase } from '../lib/supabase'
 
@@ -13,6 +13,10 @@ type WorkspaceState = {
   error: string | null
   /** True only for the people who run New Website Preview itself. */
   isPlatformAdmin: boolean
+  /** Your role in the current agency. Null for a platform admin visiting another agency. */
+  role: WorkspaceRole | null
+  /** Owners, managers and platform admins move brands, projects and previews to Trash. */
+  canDelete: boolean
   select: (id: string) => void
   reload: () => void
 }
@@ -54,11 +58,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         } else {
           const { data, error } = await supabase.from('workspaces').select('*').order('created_at')
           if (error) throw error
-          rows = data
+          // Trashed agencies live in Admin > Trash, not in the switcher.
+          rows = data.filter((w) => !w.deleted_at)
           // Admins can read every agency. Keep their own agency first.
           rows = [...rows].sort((a, b) => Number(b.owner_id === user.id) - Number(a.owner_id === user.id))
         }
-        if (!cancelled) setWorkspaces(rows)
+        if (!cancelled) setWorkspaces(rows.filter((w) => !w.deleted_at))
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Could not load workspaces')
       } finally {
@@ -78,9 +83,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const current = workspaces.find((w) => w.id === currentId) ?? workspaces.find((w) => w.owner_id === user?.id) ?? workspaces[0] ?? null
 
+  const currentWs = current?.id
+  const [role, setRole] = useState<WorkspaceRole | null>(null)
+  useEffect(() => {
+    let live = true
+    setRole(null)
+    if (currentWs && user) myRole(currentWs).then((r) => live && setRole(r))
+    return () => {
+      live = false
+    }
+  }, [currentWs, user, tick])
+  const canDelete = isPlatformAdmin || role === 'owner' || role === 'manager'
+
   const value = useMemo(
-    () => ({ workspaces, current, loading, error, isPlatformAdmin, select, reload: () => setTick((t) => t + 1) }),
-    [workspaces, current, loading, error, isPlatformAdmin, select],
+    () => ({ workspaces, current, loading, error, isPlatformAdmin, role, canDelete, select, reload: () => setTick((t) => t + 1) }),
+    [workspaces, current, loading, error, isPlatformAdmin, role, canDelete, select],
   )
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
 }

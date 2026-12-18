@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { LogoMark } from '../components/ui/Logo'
+import { UndoBar } from '../components/ManageActions'
 import { readPref, writePref } from '../lib/storage'
 import { Sidebar } from './Sidebar'
 
@@ -60,6 +61,7 @@ export function AppShell() {
         )}
         <main className="min-h-0 flex-1 overflow-y-auto bg-surface md:my-2 md:mr-2 md:rounded-2xl md:shadow-[0_1px_2px_rgb(16_24_40/.06)]">
           <Outlet />
+          <UndoBar />
         </main>
       </div>
     </div>

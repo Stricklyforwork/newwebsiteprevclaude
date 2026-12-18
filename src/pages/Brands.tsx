@@ -1,6 +1,7 @@
-import { Building2, Globe, Heart, Plus, Search } from 'lucide-react'
+import { Building2, CopyPlus, Globe, Heart, Plus, Search, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { CopyBrandDialog, MoreMenu, TrashDialog, notify } from '../components/ManageActions'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Dialog } from '../components/ui/Dialog'
@@ -105,7 +106,7 @@ export function Brands() {
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {filtered.map((b) => (
-              <BrandCard key={b.id} brand={b} />
+              <BrandCard key={b.id} brand={b} onChanged={load} />
             ))}
           </div>
         )}
@@ -124,15 +125,16 @@ export function Brands() {
   )
 }
 
-function BrandCard({ brand }: { brand: BrandRow }) {
+function BrandCard({ brand, onChanged }: { brand: BrandRow; onChanged: () => void }) {
   return (
-    <Link to={`/brands/${brand.id}`} className="block rounded-md focus-visible:outline-offset-2">
+    <div className="relative">
+    <Link to={`/brands/${brand.id}`} className="block h-full rounded-md focus-visible:outline-offset-2">
     <Card className="h-full p-4 transition-shadow hover:border-line-strong hover:shadow-card">
       <div className="flex items-start gap-3">
         <div className="grid size-10 shrink-0 place-items-center rounded-sm bg-selected font-display text-base font-semibold text-action">
           {brand.name[0]?.toUpperCase()}
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 pr-8">
           <div className="flex items-center gap-1.5">
             <h3 className="truncate text-base font-semibold text-ink">{brand.name}</h3>
             {brand.is_favorite && <Heart size={14} className="shrink-0 fill-[#EA4335] text-[#EA4335]" aria-label="Favorite" />}
@@ -152,6 +154,41 @@ function BrandCard({ brand }: { brand: BrandRow }) {
       </div>
     </Card>
     </Link>
+    <div className="absolute top-3 right-3">
+      <BrandMenu brand={brand} onChanged={onChanged} />
+    </div>
+    </div>
+  )
+}
+
+/** Duplicate and Move to Trash for a brand. Used on the brand cards and the brand page. */
+export function BrandMenu({ brand, onChanged, onTrashed, className }: { brand: BrandRow; onChanged: () => void; onTrashed?: () => void; className?: string }) {
+  // On the brand page, Undo returns to the brand.
+  const { canDelete, current, select } = useWorkspace()
+  const navigate = useNavigate()
+  const [dialog, setDialog] = useState<'dup' | 'trash' | null>(null)
+  return (
+    <>
+      <MoreMenu
+        className={className}
+        label={`More for ${brand.name}`}
+        actions={[
+          { label: 'Duplicate brand', icon: CopyPlus, onClick: () => setDialog('dup') },
+          { label: 'Move to Trash', icon: Trash2, onClick: () => setDialog('trash'), danger: true, hidden: !canDelete },
+        ]}
+      />
+      <CopyBrandDialog
+        open={dialog === 'dup'}
+        onClose={() => setDialog(null)}
+        brand={brand}
+        onDone={(id, ws) => {
+          if (ws !== current?.id) select(ws)
+          notify('Brand copied. Its projects start with their share links off.')
+          navigate(`/brands/${id}`)
+        }}
+      />
+      <TrashDialog open={dialog === 'trash'} onClose={() => setDialog(null)} kind="brand" id={brand.id} name={brand.name} onDone={onTrashed ?? onChanged} onRestored={onTrashed ? () => navigate(`/brands/${brand.id}`) : onChanged} />
+    </>
   )
 }
 

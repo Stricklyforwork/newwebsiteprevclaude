@@ -1,4 +1,4 @@
-import { Package, Pencil, Plus, Trash2 } from 'lucide-react'
+import { CopyPlus, Package, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -79,6 +79,14 @@ export function Products() {
                     <span className="flex shrink-0">
                       <button onClick={() => setEditing(p)} className="grid size-8 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label={`Edit ${p.name}`}>
                         <Pencil size={15} />
+                      </button>
+                      <button
+                        onClick={() => saveProduct(p.workspace_id, { name: `${p.name} (copy)`.slice(0, 200), description: p.description, category: p.category, price: p.price, billing: p.billing, is_active: p.is_active }).then(reload, () => {})}
+                        className="grid size-8 place-items-center rounded-sm text-ink-2 hover:bg-hover"
+                        aria-label={`Duplicate ${p.name}`}
+                        title="Duplicate"
+                      >
+                        <CopyPlus size={15} />
                       </button>
                       <button onClick={() => setRemoving(p.id)} className="grid size-8 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-red-ink" aria-label={`Delete ${p.name}`}>
                         <Trash2 size={15} />
