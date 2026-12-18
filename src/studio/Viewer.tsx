@@ -226,13 +226,19 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       {designs.map((d, j) => (
         <button key={d.key} role="tab" aria-selected={onDesign(d.key)} onClick={() => { setScreen('site'); setCurrent(d.key); setMode('browse') }} className={tabBtn(onDesign(d.key))} title={d.label}>
           {!compact && j === 0 && n >= 0 && num(n, screen === 'site')}
-          {compact ? d.key : <span className={cn(steps.length > 0 && !onDesign(d.key) && 'hidden @2xl:inline')}>{designs.length > 1 ? d.label : 'Website'}</span>}
+          {compact ? d.key : (
+            <>
+              <span className={cn(steps.length > 0 && !onDesign(d.key) && 'hidden @2xl:inline')}>{designs.length > 1 ? d.label : 'Website'}</span>
+              {/* On a phone a closed design tab still shows its letter, so it never looks empty. */}
+              {steps.length > 0 && !onDesign(d.key) && designs.length > 1 && <span className="@2xl:hidden">{d.key}</span>}
+            </>
+          )}
           {picked === d.key && <Check size={13} className="shrink-0 text-[#34A853]" />}
         </button>
       ))}
       {canCompare && (
         <button role="tab" aria-selected={tab === 'compare'} onClick={() => { setScreen('site'); setMode('compare') }} className={tabBtn(tab === 'compare')} title="Compare">
-          <Columns2 size={14} className="shrink-0" /> {!compact && 'Compare'}
+          <Columns2 size={14} className="shrink-0" /> {!compact && <span className={cn(steps.length > 0 && tab !== 'compare' && 'hidden @2xl:inline')}>Compare</span>}
         </button>
       )}
     </>
@@ -389,6 +395,8 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
             embedded={!!topBar}
             onResponse={onResponse}
             peek={DEMO_MODE ? <MockSite name={brandName} /> : <iframe src={websiteUrl} title="Website preview" tabIndex={-1} loading="lazy" className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin" />}
+            peeks={designs.length > 1 ? designs.map((d) => (DEMO_MODE ? <span className="block size-full" style={{ filter: d.tint }}><MockSite name={brandName} /></span> : <iframe src={d.url} title={d.label} tabIndex={-1} loading="lazy" className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin" />)) : undefined}
+            onOpenDesign={(i) => { setCurrent(designs[i]?.key ?? 'A'); setScreen('site'); setMode('browse') }}
           />
         </div>
       )}

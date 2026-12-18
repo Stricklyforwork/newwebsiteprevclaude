@@ -19,7 +19,7 @@ const palettes: { name: string; colors: string[] }[] = [
 ]
 const feels = ['Clean and simple', 'Bold and loud', 'Warm and friendly', 'Luxury', 'Playful', 'Classic']
 
-import { journey, landingPriced, type PageStep, type StepId } from './journey'
+import { journey, type PageStep, type StepId } from './journey'
 export type { PageStep, StepId }
 
 /** Picks on a customer link survive a refresh or a later visit in the same browser. */
@@ -62,10 +62,14 @@ type Props = {
   onStep?: (s: PageStep) => void
   /** A live look at the website, shown small on the welcome screen. */
   peek?: ReactNode
+  /** One live look per design. Two or more show as a split "Option 1 / Option 2" picture. */
+  peeks?: ReactNode[]
+  /** Open one design by its place in the list. */
+  onOpenDesign?: (i: number) => void
 }
 
 /** The welcome page: a short walkthrough with a receipt that updates as the customer adds extras. */
-export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse, startAt, peek, embedded, step: shown, onStep }: Props) {
+export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse, startAt, peek, peeks = [], onOpenDesign, embedded, step: shown, onStep }: Props) {
   const steps = journey(landing)
   const [own, setOwn] = useState<PageStep>(startAt === 'review' ? 'review' : 'intro')
   const current: PageStep = shown && steps.some((s) => s.id === shown) ? shown : steps.some((s) => s.id === own) ? own : 'intro'
@@ -197,11 +201,15 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
 
   if (step.id === 'intro') {
     const rest = steps.slice(1)
+    const split = peeks.length > 1
     return (
       <div className="@container relative flex h-full flex-col overflow-hidden bg-[#0B0F17] text-white" style={{ fontFamily: theme.font }}>
-        <div aria-hidden className="pointer-events-none absolute inset-0 [background-image:linear-gradient(rgba(255,255,255,.045)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.045)_1px,transparent_1px)] [background-size:48px_48px] [mask-image:radial-gradient(ellipse_at_30%_25%,#000,transparent_72%)]" />
-        <div aria-hidden className="nwp-orb pointer-events-none absolute -top-48 right-[-12%] size-[620px] rounded-full opacity-35 blur-[110px]" style={{ background: accent }} />
-        <div aria-hidden className="nwp-orb nwp-orb-2 pointer-events-none absolute bottom-[-30%] left-[-10%] size-[480px] rounded-full bg-[#9334E6] opacity-20 blur-[120px]" />
+        {/* Background: a soft spotlight, a faint dot grid that fades out, and two slow color glows. */}
+        <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: `radial-gradient(120% 90% at 70% 0%, ${accent}26 0%, transparent 55%), radial-gradient(90% 70% at 0% 100%, #9334E61f 0%, transparent 60%), linear-gradient(180deg, #0D1220 0%, #080B12 100%)` }} />
+        <div aria-hidden className="pointer-events-none absolute inset-0 [background-image:radial-gradient(rgba(255,255,255,.09)_1px,transparent_1.2px)] [background-size:22px_22px] [mask-image:radial-gradient(ellipse_70%_60%_at_65%_40%,#000_20%,transparent_75%)]" />
+        <div aria-hidden className="nwp-orb pointer-events-none absolute -top-56 right-[-8%] size-[640px] rounded-full opacity-30 blur-[120px]" style={{ background: accent }} />
+        <div aria-hidden className="nwp-orb nwp-orb-2 pointer-events-none absolute bottom-[-35%] left-[-12%] size-[520px] rounded-full bg-[#9334E6] opacity-[.18] blur-[130px]" />
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent" />
 
         {!embedded && (
         <header className="relative flex shrink-0 items-center gap-3 px-5 py-4 sm:px-8">
@@ -240,13 +248,11 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
               )}
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <button onClick={onOpenSite} className="group inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-[#0B0F17] shadow-[0_10px_30px_-10px_rgba(255,255,255,.5)] transition-transform hover:scale-[1.03] active:scale-[.98]">
-                  See your new website <ArrowRight size={17} className="transition-transform group-hover:translate-x-0.5" />
-                </button>
-                <button onClick={() => go('review')} className="inline-flex h-12 items-center gap-2 rounded-full border border-white/20 px-5 text-[15px] font-semibold text-white hover:bg-white/10">
-                  {landingPriced(landing) ? 'See pricing' : 'Approve the design'}
+                  {split ? `Compare your ${peeks.length} designs` : 'See your new website'} <ArrowRight size={17} className="transition-transform group-hover:translate-x-0.5" />
                 </button>
               </div>
-              {rest.length > 1 && (
+              {/* The top bar already lists the steps, so they only show here when there is no bar. */}
+              {!embedded && rest.length > 1 && (
                 <ol className={cn('mt-10 grid max-w-xl gap-2', rest.length === 3 ? 'grid-cols-3' : 'grid-cols-2')}>
                   {rest.map((s, i) => (
                     <li key={s.id}>
@@ -273,6 +279,8 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
                 <div className="relative aspect-video overflow-hidden rounded-2xl bg-black ring-1 ring-white/15 shadow-[0_40px_120px_-30px_rgba(0,0,0,.9)]">
                   <video src={vsrc.src} controls playsInline className="size-full" />
                 </div>
+              ) : split ? (
+                <SplitPeek peeks={peeks} brandName={brandName} onOpen={(i) => (onOpenDesign ? onOpenDesign(i) : onOpenSite())} />
               ) : (
                 <button onClick={onOpenSite} className="group relative block w-full overflow-hidden rounded-2xl bg-white text-left ring-1 ring-white/15 shadow-[0_40px_120px_-30px_rgba(0,0,0,.9)] transition-transform duration-300 hover:-translate-y-1 @3xl:[transform:perspective(1600px)_rotateY(-7deg)_rotateX(3deg)] @3xl:hover:[transform:perspective(1600px)_rotateY(-3deg)_rotateX(1deg)]">
                   <span className="flex h-8 items-center gap-1.5 border-b border-[#E8EAED] bg-[#F6F7F9] px-3">
@@ -444,6 +452,67 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
           </button>
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Two (or three) designs in one browser window, split down the middle with "Option 1" and "Option 2" labels.
+ * Moving the pointer slides the line. Clicking a side opens that design.
+ */
+function SplitPeek({ peeks, brandName, onOpen }: { peeks: ReactNode[]; brandName: string; onOpen: (i: number) => void }) {
+  const n = peeks.length
+  const [at, setAt] = useState(50)
+  const cuts = n === 2 ? [0, at, 100] : Array.from({ length: n + 1 }, (_, i) => (i * 100) / n)
+  const side = (x: number) => Math.max(0, cuts.findIndex((c, i) => i > 0 && x <= c) - 1)
+  return (
+    <div
+      className="group relative block w-full cursor-pointer overflow-hidden rounded-2xl bg-white text-left ring-1 ring-white/15 shadow-[0_40px_120px_-30px_rgba(0,0,0,.9)] transition-transform duration-300 @3xl:[transform:perspective(1600px)_rotateY(-7deg)_rotateX(3deg)] @3xl:hover:[transform:perspective(1600px)_rotateY(-3deg)_rotateX(1deg)]"
+      onPointerMove={(e) => {
+        if (n !== 2 || e.pointerType !== 'mouse') return
+        const r = e.currentTarget.getBoundingClientRect()
+        setAt(Math.min(85, Math.max(15, ((e.clientX - r.left) / r.width) * 100)))
+      }}
+      onPointerLeave={() => setAt(50)}
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        onOpen(side(((e.clientX - r.left) / r.width) * 100))
+      }}
+      role="group"
+      aria-label={`${n} website designs side by side`}
+    >
+      <span className="flex h-8 items-center gap-1.5 border-b border-[#E8EAED] bg-[#F6F7F9] px-3">
+        <span className="size-2.5 rounded-full bg-[#FF5F57]" />
+        <span className="size-2.5 rounded-full bg-[#FEBC2E]" />
+        <span className="size-2.5 rounded-full bg-[#28C840]" />
+        <span className="mx-auto truncate rounded-full bg-white px-3 py-0.5 text-[11px] text-[#5F6368]">{brandName}</span>
+      </span>
+      <span className="relative block aspect-[16/10] overflow-hidden bg-white">
+        {peeks.map((p, i) => (
+          <span key={i} className="absolute inset-0 block" style={{ clipPath: `inset(0 ${100 - cuts[i + 1]}% 0 ${cuts[i]}%)` }}>
+            <span className="pointer-events-none absolute top-0 left-0 block h-[250%] w-[250%] origin-top-left scale-[.4]">{p}</span>
+          </span>
+        ))}
+        {cuts.slice(1, -1).map((c, i) => (
+          <span key={i} aria-hidden className="pointer-events-none absolute inset-y-0 z-10 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgba(0,0,0,.15),0_0_18px_rgba(0,0,0,.35)] transition-[left] duration-150 ease-out" style={{ left: `${c}%` }}>
+            {n === 2 && (
+              <span className="absolute top-1/2 left-1/2 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white text-[#202124] shadow-[0_6px_20px_rgba(0,0,0,.35)]">
+                <ChevronDown size={16} className="-ml-1 rotate-90" />
+                <ChevronDown size={16} className="absolute ml-3 -rotate-90" />
+              </span>
+            )}
+          </span>
+        ))}
+        {peeks.map((_, i) => (
+          <span
+            key={i}
+            className="pointer-events-none absolute top-3 z-20 rounded-full bg-[#0B0F17]/85 px-3 py-1.5 text-[12px] font-bold text-white shadow-lg ring-1 ring-white/15 backdrop-blur transition-[left] duration-150 ease-out"
+            style={i === n - 1 && n > 1 ? { right: `calc(${100 - cuts[i + 1]}% + 12px)` } : { left: `calc(${cuts[i]}% + 12px)` }}
+          >
+            Option {i + 1}
+          </span>
+        ))}
+      </span>
     </div>
   )
 }
