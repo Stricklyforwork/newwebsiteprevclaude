@@ -31,7 +31,7 @@ export const pricingArchetypes = new Set<string>(['packages', 'calculator', 'com
 
 /** Prices on the pricing page: a base price or at least one add-on. */
 export function landingHasPrices(doc: StudioDoc): boolean {
-  return doc.landing.enabled && (doc.landing.basePrice > 0 || doc.landing.addons.length > 0)
+  return doc.landing.enabled && (doc.landing.basePrice > 0 || doc.landing.addons.length > 0 || (doc.landing.packages ?? []).some((p) => p.price > 0))
 }
 
 /** True when the customer has something priced to look at. "See pricing" hides otherwise. */
