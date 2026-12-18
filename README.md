@@ -4,6 +4,16 @@ A website presentation and sales platform for agencies. Paste a client's website
 
 ## What is in this build
 
+### Discounts, countdowns and checkout
+
+- Discount rules on the pricing page settings: the lowest price you take (the floor), the discount steps you offer, a guaranteed minimum, one or two game prizes per order, and how long a price holds after the customer accepts.
+- Countdowns drop the discount three ways: smoothly by the cent, in scheduled steps (with a day-by-day table in the Studio), or held until time runs out. Discounts are percentages of the website price, so they stay right when the customer switches packages.
+- Every discount becomes a coupon on the order with a badge: Live, Applied, Bonus, Prize or Locked. Discount popups apply their percent when tapped. Game prizes like "10% off" or "$100 off" come off the website, and "Free logo" adds the matching add-on free with its value crossed out. Coupons add up but never pass the floor.
+- Comeback bonus: when a countdown drops below the guaranteed minimum, the customer sees a one-time "We saved your discount" popup and keeps that minimum.
+- Accepting holds the price for the set days, with a hold countdown in the top bar, the summary and the countdown widget.
+- One calculation for all of it (`src/lib/deal.ts`, tested in `tests/deal.test.ts`). The top bar chip, widgets, receipt and pricing page read the same store (`src/studio/dealStore.ts`).
+- Table `preview_offer_clocks` with `offer_clock` and `offer_mark`: the server starts each countdown on the first customer visit (not the agency's own), records the bonus once, and sets hold times, so every device shows the same deadline.
+
 ### Live chat
 
 - Chat in the left menu: every customer conversation from every preview link, across all brands, with an unread count. Each brand page has a Chat tab with only that brand's chats.

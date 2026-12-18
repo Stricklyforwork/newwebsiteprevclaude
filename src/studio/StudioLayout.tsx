@@ -22,7 +22,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react'
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
@@ -42,8 +42,9 @@ import { AreaBox } from './Viewer'
 import { HubSettings, LandingSettings, Outline, Switch, ViewSettings, type StudioPage } from './Outline'
 import { Landing } from './Landing'
 import { customerBarShows } from './journey'
-import { findOffer, syncOfferPrices } from './offerClock'
-import { offerArchetypes, landingHasPrices } from './componentCatalog'
+import { syncOfferPrices } from './offerClock'
+import { DealContext, dealSetup } from './useDeal'
+import { makeRoomFor, landingHasPrices } from './componentCatalog'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
 import { HUB_ID, LANDING_ID, VIEW_ID, allCatalogItems, barHeader, withoutBarHeader, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
@@ -109,6 +110,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   const { workspaces } = useWorkspace()
   const [preview, setPreview] = useState(initial)
   const api = useStudioDoc(initial.id, parseDoc(initial.settings))
+  const studioDeal = useMemo(() => dealSetup(api.doc), [api.doc])
   const [left, setLeft] = useState<boolean>(() => readPref('studio.left', true))
   const [right, setRight] = useState<boolean>(() => readPref('studio.right', true))
   const [device, setDevice] = useState<Device>('desktop')
@@ -201,9 +203,8 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   function addComponent(item: CatalogItem, at?: { x: number; y: number }) {
     const c = createComponent(item, api.doc.components)
     if (at) c.anchor = nearestAnchor(c.container, at.x, at.y)
-    // Offers and games compete, so a new one swaps out the old one.
-    const offer = offerArchetypes.has(item.archetype)
-    api.update((d) => ({ ...d, components: [...d.components.filter((x) => !(offer && offerArchetypes.has(x.archetype))), c] }))
+    // One clock, one discount popup and one game (two when games stack): a new one swaps out the oldest.
+    api.update((d) => ({ ...d, components: [...makeRoomFor(d, item.archetype), c] }))
     setPageState('website')
     setModeState('design')
     api.select(c.id)
@@ -542,7 +543,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                     onResponse={() => true}
                     peek={blocked && !DEMO_MODE ? undefined : site(preview.website_url, 'peek', 'Website preview')}
                     peeks={designs.length > 1 ? designs.map((d, i) => (DEMO_MODE ? <span key={d.key} className="block size-full" style={{ filter: i ? 'hue-rotate(140deg)' : undefined }}>{site(d.url, `peek-${d.key}`, d.label)}</span> : site(d.url, `peek-${d.key}`, d.label))) : undefined}
-                    offer={findOffer(api.doc)}
+                    deal={studioDeal}
                     onOpenDesign={(i) => { setDesign(designs[i]?.key ?? 'A'); setPage('website') }}
                   />
                 </BarFrame>
@@ -632,6 +633,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   onPage={setPage}
                 >
                 <div className="relative size-full">
+                <DealContext.Provider value={studioDeal}>
                 <Stage
                   doc={syncOfferPrices(withoutBarHeader(api.doc, barHeader(api.doc)))}
                   device={device}
@@ -659,6 +661,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                 >
                   {blocked && !DEMO_MODE ? <BlockedNotice reason={checkReason} url={preview.website_url} onForce={() => setForceLoad(true)} /> : site(shown.url, `${shown.key}-${frameKey}`, `Website preview: ${hostOf(shown.url)}`)}
                 </Stage>
+                </DealContext.Provider>
                 {mode === 'feedback' &&
                   pins
                     .filter((p) => p.design === shown.label)

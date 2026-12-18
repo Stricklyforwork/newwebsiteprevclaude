@@ -1,3 +1,4 @@
+import { DealSettings } from './DealSettings'
 import { ArrowDown, ArrowUp, ChevronRight, Copy, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { listProducts } from '../data/api'
@@ -597,6 +598,8 @@ export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi;
         </section>
 
         <PricingSettings l={l} set={set} />
+
+        <DealSettings l={l} set={set} />
 
         <ExtrasSettings l={l} set={set} />
 

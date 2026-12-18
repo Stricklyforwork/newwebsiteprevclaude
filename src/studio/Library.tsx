@@ -5,7 +5,7 @@ import { deleteSaved, listSaved, saveSaved, type Saved } from '../data/api'
 import { savedKindOf } from '../pages/SavedLibrary'
 import { cn } from '../lib/cn'
 import { readPref, writePref } from '../lib/storage'
-import { groups, offerArchetypes, singleTypes } from './componentCatalog'
+import { groups, offerSlot, singleTypes, slotLimit } from './componentCatalog'
 import { WidgetBody, look } from './render/Widgets'
 import { Outline } from './Outline'
 import { DRAG_TYPE } from './Stage'
@@ -40,7 +40,6 @@ export function Library({ api, onAdd, onDragState, workspaceId, onPick, onTry }:
   }
   const used = new Map<string, number>()
   api.doc.components.forEach((c) => used.set(c.type, (used.get(c.type) ?? 0) + 1))
-  const currentOffer = api.doc.components.find((c) => offerArchetypes.has(c.archetype))
   const needle = q.trim().toLowerCase()
   const sections = [
     ...groups.map((g) => ({ g, items: g.types.map((t) => byType.get(t)!).filter((i) => i && (!needle || i.label.toLowerCase().includes(needle) || g.label.toLowerCase().includes(needle))) })),
@@ -48,9 +47,13 @@ export function Library({ api, onAdd, onDragState, workspaceId, onPick, onTry }:
 
   const card = (item: CatalogItem) => {
     const inUse = used.get(item.type) ?? 0
-    const isOffer = offerArchetypes.has(item.archetype)
-    const swap = isOffer && !!currentOffer && currentOffer.type !== item.type
-    const blocked = (isOffer && currentOffer?.type === item.type) || (singleTypes.has(item.type) && inUse > 0)
+    // Each slot (clock, discount, game) holds one offer, or two games when games stack.
+    const slot = offerSlot(item.archetype)
+    const inSlot = slot ? api.doc.components.filter((c) => offerSlot(c.archetype) === slot) : []
+    const full = !!slot && inSlot.length >= slotLimit(api.doc, slot)
+    const currentOffer = full ? inSlot[0] : undefined
+    const swap = full && !inSlot.some((c) => c.type === item.type)
+    const blocked = (full && !swap && slotLimit(api.doc, slot!) === 1) || (singleTypes.has(item.type) && inUse > 0)
     return (
       <li key={item.type}>
         <button

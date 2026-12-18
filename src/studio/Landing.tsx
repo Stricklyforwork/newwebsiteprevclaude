@@ -1,7 +1,9 @@
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, Globe, Heart, PartyPopper, Play, Receipt, Tag } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { customerKey } from './render/Widgets'
-import { timeLeft, useOffer, type Offer } from './offerClock'
+import { useDeal, type DealSetup } from './useDeal'
+import { holdPrice, setPickedPrice } from './dealStore'
+import { CouponBadgePill, HoldBanner } from './Coupons'
 import { cn } from '../lib/cn'
 import { billingSuffix, money } from '../lib/money'
 import { DOMAIN_SHOP, videoSource, type Landing as LandingDoc, type Theme } from './model'
@@ -35,6 +37,8 @@ function useSaved<T>(name: string, init: T): [T, (v: T | ((old: T) => T)) => voi
   return [v, setV]
 }
 
+type ItemLine = { id: string; name: string; price: number; billing: 'one_time' | 'monthly' | 'yearly'; listPrice?: number }
+
 type Props = {
   /** The customer's top bar already shows the agency, so the page drops its own header. */
   embedded?: boolean
@@ -58,12 +62,12 @@ type Props = {
   peeks?: ReactNode[]
   /** Open one design by its place in the list. */
   onOpenDesign?: (i: number) => void
-  /** A live price countdown on the preview. Its current savings come off the website price here. */
-  offer?: Offer | null
+  /** Countdowns, discounts and prizes on the preview. Their savings come off the website price here. */
+  deal?: DealSetup | null
 }
 
 /** The welcome page: a short walkthrough with a receipt that updates as the customer adds extras. */
-export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse, startAt, peek, peeks = [], onOpenDesign, offer = null, embedded, step: shown, onStep }: Props) {
+export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse, startAt, peek, peeks = [], onOpenDesign, deal: dealSetupProp = null, embedded, step: shown, onStep }: Props) {
   const steps = journey(landing)
   const [own, setOwn] = useState<PageStep>(startAt === 'review' ? 'review' : 'intro')
   const current: PageStep = shown && steps.some((s) => s.id === shown) ? shown : steps.some((s) => s.id === own) ? own : 'intro'
@@ -95,7 +99,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
   const vsrc = place === 'welcome' || place === 'both' ? videoSource(landing.videoUrl) : null
   const video = vsrc?.kind === 'iframe' ? vsrc.src : null
   const pack = packages.find((p) => p.id === pkg)
-  const items = [
+  const baseItems: ItemLine[] = [
     ...(pack
       ? [{ id: 'base', name: `${landing.baseLabel || 'Website design'}: ${pack.name}`, price: pack.price, listPrice: pack.listPrice, billing: 'one_time' as const }]
       : landing.basePrice > 0 || landing.baseLabel
@@ -103,11 +107,21 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
         : []),
     ...landing.addons.filter((a) => chosen.includes(a.id)),
   ]
-  const live = useOffer(offer)
-  const offerOff = live && items.some((i) => i.id === 'base') ? Math.round(live.discount * 100) / 100 : 0
-  const prices = priceSummary(items, offerOff)
+  const basePrice = baseItems.find((i) => i.id === 'base')?.price ?? 0
+  useEffect(() => {
+    if (basePrice > 0) setPickedPrice(basePrice)
+  }, [basePrice])
+  const live = useDeal(dealSetupProp, basePrice)
+  const gifts = live?.gifts ?? []
+  // A prize that matches an add-on adds it free, with its value shown crossed out.
+  const items: ItemLine[] = [
+    ...baseItems.filter((i) => !gifts.some((g) => g.addonId === i.id)),
+    ...gifts.map((g) => ({ id: g.id, name: g.label, price: 0, listPrice: g.value, billing: 'one_time' as const })),
+  ]
+  const dealOff = live && basePrice > 0 ? live.off : 0
+  const prices = priceSummary(items, dealOff)
   const { monthly, yearly } = prices
-  const offerLine = offerOff > 0 && live && offer ? { label: offer.heading, off: prices.discount, left: live.expired ? '' : timeLeft(live.left) } : null
+  const coupons = basePrice > 0 ? (live?.coupons ?? []) : []
   const hasPrices = items.some((i) => i.price > 0)
 
   const styleX = landing.extras?.style
@@ -154,7 +168,8 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
       data: {
         total: money(prices.dueToday) + (monthly ? ` + ${money(monthly)}/mo` : '') + (yearly ? ` + ${money(yearly)}/yr` : ''),
         items: items.map((i) => i.name).join(', '),
-        ...(offerLine ? { discount: `${offerLine.label}: ${money(offerLine.off)} off` } : {}),
+        ...(coupons.length ? { discounts: coupons.map((c) => `${c.label} (${c.badge}): ${money(c.off)} off`).join(', ') } : {}),
+        ...(gifts.length ? { free: gifts.map((g) => g.label + (g.value ? ` (${money(g.value)} value)` : '')).join(', ') } : {}),
         ...(landing.depositPct ? { payment: pay === 'part' ? `Pay ${landing.depositPct}% now` : 'Pay in full' } : {}),
         ...((landing.terms ?? []).some((t) => t.trim()) ? { agreement: `Signed by ${name.trim()} on ${new Date().toLocaleDateString()}` } : {}),
         ...(picked ? { design: picked } : {}),
@@ -168,6 +183,10 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
     })
     setSending(false)
     if (ok === false) return setFailed(true)
+    // Accepting holds today's savings, so the customer has time to pay.
+    if (live && !live.hold && (coupons.length || gifts.length)) {
+      await holdPrice(coupons.map(({ off: _off, trimmed: _t, ...c }) => c), gifts, live.rules.lockDays ?? 7, email.trim())
+    }
     setDone(true)
   }
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))
@@ -181,20 +200,31 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
       <h3 className="flex items-center gap-2 text-sm font-semibold text-[#202124]">
         <Receipt size={15} /> Your summary
       </h3>
+      {live?.hold && <div className="mt-3"><HoldBanner deal={live} /></div>}
       <ul className="mt-3 space-y-2 text-sm">
         {items.length === 0 && <li className="text-[#5F6368]">Nothing picked yet.</li>}
         {items.map((i) => (
           <li key={i.id} className="flex items-baseline justify-between gap-3">
             <span className="min-w-0 truncate text-[#202124]">{i.name}</span>
-            <span className="shrink-0 font-medium text-[#202124]">{i.price > 0 ? `${money(i.price)}${billingSuffix[i.billing]}` : 'Included'}</span>
+            {i.price > 0 ? (
+              <span className="shrink-0 font-medium text-[#202124]">{`${money(i.price)}${billingSuffix[i.billing]}`}</span>
+            ) : i.listPrice ? (
+              <span className="flex shrink-0 items-center gap-1.5">
+                <s className="text-[12px] text-[#B3261E] tabular-nums">{money(i.listPrice)}</s>
+                <span className="rounded-full bg-[#FBBC04] px-1.5 py-px text-[10px] font-extrabold text-[#3B2A00]">FREE</span>
+              </span>
+            ) : (
+              <span className="shrink-0 font-medium text-[#202124]">Included</span>
+            )}
           </li>
         ))}
-        {offerLine && (
-          <li className="flex items-baseline justify-between gap-3 font-medium text-[#137333]">
-            <span className="min-w-0 truncate">{offerLine.label}</span>
-            <span className="shrink-0 tabular-nums">−{money(offerLine.off)}</span>
+        {coupons.map((c) => (
+          <li key={c.id} className="flex items-center justify-between gap-2 font-medium text-[#137333]">
+            <span className="min-w-0 truncate">{c.label}</span>
+            <CouponBadgePill badge={c.badge} />
+            <span className="ml-auto shrink-0 tabular-nums">−{money(c.off)}</span>
           </li>
-        )}
+        ))}
       </ul>
       {picked && <p className="mt-3 rounded-lg bg-[#E6F4EA] px-3 py-2 text-xs font-medium text-[#137333]">Your design pick: {picked}</p>}
       {hasPrices && (
@@ -498,7 +528,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
                 accent={accent}
                 lines={items}
                 prices={prices}
-                offerLine={offerLine}
+                deal={live && basePrice > 0 ? live : null}
                 picks={[
                   ...(ranks.length ? [{ label: 'Your colors', value: ranks.join(', ') }] : []),
                   ...(logoName ? [{ label: 'Your logo', value: logoName }] : []),

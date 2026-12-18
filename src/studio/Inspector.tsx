@@ -3,7 +3,9 @@ import { useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { anchorLabel, anchorsFor, defaultWidth, isStandalone, popupStyles, sizePresets, triggerLabel, type Anchor, type Container, type Content, type Design, type PopupStyle, type StudioComponent, type Trigger } from './model'
 import { look } from './render/Widgets'
-import { websitePrice } from './offerClock'
+import { countdownPcts, countdownSchedule, websitePrice } from './offerClock'
+import { STEP_CHOICES, type DealMode } from '../lib/deal'
+import { money } from '../lib/money'
 import type { StudioApi } from './useStudioDoc'
 
 const tabs = ['Content', 'Design', 'Behavior', 'Advanced'] as const
@@ -98,6 +100,150 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+/* ---------- Offer pricing ---------- */
+
+const pctChip = (on: boolean, off?: boolean) =>
+  cn('rounded-md border px-1.5 py-1.5 text-[12px] font-semibold tabular-nums', off ? 'cursor-not-allowed border-line text-ink-3 opacity-50' : on ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')
+
+/** Small pictures of how each countdown drops the discount. */
+function ModeArt({ mode }: { mode: DealMode }) {
+  const d = mode === 'smooth' ? 'M4 6 L60 26' : mode === 'steps' ? 'M4 6 H18 V12 H32 V18 H46 V24 H60' : 'M4 8 H52 V26 H60'
+  return (
+    <svg viewBox="0 0 64 32" className="h-8 w-full" aria-hidden>
+      <path d="M4 28 H60" stroke="#E4E7EC" strokeWidth="2" />
+      <path d={d} fill="none" stroke="#34A853" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function CountdownPricing({ c, set, api, sitePrice, full }: { c: StudioComponent; set: (p: Partial<Content>) => void; api: StudioApi; sitePrice: number; full: number }) {
+  const k = c.content
+  const rules = api.doc.landing.deal
+  const cap = rules && rules.maxPct > 0 ? rules.maxPct : 95
+  const { startPct, endPct } = countdownPcts(k, full)
+  const mode = k.dealMode ?? 'smooth'
+  // Saving percents also keeps the older dollar fields right, for anything that still reads them.
+  const setPcts = (s: number, e: number) => {
+    const start = Math.min(cap, Math.max(0, s))
+    const end = Math.min(start, Math.max(0, e))
+    set({ startPct: start, endPct: end, maxDiscount: full ? Math.round(full * start) / 100 : k.maxDiscount, minDiscount: full ? Math.round(full * end) / 100 : k.minDiscount })
+  }
+  const choices = [...new Set([...(rules?.steps ?? []), ...STEP_CHOICES])].sort((a, b) => a - b)
+  const schedule = mode === 'steps' ? countdownSchedule(startPct, endPct, rules) : []
+  const minutes = Math.max(1, k.minutes ?? 60)
+  const stepLen = schedule.length ? minutes / schedule.length : 0
+  const when = (m: number) => (m >= 1440 ? `Day ${Math.floor(m / 1440) + 1}` : m >= 60 ? `Hour ${Math.floor(m / 60) + 1}` : `Minute ${Math.floor(m) + 1}`)
+  const price = (pct: number) => (full ? money(full - Math.round(full * pct) / 100) : `${pct}% off`)
+  return (
+    <Section title="OFFER PRICE">
+      {sitePrice > 0 ? (
+        <p className="rounded-md bg-selected px-2.5 py-2 text-[12px] text-ink-2">
+          Full price follows your pricing page: <b className="text-ink">{money(sitePrice)}</b>. The same savings show in the customer's top bar and on their order.
+        </p>
+      ) : (
+        <Num label="Full price" value={k.fullPrice} onChange={(v) => set({ fullPrice: v })} suffix="USD" />
+      )}
+      <div>
+        <div className="mb-1 text-[13px] font-medium">How the discount drops</div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {([['smooth', 'Smooth', 'By the cent'], ['steps', 'Steps', 'On a schedule'], ['fixed', 'Fixed', 'Until time ends']] as const).map(([v, t, n]) => (
+            <button key={v} onClick={() => set({ dealMode: v })} aria-pressed={mode === v} className={cn('rounded-md border p-1.5 text-left', mode === v ? 'border-action ring-2 ring-action/20' : 'border-line hover:border-line-strong')}>
+              <span className="block rounded-sm bg-[#F6F7F9] px-1">
+                <ModeArt mode={v} />
+              </span>
+              <span className="mt-1 block text-[12px] font-semibold text-ink">{t}</span>
+              <span className="block text-[10px] text-ink-2">{n}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="mb-1 text-[13px] font-medium">{mode === 'fixed' ? 'Discount' : 'Starts at (the biggest)'}</div>
+        <div className="grid grid-cols-4 gap-1">
+          {choices.map((p) => (
+            <button key={p} disabled={p > cap} onClick={() => setPcts(p, endPct)} aria-pressed={Math.round(startPct) === p} className={pctChip(Math.round(startPct) === p, p > cap)} title={p > cap ? 'Below your lowest price' : price(p)}>
+              {p}%
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="mb-1 text-[13px] font-medium">When time runs out</div>
+        <div className="grid grid-cols-4 gap-1">
+          {[0, ...choices.filter((p) => p < startPct)].map((p) => (
+            <button key={p} onClick={() => setPcts(startPct, p)} aria-pressed={Math.round(endPct) === p} className={pctChip(Math.round(endPct) === p)}>
+              {p ? `${p}%` : 'Full price'}
+            </button>
+          ))}
+        </div>
+        {rules?.guaranteePct ? <p className="mt-1 text-[11px] text-[#7627BB]">Your rules always give at least {rules.guaranteePct}%. Below that, the customer gets the comeback bonus once.</p> : null}
+      </div>
+      {full > 0 && startPct > 0 ? (
+        mode === 'steps' ? (
+          <table className="w-full overflow-hidden rounded-md border border-line text-[12px]">
+            <thead className="bg-surface-2 text-ink-2">
+              <tr>
+                <th className="px-2 py-1 text-left font-semibold">When</th>
+                <th className="px-2 py-1 text-right font-semibold">Savings</th>
+                <th className="px-2 py-1 text-right font-semibold">Price</th>
+              </tr>
+            </thead>
+            <tbody className="tabular-nums">
+              {schedule.map((p, i) => (
+                <tr key={i} className="border-t border-line">
+                  <td className="px-2 py-1">{when(i * stepLen)}</td>
+                  <td className="px-2 py-1 text-right text-[#137333]">{money(Math.round(full * p) / 100)}</td>
+                  <td className="px-2 py-1 text-right font-semibold">{price(p)}</td>
+                </tr>
+              ))}
+              <tr className="border-t border-line text-ink-2">
+                <td className="px-2 py-1">Expired</td>
+                <td className="px-2 py-1 text-right">{money(Math.round(full * endPct) / 100)}</td>
+                <td className="px-2 py-1 text-right font-semibold">{price(endPct)}</td>
+              </tr>
+            </tbody>
+          </table>
+        ) : (
+          <p className="rounded-md bg-surface-2 px-2.5 py-2 text-[12px] text-ink-2">
+            {mode === 'fixed' ? (
+              <>Holds at <b className="text-ink">{price(startPct)}</b> until time runs out, then <b className="text-ink">{price(endPct)}</b>.</>
+            ) : (
+              <>Starts at <b className="text-ink">{price(startPct)}</b> and climbs by the cent to <b className="text-ink">{price(endPct)}</b> as the clock runs.</>
+            )}
+          </p>
+        )
+      ) : (
+        <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">Add a full price and a discount so the customer sees what they save by acting now.</p>
+      )}
+    </Section>
+  )
+}
+
+function DiscountPct({ c, set, api, sitePrice }: { c: StudioComponent; set: (p: Partial<Content>) => void; api: StudioApi; sitePrice: number }) {
+  const rules = api.doc.landing.deal
+  const cap = rules && rules.maxPct > 0 ? rules.maxPct : 95
+  const choices = [0, ...new Set([...(rules?.steps ?? []), ...STEP_CHOICES])].sort((a, b) => a - b)
+  const pct = c.content.pct ?? 0
+  return (
+    <Section title="DISCOUNT ON THE ORDER">
+      <div className="grid grid-cols-4 gap-1">
+        {choices.map((p) => (
+          <button key={p} disabled={p > cap} onClick={() => set({ pct: p })} aria-pressed={pct === p} className={pctChip(pct === p, p > cap)}>
+            {p ? `${p}%` : 'None'}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-ink-2">
+        {pct > 0
+          ? sitePrice > 0
+            ? `When the customer taps the button, ${pct}% (${money(Math.round(sitePrice * pct) / 100)}) comes off the website on their order, with an "Applied" badge.`
+            : `When the customer taps the button, ${pct}% comes off the website on their order.`
+          : 'Only shows the code. Pick a percent to take it off the order too.'}
+      </p>
+    </Section>
+  )
+}
+
 /* ---------- Content ---------- */
 
 function ContentTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Content>) => void; api: StudioApi }) {
@@ -145,26 +291,8 @@ function ContentTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Cont
       {has('imageUrl') || c.archetype === 'popup' ? <Text label="Image link" value={k.imageUrl} onChange={(v) => set({ imageUrl: v })} placeholder="https://…/photo.jpg" /> : null}
       {has('videoUrl') && <Text label="Video link" value={k.videoUrl} onChange={(v) => set({ videoUrl: v })} placeholder="Any video link: Loom, YouTube, Vimeo, Wistia" />}
       {has('code') && <Text label="Discount code" value={k.code} onChange={(v) => set({ code: v.toUpperCase() })} />}
-      {c.archetype === 'countdown' && (
-        <Section title="OFFER PRICE">
-          {sitePrice > 0 ? (
-            <p className="rounded-md bg-selected px-2.5 py-2 text-[12px] text-ink-2">
-              Full price follows your pricing page: <b className="text-ink">${sitePrice.toLocaleString()}</b>. The same savings show in the customer's top bar and come off the price on the pricing page.
-            </p>
-          ) : (
-            <Num label="Full price" value={k.fullPrice} onChange={(v) => set({ fullPrice: v, maxDiscount: Math.min(k.maxDiscount ?? 0, v) })} suffix="USD" />
-          )}
-          <Num label="Biggest discount (at the start)" value={k.maxDiscount} onChange={(v) => set({ maxDiscount: Math.min(v, full || v), minDiscount: Math.min(k.minDiscount ?? 0, v) })} suffix="USD" />
-          <Num label="Smallest discount (when time runs out)" value={k.minDiscount} onChange={(v) => set({ minDiscount: Math.min(v, k.maxDiscount ?? 0) })} suffix="USD" />
-          {full > 0 && (k.maxDiscount ?? 0) > 0 ? (
-            <p className="rounded-md bg-surface-2 px-2.5 py-2 text-[12px] text-ink-2">
-              Starts at <b className="text-ink">${(full - (k.maxDiscount ?? 0)).toLocaleString()}</b> and climbs to <b className="text-ink">${(full - (k.minDiscount ?? 0)).toLocaleString()}</b> as the clock runs.
-            </p>
-          ) : (
-            <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">Add a full price and a discount so the customer sees what they save by acting now.</p>
-          )}
-        </Section>
-      )}
+      {c.archetype === 'countdown' && <CountdownPricing c={c} set={set} api={api} sitePrice={sitePrice} full={full} />}
+      {c.archetype === 'discount' && <DiscountPct c={c} set={set} api={api} sitePrice={sitePrice} />}
       {has('minutes') && <Num label="Countdown length" value={k.minutes} onChange={(v) => set({ minutes: v })} suffix="minutes" />}
       {has('phone') && <Text label="Phone number" value={k.phone} onChange={(v) => set({ phone: v })} placeholder="(555) 123-4567" />}
       {c.archetype === 'calendar' && <Text label="Booking link" value={k.url} onChange={(v) => set({ url: v })} placeholder="https://calendly.com/…" />}

@@ -311,6 +311,8 @@ export type Database = {
       can_send_email: { Args: { p_workspace_id: string }; Returns: boolean }
       name_share_link: { Args: { p_preview_id: string }; Returns: string }
       my_preview_feedback: { Args: { p_slug: string; p_visitor_id: string }; Returns: Json }
+      offer_clock: { Args: { p_slug: string; p_offer_key: string }; Returns: Json }
+      offer_mark: { Args: { p_slug: string; p_offer_key: string; p_what: string; p_days?: number; p_snapshot?: Json; p_email?: string | null }; Returns: Json }
       touch_preview_presence: { Args: { p_slug: string; p_visitor_id: string; p_visitor_name?: string | null; p_screen?: string | null; p_device?: string | null }; Returns: undefined }
       record_preview_response: {
         Args: {
