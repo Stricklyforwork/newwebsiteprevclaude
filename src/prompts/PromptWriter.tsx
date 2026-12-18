@@ -9,6 +9,7 @@ import type { BrandPromptRow, BrandRow, PromptTier } from '../lib/database.types
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
 import { RunTracker, ScanTracker } from './RunTracker'
+import { keyFor, listApiKeys } from '../data/apiKeys'
 
 /** The four layers that go into every prompt, top layer wins. */
 export const promptLayers = [
@@ -816,7 +817,9 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
   const rest = styles.filter((s) => !s.tags.includes(industry))
   const perOf = (t: PromptTier) => settings.data?.tier_credits?.[t] ?? { standard: 3, advanced: 5, premium: 7 }[t]
   const cost = perOf(tier) * count
-  const enough = !credits.data || credits.data.unlimited || credits.data.monthly_left + credits.data.extra >= cost
+  const keys = useAsync(() => listApiKeys(brand.workspace_id).catch(() => []), [brand.workspace_id])
+  const ownKey = keyFor(keys.data ?? [], brand.id, 'prompts')
+  const enough = !!ownKey || !credits.data || credits.data.unlimited || credits.data.monthly_left + credits.data.extra >= cost
   const ready = snap && ['ready', 'partial', 'insufficient_data'].includes(snap.status)
   const rec = snap?.recommendation
 
@@ -1058,7 +1061,7 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
             </div>
           </fieldset>
           <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <CreditLine credits={credits.data} cost={cost} />
+            {ownKey ? <span className="text-xs text-ink-2"><strong className="font-semibold text-ink">Your own Claude key</strong> (ending {ownKey.last4}). No credits used. Anthropic bills you.</span> : <CreditLine credits={credits.data} cost={cost} />}
             <Button onClick={() => setStep(3)} disabled={!enough}>
               Continue <ArrowRight size={16} />
             </Button>
@@ -1170,7 +1173,7 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
               <li><span className="text-ink-2">Depth:</span> {TIER_INFO.find((t) => t.id === tier)!.name}, {count} concept{count > 1 ? 's' : ''}</li>
             </ul>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-              <CreditLine credits={credits.data} cost={cost} />
+              {ownKey ? <span className="text-xs text-ink-2"><strong className="font-semibold text-ink">Your own Claude key</strong> (ending {ownKey.last4}). No credits used. Anthropic bills you.</span> : <CreditLine credits={credits.data} cost={cost} />}
               <Button onClick={write} disabled={!enough || busy || !!chatProblem}>
                 {busy ? <Loader2 size={16} className="animate-spin" /> : <PenLine size={16} />} Write {count} concept{count > 1 ? 's' : ''}
               </Button>
