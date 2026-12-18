@@ -296,7 +296,7 @@ function PromptFlow({ workspaceId, brands, initialBrand, onBack, onBuilt }: { wo
         <p className="text-xs font-medium text-ink-2">Writing prompts for</p>
         <h1 className="text-page">{brand.name}</h1>
         <div className="mt-6">
-          <PromptWriter brand={brand} onBack={() => setBrand(null)} onDone={() => setDone(true)} />
+          <PromptWriter brand={brand} onBack={() => setBrand(null)} onStarted={() => { setDone(true); window.location.hash = `#/brands/${brand.id}?tab=Prompts` }} />
         </div>
         {done && (
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-sm bg-[#E6F4EA] px-4 py-3">

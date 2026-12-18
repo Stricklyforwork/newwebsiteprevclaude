@@ -114,7 +114,7 @@ const demoEngine = {
   prompts: [] as BrandPromptRow[],
   ledger: [] as LedgerRow[],
   credits: { unlimited: false, label: null, monthly: 100, monthly_left: 100, extra: 0 } as CreditState,
-  config: { tier_credits: { standard: 1, advanced: 2, premium: 5 }, pack_credits: 25, pack_price_cents: 2000, continuation_credits: 1, credits_month_default: 100, tier_budgets: { standard: 12000, advanced: 26000, premium: 49000 }, prompt_runs_per_day: 200 } as CreditConfig,
+  config: { tier_credits: { standard: 1, advanced: 3, premium: 6 }, pack_credits: 25, pack_price_cents: 2000, continuation_credits: 1, credits_month_default: 100, tier_budgets: { standard: 12000, advanced: 26000, premium: 49000 }, prompt_runs_per_day: 200 } as CreditConfig,
 }
 
 function demoPromptText(brand: string, concept: string, tier: PromptTier) {
@@ -346,7 +346,7 @@ export const AGENCY_GUIDE_FIELDS: Array<[string, string, string]> = [
   ['tone', 'Tone and writing', 'Plain, warm, confident. Short sentences. No hype.'],
   ['design', 'Design likes and dislikes', 'Real photos over illustrations. No pill badges or sparkle icons.'],
   ['styles', 'Preferred styles and colors', 'Lean Editorial or Quiet Luxury. Flexible on color.'],
-  ['navigation', 'Menus and footer', 'Logo left, 5 items max, phone in the header. Footer credit: Site by Call Dillon.'],
+  ['navigation', 'Menus and footer', 'Logo left, 5 items max, phone in the header. Footer credit with your agency name.'],
   ['integrations', 'Integrations and real destinations', 'HighLevel calendar for bookings. Forms go to the HighLevel CRM.'],
   ['conversion', 'Conversion preferences', 'One main action per page. Click to call on mobile for local services.'],
   ['brand_rules', 'Brand and asset rules', 'Never redraw a client logo. Ask before changing brand colors.'],
@@ -504,4 +504,68 @@ export async function adminRunDetail(runId: string): Promise<{ costs: CostRow[];
   const ids = (concepts ?? []).map((c) => c.id)
   const { data: reviews } = ids.length ? await sb.from('prompt_concept_reviews').select('id, concept_id, attempt, checks, review, repaired, created_at').in('concept_id', ids).order('created_at') : { data: [] }
   return { costs: (costs ?? []) as CostRow[], concepts: (concepts ?? []) as ConceptRow[], reviews: (reviews ?? []) as ReviewRow[] }
+}
+
+/** AI help for one agency guide field. Short, free and rate limited on the server. */
+export async function guideHelp(input: { workspaceId: string; label: string; example: string; text: string; fields: Record<string, string> }): Promise<string> {
+  if (!sb) {
+    await new Promise((r) => setTimeout(r, 700))
+    const base = input.text.trim() || input.example
+    return base.replace(/\s+/g, ' ').replace(/[\u2014\u2013]/g, ', ').slice(0, 280)
+  }
+  const out = await invoke<{ text: string }>({ kind: 'guide_help', ...input })
+  return out.text
+}
+
+/* ---------- Saved examples: what the agency liked ---------- */
+
+export type ExampleScope = 'any' | 'industry' | 'style'
+export type PromptExample = { id: string; workspace_id: string; prompt_id: string | null; note: string; scope: ExampleScope; industry_slug: string | null; style_slug: string | null; title: string; created_at: string }
+const demoExamples: PromptExample[] = []
+
+export async function listExamples(workspaceId: string): Promise<PromptExample[]> {
+  if (!sb) return demoExamples.filter((e) => e.workspace_id === workspaceId)
+  const { data, error } = await sb.from('agency_prompt_examples').select('*').eq('workspace_id', workspaceId).order('created_at', { ascending: false }).limit(100)
+  fail(error)
+  return (data ?? []) as PromptExample[]
+}
+
+export async function addExample(input: Omit<PromptExample, 'id' | 'created_at'>): Promise<void> {
+  if (!sb) {
+    demoExamples.unshift({ ...input, id: uid(), created_at: nowIso() })
+    return
+  }
+  const { error } = await sb.from('agency_prompt_examples').insert(input)
+  fail(error)
+}
+
+export async function removeExample(id: string): Promise<void> {
+  if (!sb) {
+    const i = demoExamples.findIndex((e) => e.id === id)
+    if (i >= 0) demoExamples.splice(i, 1)
+    return
+  }
+  const { error } = await sb.from('agency_prompt_examples').delete().eq('id', id)
+  fail(error)
+}
+
+/* ---------- Build notes: notes and the published link per prompt ---------- */
+
+export type BuildNote = { prompt_id: string; workspace_id: string; brand_id: string; notes: string; published_url: string | null; updated_at: string }
+const demoNotes = new Map<string, BuildNote>()
+
+export async function listBuildNotes(brandId: string): Promise<BuildNote[]> {
+  if (!sb) return [...demoNotes.values()].filter((n) => n.brand_id === brandId)
+  const { data, error } = await sb.from('prompt_build_notes').select('*').eq('brand_id', brandId)
+  fail(error)
+  return (data ?? []) as BuildNote[]
+}
+
+export async function saveBuildNote(n: Omit<BuildNote, 'updated_at'>): Promise<void> {
+  if (!sb) {
+    demoNotes.set(n.prompt_id, { ...n, updated_at: nowIso() })
+    return
+  }
+  const { error } = await sb.from('prompt_build_notes').upsert({ ...n, updated_at: nowIso() })
+  fail(error)
 }

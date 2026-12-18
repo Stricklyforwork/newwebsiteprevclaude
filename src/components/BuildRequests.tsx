@@ -1,5 +1,5 @@
 import { Hammer, Loader2 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { cancelBuild, listBuildRequests, requestBuild } from '../data/api'
 import type { BuildStatus } from '../lib/database.types'
@@ -7,6 +7,7 @@ import { timeAgo } from '../lib/time'
 import { useAsync } from '../lib/useAsync'
 import { Button } from './ui/Button'
 import { Card } from './ui/Card'
+import { Dialog } from './ui/Dialog'
 
 const label: Record<BuildStatus, [string, string]> = {
   requested: ['Waiting for the build team', 'bg-[#FEF7E0] text-[#8A5A00]'],
@@ -16,10 +17,10 @@ const label: Record<BuildStatus, [string, string]> = {
 }
 
 /** Ask the New Website Preview team to build this brand's website. */
-export function BuildRequests({ brandId, workspaceId }: { brandId: string; workspaceId: string }) {
+export function BuildRequests({ brandId, workspaceId, bare, onSent }: { brandId: string; workspaceId: string; bare?: boolean; onSent?: () => void }) {
   const list = useAsync(() => listBuildRequests(brandId), [brandId])
   const [notes, setNotes] = useState('')
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(!!bare)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const active = list.data?.find((r) => r.status === 'requested' || r.status === 'building')
@@ -30,8 +31,9 @@ export function BuildRequests({ brandId, workspaceId }: { brandId: string; works
     try {
       await requestBuild(workspaceId, brandId, notes)
       setNotes('')
-      setOpen(false)
+      setOpen(!!bare && false)
       list.reload()
+      onSent?.()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send the request')
     } finally {
@@ -39,8 +41,10 @@ export function BuildRequests({ brandId, workspaceId }: { brandId: string; works
     }
   }
 
+  const Wrap = ({ children }: { children: ReactNode }) => (bare ? <div>{children}</div> : <Card className="p-5">{children}</Card>)
   return (
-    <Card className="p-5">
+    <Wrap>
+      {!bare && (
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <span className="grid size-8 place-items-center rounded-full bg-[#FFE8D6] text-[#B04A00]">
@@ -53,14 +57,17 @@ export function BuildRequests({ brandId, workspaceId }: { brandId: string; works
         </div>
         {!active && !open && <Button onClick={() => setOpen(true)}>Request a build</Button>}
       </div>
-      {open && (
+      )}
+      {open && !active && (
         <div className="mt-4 space-y-3">
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={4000} placeholder="Anything the build team should know (optional)" aria-label="Notes for the build team" className="w-full rounded-sm border border-line px-3 py-2 text-sm focus:border-action focus:outline-none" />
           <p className="text-xs text-ink-2">Add their website login on the Vault tab so the team can publish it.</p>
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setOpen(false)}>
-              Back
-            </Button>
+            {!bare && (
+              <Button variant="ghost" onClick={() => setOpen(false)}>
+                Back
+              </Button>
+            )}
             <Button onClick={send} disabled={busy}>
               {busy && <Loader2 size={16} className="animate-spin" />} Send request
             </Button>
@@ -94,6 +101,21 @@ export function BuildRequests({ brandId, workspaceId }: { brandId: string; works
           ))}
         </ul>
       )}
-    </Card>
+    </Wrap>
+  )
+}
+
+/** A small button that asks our team to build the site, for headers next to New project. */
+export function BuildButton({ brandId, workspaceId, label = 'Have our team build it' }: { brandId: string; workspaceId: string; label?: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        <Hammer size={14} /> {label}
+      </Button>
+      <Dialog open={open} onClose={() => setOpen(false)} title="Have our team build it" description="We build designs A, B and C and set up the preview for you.">
+        <BuildRequests brandId={brandId} workspaceId={workspaceId} bare />
+      </Dialog>
+    </>
   )
 }
