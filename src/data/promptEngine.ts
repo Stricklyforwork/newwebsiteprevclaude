@@ -74,9 +74,9 @@ export const RUN_COLS = 'id, workspace_id, brand_id, status, error, style_guide_
 
 /** What each tier gives. Credits come from settings; these words describe depth only. */
 export const TIER_INFO: Array<{ id: PromptTier; name: string; size: string; depth: string; pages: string; time: string }> = [
-  { id: 'standard', name: 'Standard', size: 'About 8,000 characters', depth: 'Full sitemap, menus, home page direction, a reusable service template with a unique summary for every service, real actions and checks.', pages: 'Every page planned. Home page directed section by section. Inner pages from templates.', time: 'About 3 minutes' },
-  { id: 'advanced', name: 'Advanced', size: 'About 20,000 characters', depth: 'Everything in Standard plus page by page copy for the main pages, distinct service content, FAQs from real facts and page SEO.', pages: 'Every page planned. Main pages fully written. Remaining pages listed as next steps.', time: 'About 4 minutes' },
-  { id: 'premium', name: 'Premium', size: 'Up to 50,000 characters', depth: 'Everything in Advanced plus full service and location coverage, detailed design rules and states, structured data and acceptance tests.', pages: 'Every supported page fully written, where the site fits in one prompt.', time: 'About 5 minutes' },
+  { id: 'standard', name: 'Standard', size: 'About 20,000 characters', depth: 'A full creative world, design system and hero, then every home page section directed with real copy, plus mobile and quality rules.', pages: 'Home page fully directed. Other real pages planned with their purpose and action.', time: 'About 4 minutes' },
+  { id: 'advanced', name: 'Advanced', size: 'About 35,000 characters', depth: 'Everything in Standard plus photo assignments, image briefs and the main inner pages with layout and key copy.', pages: 'Home page and main inner pages directed.', time: 'About 5 minutes' },
+  { id: 'premium', name: 'Premium', size: 'Up to 50,000 characters', depth: 'Everything in Advanced plus a full page for every real service, category and location, SEO for every page and acceptance tests.', pages: 'Every supported page fully written, where the site fits in one prompt.', time: 'About 6 minutes' },
 ]
 
 export const COVERAGE_LABEL: Record<CoveragePage['coverage'], string> = { architecture_only: 'Planned', template: 'Template', section_direction: 'Directed', full_copy: 'Full copy' }
@@ -114,7 +114,7 @@ const demoEngine = {
   prompts: [] as BrandPromptRow[],
   ledger: [] as LedgerRow[],
   credits: { unlimited: false, label: null, monthly: 100, monthly_left: 100, extra: 0 } as CreditState,
-  config: { tier_credits: { standard: 1, advanced: 3, premium: 6 }, pack_credits: 25, pack_price_cents: 2000, continuation_credits: 1, credits_month_default: 100, tier_budgets: { standard: 12000, advanced: 26000, premium: 49000 }, prompt_runs_per_day: 200 } as CreditConfig,
+  config: { tier_credits: { standard: 3, advanced: 5, premium: 7 }, pack_credits: 25, pack_price_cents: 2000, continuation_credits: 2, credits_month_default: 100, tier_budgets: { standard: 22000, advanced: 38000, premium: 49500 }, prompt_runs_per_day: 200 } as CreditConfig,
 }
 
 function demoPromptText(brand: string, concept: string, tier: PromptTier) {
