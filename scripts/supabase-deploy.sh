@@ -12,7 +12,7 @@ run_sql() {
   status=$(curl -sS -o /tmp/sql-out.json -w '%{http_code}' -X POST "$API" \
     -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data "$body")
   if [ "$status" -ge 300 ]; then
-    echo "SQL failed ($status):"; cat /tmp/sql-out.json; echo; return 1
+    { echo "SQL failed ($status):"; cat /tmp/sql-out.json; echo; } >&2; return 1
   fi
   cat /tmp/sql-out.json
 }
@@ -29,7 +29,7 @@ for f in $(ls supabase/migrations/*.sql | sort); do
   run_sql "begin;
 $sql
 ;
-insert into supabase_migrations.schema_migrations (version, name) values ('$version', '$esc_name') on conflict (version) do nothing;
+insert into supabase_migrations.schema_migrations (version, name) select case when exists (select 1 from supabase_migrations.schema_migrations where version = '$version') then '${version}_$esc_name' else '$version' end, '$esc_name';
 commit;" > /dev/null
   echo "Applied $base"
 done
