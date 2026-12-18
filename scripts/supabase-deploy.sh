@@ -53,6 +53,6 @@ for fn in $changed; do
   fi
   flag=""; [[ "$no_jwt" == *" $fn "* ]] && flag="--no-verify-jwt"
   echo "Deploying $fn"
-  supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --use-api $flag
+  supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --use-api --yes $flag
 done
 echo "Done"
