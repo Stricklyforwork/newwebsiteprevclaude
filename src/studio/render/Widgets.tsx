@@ -3,6 +3,9 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type R
 import { LiveChatPanel, useLiveChat } from '../../chat/LiveChat'
 import { cn } from '../../lib/cn'
 import { videoSource, type PopupStyle, type StudioComponent, type Theme } from '../model'
+import { looksLikePricing } from '../componentCatalog'
+import { customerKey, offerEnd, timeColor } from '../offerClock'
+export { customerKey }
 
 export type Runtime = {
   /** Interactive widgets respond to clicks. False while designing. */
@@ -15,12 +18,6 @@ export type Runtime = {
   embedded?: boolean
   /** Reports something the visitor did (form entry, prize, approval). Stored on shared previews. */
   emit?: (kind: Emitted, data: Record<string, string | number>, who?: { name?: string; email?: string }, files?: File[]) => Promise<boolean> | boolean | void
-}
-
-/** Storage key for one customer link, or null outside a shared link (Studio tests start fresh). */
-export function customerKey(name: string): string | null {
-  const m = window.location.hash.match(/^#\/p\/([a-z0-9-]+)/)
-  return m ? `nwp:${m[1]}:${name}` : null
 }
 
 /** State that survives a refresh on a customer link. Countdowns and prizes use it. */
@@ -183,6 +180,8 @@ function useAction(c: StudioComponent, rt: Runtime) {
     else if (a === 'open' && c.content.targetId) rt.open(c.content.targetId)
     else if (a === 'close') rt.close()
     else if (a === 'pricing') rt.pricing?.()
+    // Words like "See pricing" with no action picked still lead to prices.
+    else if (a === 'none' && rt.pricing && looksLikePricing(c.content.buttonText)) rt.pricing()
   }
 }
 
@@ -394,7 +393,7 @@ function FormW({ c, L, rt }: P) {
 
 /** The deadline is fixed on the first visit and kept, so a refresh does not restart it. */
 function useCountdown(id: string, minutes: number) {
-  const [end] = useKept(`countdown:${id}:${minutes}`, () => Date.now() + minutes * 60_000 * 0.92) // starts 8% in, so the customer sees it already moving
+  const [end] = useState(() => offerEnd(id, minutes))
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 1000)
@@ -404,11 +403,6 @@ function useCountdown(id: string, minutes: number) {
   return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60, s]
 }
 
-/** Green with lots of time, amber halfway, red at the end. */
-function timeColor(frac: number) {
-  const hue = Math.round(4 + 136 * Math.max(0, Math.min(1, frac)) ** 0.8)
-  return `hsl(${hue} 80% 46%)`
-}
 const cents = (n: number) => n.toLocaleString(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 /**

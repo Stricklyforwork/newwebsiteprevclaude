@@ -6,6 +6,7 @@ import { getSharedPreview, recordResponse, touchPresence, uploadFeedbackImages, 
 import { readPref, writePref } from '../lib/storage'
 import { parseDoc } from '../studio/model'
 import type { StageResponse } from '../studio/Stage'
+import { SplashScreen, type SplashInfo } from '../studio/SplashScreen'
 import { Viewer, type Pin, type Who } from '../studio/Viewer'
 
 function visitorId(): string {
@@ -42,7 +43,15 @@ export function SharedPreview() {
   }, [preview, slug])
 
   useEffect(() => {
-    getSharedPreview(slug).then(setPreview).catch(() => setPreview(null))
+    getSharedPreview(slug)
+      .then((p) => {
+        setPreview(p)
+        if (p && p.agency_splash !== false && p.agency_name) {
+          const doc = parseDoc(p.settings)
+          writePref(`splash:${slug}`, { name: p.agency_name, logo: p.agency_logo, color: p.agency_color || doc.theme.accent, brandName: p.brand_name, look: doc.theme.splash })
+        } else writePref(`splash:${slug}`, null)
+      })
+      .catch(() => setPreview(null))
   }, [slug])
 
   useEffect(() => {
@@ -90,7 +99,10 @@ export function SharedPreview() {
     return send({ kind: 'comment', data: { message: message || 'Voice note', ...spot, ...(audio ? { audio } : {}) } })
   }
 
-  if (preview === undefined)
+  if (preview === undefined) {
+    // Show the agency's own loading screen right away for people who opened this link before.
+    const seen = readPref<SplashInfo | null>(`splash:${slug}`, null)
+    if (seen?.name) return <SplashScreen {...seen} />
     return (
       <div className="grid h-full place-items-center">
         <div className="animate-pulse">
@@ -98,6 +110,7 @@ export function SharedPreview() {
         </div>
       </div>
     )
+  }
   if (preview === null)
     return (
       <div className="grid h-full place-items-center px-6 text-center">

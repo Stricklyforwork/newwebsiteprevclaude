@@ -9,7 +9,7 @@ import { groups, offerArchetypes, singleTypes } from './componentCatalog'
 import { WidgetBody, look } from './render/Widgets'
 import { Outline } from './Outline'
 import { DRAG_TYPE } from './Stage'
-import { allCatalogItems, createComponent, fonts, popupStyles, summary, type CatalogItem, type Theme } from './model'
+import { allCatalogItems, createComponent, fonts, popupStyles, splashStyle, summary, type CatalogItem, type Theme } from './model'
 import type { StudioApi } from './useStudioDoc'
 
 type Props = {
@@ -325,6 +325,26 @@ function ThemePanel({ api }: { api: StudioApi }) {
         Corners <span className="font-normal text-ink-2">{t.radius}px</span>
         <input type="range" min={0} max={24} value={t.radius} onChange={(e) => set({ radius: Number(e.target.value) })} className="mt-2 w-full accent-[#1A73E8]" />
       </label>
+
+      <div>
+        <div className="text-[13px] font-medium">Loading screen</div>
+        <p className="mt-0.5 text-xs text-ink-2">Shows your logo and name for about a second while the preview opens.</p>
+        <div className="mt-2 grid grid-cols-5 gap-1">
+          {(['white', 'dark', 'brand', 'gradient', 'image'] as const).map((bg) => {
+            const st = splashStyle({ bg, image: t.splash?.image }, t.accent)
+            const on = (t.splash?.bg ?? 'white') === bg
+            return (
+              <button key={bg} onClick={() => set({ splash: { ...t.splash, bg } })} aria-pressed={on} className={cn('overflow-hidden rounded-sm border text-[10px] font-medium', on ? 'border-action ring-2 ring-action/30' : 'border-line hover:border-line-strong')}>
+                <span className="grid h-9 place-items-center" style={{ background: st.background }}>
+                  <span className="size-3 rounded-[3px]" style={{ background: st.light ? '#fff' : t.accent }} />
+                </span>
+                <span className={cn('block py-0.5', on ? 'text-action' : 'text-ink-2')}>{{ white: 'White', dark: 'Dark', brand: 'Color', gradient: 'Glow', image: 'Picture' }[bg]}</span>
+              </button>
+            )
+          })}
+        </div>
+        {t.splash?.bg === 'image' && <input value={t.splash.image ?? ''} onChange={(e) => set({ splash: { bg: 'image', image: e.target.value } })} placeholder="Link to a picture (https://…)" aria-label="Loading screen picture link" className="mt-2 h-9 w-full rounded-sm border border-line px-2 text-sm" />}
+      </div>
 
       <div className="border-t border-line pt-4">
         <div className="text-[13px] font-semibold">Popup rules</div>

@@ -1,8 +1,8 @@
-import { Globe, Hand, Heart, Receipt } from 'lucide-react'
+import { AtSign, Globe, Hand, Heart, PenTool, Receipt } from 'lucide-react'
 import { barHeader, type Landing as LandingDoc, type StudioDoc } from './model'
 
 /** The customer's journey. "website" is the live site itself, the rest are pages here. */
-export type StepId = 'intro' | 'website' | 'style' | 'review'
+export type StepId = 'intro' | 'website' | 'style' | 'logos' | 'domains' | 'review'
 export type PageStep = Exclude<StepId, 'website'>
 
 /** True when the pricing page has a number to show. */
@@ -15,7 +15,10 @@ export function journey(l: LandingDoc): { id: StepId; label: string; icon: typeo
   return [
     { id: 'intro', label: 'Welcome', icon: Hand },
     { id: 'website', label: 'Website', icon: Globe },
-    ...(l.preferences ? [{ id: 'style' as const, label: 'Your style', icon: Heart }] : []),
+    // Extras show only when the agency turned them on and gave the customer something to pick.
+    ...(l.extras?.style?.on && l.extras.style.options.length ? [{ id: 'style' as const, label: 'Your style', icon: Heart }] : []),
+    ...(l.extras?.logos?.on && l.extras.logos.options.length ? [{ id: 'logos' as const, label: 'Logo', icon: PenTool }] : []),
+    ...(l.extras?.domains?.on && l.extras.domains.options.length ? [{ id: 'domains' as const, label: 'Domain', icon: AtSign }] : []),
     { id: 'review', label: landingPriced(l) ? 'Pricing' : 'Approve', icon: Receipt },
   ]
 }

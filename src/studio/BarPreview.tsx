@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { barHeader, barName, type StudioDoc, type ViewerBar } from './model'
 import { journey } from './journey'
+import { landingHasPrices, looksLikePricing } from './componentCatalog'
 
 type Design = { key: string; label: string }
 
@@ -118,11 +119,16 @@ export function BarFrame({
   const siteTabs = (n: number) => (
     <>
       {designs.map((d, j) => (
-        <button key={d.key} role="tab" onClick={() => { onDesign(d.key); onPage?.('website') }} className={tabBtn(page === 'website' && current === d.key)} title={d.label} aria-selected={page === 'website' && current === d.key}>
+        <button key={d.key} role="tab" onClick={() => { onDesign(d.key); onPage?.('website') }} className={tabBtn(page === 'website' && current === d.key)} title={d.label !== `Design ${d.key}` ? `Design ${d.key}: ${d.label}` : d.label} aria-selected={page === 'website' && current === d.key}>
           {!vertical && j === 0 && n >= 0 && num(n, page === 'website')}
-          {vertical ? d.key : designs.length > 1 ? d.label : 'Website'}
+          {vertical ? d.key : designs.length > 1 ? `Design ${d.key}` : 'Website'}
         </button>
       ))}
+      {!!doc.compareUrl.trim() && (
+        <span className={tabBtn(false)} title="The customer's current website">
+          {vertical ? 'O' : 'Original site'}
+        </span>
+      )}
       {canCompare && (
         <span className={tabBtn(false)} title="Compare">
           <Columns2 size={13} /> {!vertical && <span className="hidden @2xl:inline">Compare</span>}
@@ -147,12 +153,15 @@ export function BarFrame({
           })}
     </div>
   )
-  const cta = header?.content.buttonText?.trim()
+  const ctaText = header?.content.buttonText?.trim()
+  // Same rule as the customer bar: a pricing button repeats the Pricing step, so it hides when that step is there.
+  const ctaPricing = header?.content.action === 'pricing' || ((header?.content.action ?? 'none') === 'none' && looksLikePricing(ctaText))
+  const cta = ctaPricing && landingHasPrices(doc) ? '' : ctaText
   const actions = (
-    <div className={cn('flex items-center gap-1.5', vertical ? 'flex-col' : 'min-w-0 justify-end')}>
+    <div className={cn('flex items-center gap-1.5', vertical ? 'flex-col' : 'shrink-0 justify-end @3xl:grow @3xl:basis-0')}>
       {cta && !vertical && (
         <button
-          onClick={() => (header!.content.action === 'pricing' ? onPricing?.() : onEditHeader?.(header!.id))}
+          onClick={() => (ctaPricing ? onPricing?.() : onEditHeader?.(header!.id))}
           className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold whitespace-nowrap text-[#202124] hover:bg-white/90"
           title={header!.content.action === 'pricing' ? 'Open the pricing page' : 'Edit this button'}
         >
@@ -171,7 +180,7 @@ export function BarFrame({
     <button
       onClick={() => header && onEditHeader?.(header.id)}
       disabled={!header || !onEditHeader}
-      className="flex min-w-0 items-center gap-2.5 rounded-lg text-left enabled:hover:bg-white/5"
+      className={cn("flex min-w-0 items-center gap-2.5 rounded-lg text-left enabled:hover:bg-white/5", !vertical && "min-w-8 shrink-0 @3xl:shrink @3xl:grow @3xl:basis-0")}
       title={header ? 'Edit the name and button' : name}
     >
       {logo}
@@ -194,9 +203,9 @@ export function BarFrame({
         </div>
       ) : (
         <div className="@container relative z-[46] shrink-0 bg-[#202124] text-white">
-          <div className="grid min-h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 @3xl:grid-cols-[1fr_auto_1fr] @3xl:gap-3">
+          <div className="flex min-h-12 items-center gap-2 px-3 py-1.5 @3xl:gap-3">
             {brandBlock}
-            <div className="flex min-w-0 justify-center">{tabs}</div>
+            <div className="flex min-w-0 shrink justify-center max-@3xl:flex-1">{tabs}</div>
             {actions}
           </div>
         </div>

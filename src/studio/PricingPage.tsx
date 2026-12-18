@@ -60,6 +60,8 @@ export function PricingPage({
   sending,
   failed,
   onSubmit,
+  offerLine,
+  picks = [],
 }: {
   landing: Landing
   brandName: string
@@ -82,6 +84,10 @@ export function PricingPage({
   sending: boolean
   failed: boolean
   onSubmit: (e: FormEvent) => void
+  /** A live countdown discount on the website price. */
+  offerLine?: { label: string; off: number; left: string } | null
+  /** What the customer picked on the extra steps, like a logo or domains. No price. */
+  picks?: { label: string; value: string }[]
 }) {
   const terms = (landing.terms ?? []).map((t) => t.trim()).filter(Boolean)
   const packages = landing.packages ?? []
@@ -96,9 +102,11 @@ export function PricingPage({
   const dueNow = pay === 'part' && deposit ? Math.round((prices.dueToday * deposit) / 100) : prices.dueToday
   const later = prices.dueToday - dueNow
   const listTotal = lines.reduce((n, l) => n + (l.billing === 'one_time' ? (l.listPrice && l.listPrice > l.price ? l.listPrice : l.price) : 0), 0)
-  const saved = listTotal - prices.oneTime
+  const saved = Math.round((listTotal - prices.dueToday) * 100) / 100
   const diyTotal = diy.reduce((n, d) => n + d.price, 0)
   const diySave = diyTotal - prices.dueToday
+  /** Nothing priced: this page is a plain approval, with no $0 totals. */
+  const priced = lines.some((l) => l.price > 0) || prices.monthly > 0 || prices.yearly > 0
   const signed = !terms.length || (checked.every(Boolean) && name.trim().length > 1)
   const ready = signed && name.trim() && /\S+@\S+\.\S+/.test(email)
   const field = 'block h-11 w-full rounded-lg border border-[#DADCE0] bg-white px-3 text-sm text-[#202124] outline-none focus:border-[#1A73E8]'
@@ -107,7 +115,7 @@ export function PricingPage({
     <form onSubmit={onSubmit} className="mx-auto max-w-xl space-y-4">
       <div>
         <p className="text-xs font-bold tracking-[0.12em] uppercase" style={{ color: accent }}>
-          Your order
+          {priced ? 'Your order' : 'Your approval'}
         </p>
         <h2 className="mt-1 text-2xl font-bold">{brandName}</h2>
       </div>
@@ -122,14 +130,15 @@ export function PricingPage({
             <span className="min-w-0 flex-1">
               <span className="block text-base font-bold">You save {money(saved)}</span>
               <span className="block text-[13px]">
-                {pct(listTotal, prices.oneTime)}% off the regular price of {money(listTotal)}
+                {pct(listTotal, prices.dueToday)}% off the regular price of {money(listTotal)}
               </span>
             </span>
           </div>
         )}
         <ul className="divide-y divide-[#E8EAED] text-sm">
-          {lines.length === 0 && <li className="px-4 py-3 text-[#5F6368]">Nothing picked yet.</li>}
-          {lines.map((l) => (
+          {priced && lines.length === 0 && <li className="px-4 py-3 text-[#5F6368]">Nothing picked yet.</li>}
+          {!priced && !picked && !picks.length && <li className="px-4 py-3 text-[#5F6368]">Tell us you are happy with the website, or leave a note on what to change.</li>}
+          {priced && lines.map((l) => (
             <li key={l.id} className="flex items-center gap-2 px-4 py-3">
               <span className="min-w-0 flex-1 text-[#3C4043]">{l.name}</span>
               <OffPill list={l.listPrice} now={l.price} />
@@ -137,13 +146,29 @@ export function PricingPage({
               <span className="shrink-0 font-semibold text-[#202124] tabular-nums">{l.price > 0 ? `${money(l.price)}${billingSuffix[l.billing]}` : <span className="text-[#137333]">Free</span>}</span>
             </li>
           ))}
+          {offerLine && (
+            <li className="flex items-center gap-2 bg-[#F6FBF7] px-4 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium text-[#137333]">{offerLine.label}</span>
+                {offerLine.left && <span className="block text-[12px] text-[#5F6368] tabular-nums">Shrinks every second · {offerLine.left} left</span>}
+              </span>
+              <span className="shrink-0 font-semibold text-[#137333] tabular-nums">−{money(offerLine.off)}</span>
+            </li>
+          )}
           {picked && (
             <li className="flex items-center justify-between gap-2 px-4 py-3">
               <span className="text-[#3C4043]">Your design</span>
               <span className="font-semibold">{picked}</span>
             </li>
           )}
+          {picks.map((p) => (
+            <li key={p.label} className="flex items-center justify-between gap-3 px-4 py-3">
+              <span className="shrink-0 text-[#3C4043]">{p.label}</span>
+              <span className="min-w-0 truncate text-right font-semibold">{p.value}</span>
+            </li>
+          ))}
         </ul>
+        {priced && (
         <div className="border-t border-[#E8EAED] px-4 py-4">
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-[15px] font-semibold">Due today</span>
@@ -172,6 +197,7 @@ export function PricingPage({
             {prices.yearly > 0 && <p>Then {money(prices.yearly)} each year.</p>}
           </div>
         </div>
+        )}
       </section>
 
       {/* Packages */}
@@ -347,13 +373,13 @@ export function PricingPage({
       >
         {sending ? 'Sending…' : (
           <>
-            {landing.acceptLabel || 'Accept'}
+            {priced ? landing.acceptLabel || 'Accept' : landing.acceptLabel && landing.acceptLabel !== 'Accept and continue' ? landing.acceptLabel : 'Approve the website'}
             {dueNow > 0 ? ` · ${money(dueNow)}` : ''} <ArrowRight size={18} />
           </>
         )}
       </button>
       {failed && <p className="text-center text-[13px] text-[#B3261E]">Not sent. Check your connection and try again.</p>}
-      <p className="text-center text-[12px] text-[#5F6368]">No payment is taken on this page. We confirm everything with you before any charge.</p>
+      {priced && <p className="text-center text-[12px] text-[#5F6368]">No payment is taken on this page. We confirm everything with you before any charge.</p>}
     </form>
   )
 }

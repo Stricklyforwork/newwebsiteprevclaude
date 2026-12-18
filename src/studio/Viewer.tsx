@@ -1,14 +1,17 @@
 import { Check, Columns2, Home, Layers, MessageCircle, MessageSquarePlus, MessageSquareText, MousePointer2, X } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { LiveChatPanel, useLiveChat } from '../chat/LiveChat'
 import { DEMO_MODE } from '../lib/env'
 import { cn } from '../lib/cn'
 import { normalizeUrl } from '../lib/url'
 import { Landing } from './Landing'
+import { SplashScreen } from './SplashScreen'
+import { OfferChip } from './OfferChip'
+import { findOffer, syncOfferPrices } from './offerClock'
 import { journey, type PageStep } from './journey'
 import { VoiceNote } from './VoiceNote'
 import { HUB_ID, barHeader, barName, withoutBarHeader } from './model'
-import { landingHasPrices } from './componentCatalog'
+import { hasPricing, landingHasPrices, looksLikePricing, pricingArchetypes } from './componentCatalog'
 import { MockSite } from './MockSite'
 import type { StudioDoc } from './model'
 import { CompareSlider } from './parts'
@@ -75,7 +78,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
   const [splash, setSplash] = useState(branding.splash !== false && !!(branding.agencyLogo || branding.agencyName))
   useEffect(() => {
     if (!splash) return
-    const t = window.setTimeout(() => setSplash(false), 1800)
+    const t = window.setTimeout(() => setSplash(false), 1100)
     return () => window.clearTimeout(t)
   }, [splash])
   const header = barHeader(doc)
@@ -94,7 +97,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       .filter((v) => v.url),
   ]
   const oldUrl = normalizeUrl(doc.compareUrl)
-  const old: Target | null = oldUrl ? { key: 'old', label: 'Current website', url: oldUrl, tint: 'grayscale(1)' } : null
+  const old: Target | null = oldUrl ? { key: 'old', label: 'Original site', url: oldUrl, tint: 'grayscale(1)' } : null
   const all = old ? [old, ...designs] : designs
   const [left, setLeft] = useState(old ? 'old' : 'A')
   const [right, setRight] = useState(old ? 'A' : 'B')
@@ -117,6 +120,20 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
     )
 
   const [hubOpen, setHubOpen] = useState({ id: '', n: 0 })
+  /** A small dark label under a tab with its full name. Long design names are cut short in the bar. */
+  const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
+  const hint = (text: string) => ({
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
+      const r = e.currentTarget.getBoundingClientRect()
+      setTip({ text, x: r.left + r.width / 2, y: r.bottom + 8 })
+    },
+    onMouseLeave: () => setTip(null),
+    onFocus: (e: React.FocusEvent<HTMLElement>) => {
+      const r = e.currentTarget.getBoundingClientRect()
+      setTip({ text, x: r.left + r.width / 2, y: r.bottom + 8 })
+    },
+    onBlur: () => setTip(null),
+  })
   /** Which welcome page step is showing when the customer is not on the live site. */
   const [page, setPage] = useState<PageStep>('intro')
   const toPage = (s: PageStep) => {
@@ -199,7 +216,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
     )
   }
 
-  const pickBtn = designs.length > 1 && mode !== 'compare' && (
+  const pickBtn = designs.length > 1 && mode !== 'compare' && current !== 'old' && (
     <button onClick={pick} disabled={picked === current} className={cn('flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold', picked === current ? 'bg-[#34A853] text-white' : 'bg-white text-[#202124] hover:bg-white/90')} title="Tell us this is your favorite">
       <Check size={14} /> <span className={cn(vertical && 'hidden')}>{picked === current ? 'Your pick' : 'Pick this design'}</span>
     </button>
@@ -222,16 +239,20 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
     )
   /** Commenting still happens on the design, so its tab stays lit. */
   const onDesign = (key: string) => tab === key || (tab === 'comment' && current === key)
+  /** Tabs always read Design A, B or C. The name the agency gave a design shows on hover. */
+  const tabName = (d: Target) => (d.key === 'old' ? 'Original site' : designs.length > 1 ? `Design ${d.key}` : 'Website')
+  const named = (d: Target) => (d.label && d.label !== tabName(d) && d.label !== `Design ${d.key}` ? `${tabName(d)}: ${d.label}` : tabName(d))
+  const siteTargets = old ? [...designs, old] : designs
   const siteTabs = (compact: boolean, n: number) => (
     <>
-      {designs.map((d, j) => (
-        <button key={d.key} role="tab" aria-selected={onDesign(d.key)} onClick={() => { setScreen('site'); setCurrent(d.key); setMode('browse') }} className={tabBtn(onDesign(d.key))} title={d.label}>
+      {siteTargets.map((d, j) => (
+        <button key={d.key} role="tab" aria-selected={onDesign(d.key)} onClick={() => { setScreen('site'); setCurrent(d.key); setMode('browse') }} className={tabBtn(onDesign(d.key))} aria-label={named(d)} {...hint(named(d))}>
           {!compact && j === 0 && n >= 0 && num(n, screen === 'site')}
-          {compact ? d.key : (
+          {compact ? (d.key === 'old' ? 'O' : d.key) : (
             <>
-              <span className={cn(steps.length > 0 && !onDesign(d.key) && 'hidden @2xl:inline')}>{designs.length > 1 ? d.label : 'Website'}</span>
-              {/* On a phone a closed design tab still shows its letter, so it never looks empty. */}
-              {steps.length > 0 && !onDesign(d.key) && designs.length > 1 && <span className="@2xl:hidden">{d.key}</span>}
+              <span className={cn('whitespace-nowrap', steps.length > 0 && !onDesign(d.key) && 'hidden @2xl:inline')}>{tabName(d)}</span>
+              {/* On a phone a closed tab still shows its letter, so it never looks empty. */}
+              {steps.length > 0 && !onDesign(d.key) && siteTargets.length > 1 && <span className="@2xl:hidden">{d.key === 'old' ? 'Original' : d.key}</span>}
             </>
           )}
           {picked === d.key && <Check size={13} className="shrink-0 text-[#34A853]" />}
@@ -252,7 +273,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
             st.id === 'website' ? (
               <span key={st.id} className="contents">{siteTabs(compact, i)}</span>
             ) : (
-              <button key={st.id} role="tab" aria-selected={tab === st.id} onClick={() => toPage(st.id as PageStep)} className={tabBtn(tab === st.id)} title={st.label}>
+              <button key={st.id} role="tab" aria-selected={tab === st.id} onClick={() => toPage(st.id as PageStep)} className={tabBtn(tab === st.id)} title={st.label} aria-label={`Step ${i + 1}: ${st.label}`}>
                 {compact ? (st.id === 'intro' ? <Home size={14} className="shrink-0" /> : i + 1) : num(i, tab === st.id)}
                 {/* On a phone only the open step shows its name. */}
                 {!compact && <span className={cn(tab !== st.id && 'hidden @2xl:inline')}>{st.label}</span>}
@@ -279,13 +300,31 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       {sender.charAt(0).toUpperCase()}
     </span>
   )
-  const ctaText = header?.content.buttonText?.trim()
-  const ctaAction = header?.content.action ?? 'none'
-  const cta = ctaText && (ctaAction !== 'pricing' || landingHasPrices(doc)) && !(ctaAction === 'url' && !header?.content.url) ? ctaText : ''
+  const offer = useMemo(() => findOffer(doc), [doc])
+  const ctaText = header?.content.buttonText?.trim() ?? ''
+  // A button with words but no action still has to do something: pricing words open prices, anything else opens Next step.
+  const rawAction = header?.content.action ?? 'none'
+  const ctaAction = rawAction === 'none' || rawAction === 'close' ? (looksLikePricing(ctaText) && hasPricing(doc) ? 'pricing' : 'hub') : rawAction
+  // The bar already has a Pricing step when the pricing page is on, so a "See pricing" button would repeat it.
+  const cta = ctaText && (ctaAction !== 'pricing' || (hasPricing(doc) && !landingHasPrices(doc))) && !(ctaAction === 'url' && !header?.content.url) ? ctaText : ''
+  /** The pricing page when there is one, else the first pricing widget, else the Next step button. */
+  const openPricing = () => {
+    if (showPricing()) return
+    const p = doc.components.find((c) => c.enabled && pricingArchetypes.has(c.archetype))
+    setScreen('site')
+    setMode('browse')
+    setHubOpen((h) => ({ id: p?.id ?? HUB_ID, n: h.n + 1 }))
+  }
   const ctaClick = () => {
-    if (ctaAction === 'pricing') showPricing()
+    if (ctaAction === 'pricing') openPricing()
     else if (ctaAction === 'url' && header?.content.url) window.open(header.content.url, '_blank', 'noopener')
-    else if (ctaAction === 'open' && header?.content.targetId) setHubOpen((h) => ({ id: header.content.targetId!, n: h.n + 1 }))
+    else if (ctaAction === 'open' && header?.content.targetId) {
+      setScreen('site')
+      setHubOpen((h) => ({ id: header.content.targetId!, n: h.n + 1 }))
+    } else {
+      setScreen('site')
+      setHubOpen((h) => ({ id: HUB_ID, n: h.n + 1 }))
+    }
   }
   // Live chat on a shared link, shown only while someone on the team is available
   // (or the customer already has a chat). It sits in the top bar when there is one,
@@ -309,17 +348,18 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       </div>
     ) : (
       <div className="@container z-[70] shrink-0 bg-[#202124] text-white">
-      <div className="grid min-h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 @3xl:grid-cols-[1fr_auto_1fr] @3xl:gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-h-12 items-center gap-2 px-3 py-1.5 @3xl:gap-3">
+        <div className="flex min-w-8 shrink-0 items-center gap-2.5 @3xl:shrink @3xl:grow @3xl:basis-0">
           {logo}
           <div className="hidden min-w-0 leading-tight @3xl:block">
             <div className="truncate text-[13px] font-semibold">{sender}</div>
             <div className="truncate text-[11px] text-white/60">For {brandName}{place ? ` · ${place}` : ''}</div>
           </div>
         </div>
-        <div className="flex min-w-0 justify-center">{tabs(false)}</div>
-        <div className="flex min-w-0 items-center justify-end gap-1.5">
+        <div className="flex min-w-0 shrink justify-center max-@3xl:flex-1">{tabs(false)}</div>
+        <div className="flex shrink-0 items-center justify-end gap-1.5 @3xl:grow @3xl:basis-0">
           {screen === 'site' && pickBtn}
+          {offer && <OfferChip offer={offer} onLock={openPricing} />}
           {cta && (
             <button onClick={ctaClick} className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap text-[#202124] hover:bg-white/90">
               {cta}
@@ -384,21 +424,12 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
 
   return (
     <>
-      {splash && (
-        <div role="status" className="nwp-anim-fade fixed inset-0 z-[200] grid place-items-center bg-white" onClick={() => setSplash(false)}>
-          <div className="px-6 text-center">
-            {branding.agencyLogo ? (
-              <img src={branding.agencyLogo} alt={sender} className="mx-auto max-h-24 max-w-56 object-contain" />
-            ) : (
-              <span className="mx-auto grid size-20 place-items-center rounded-2xl text-3xl font-bold text-white" style={{ background: branding.agencyColor || doc.theme.accent }}>
-                {sender.charAt(0).toUpperCase()}
-              </span>
-            )}
-            <p className="mt-5 text-lg font-semibold text-[#202124]">{sender}</p>
-            <p className="mt-1 text-sm text-[#5F6368]">Prepared for {brandName}</p>
-          </div>
+      {tip && (
+        <div role="tooltip" className="nwp-anim-fade pointer-events-none fixed z-[300] max-w-xs -translate-x-1/2 rounded-lg bg-[#202124] px-2.5 py-1.5 text-xs font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,.35)] ring-1 ring-white/10" style={{ left: tip.x, top: tip.y }}>
+          {tip.text}
         </div>
       )}
+      {splash && <SplashScreen name={sender} logo={branding.agencyLogo} color={branding.agencyColor || doc.theme.accent} brandName={brandName} look={doc.theme.splash} onClose={() => setSplash(false)} />}
       <div className={cn('flex h-full', screen === 'site' && vertical ? (bar.position === 'right' ? 'flex-row-reverse' : 'flex-row') : bar.position === 'bottom' && screen === 'site' ? 'flex-col-reverse' : 'flex-col')}>
       {barEl}
       <div className="relative min-h-0 min-w-0 flex-1">
@@ -414,6 +445,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
             onResponse={onResponse}
             peek={DEMO_MODE ? <MockSite name={brandName} /> : <iframe src={websiteUrl} title="Website preview" tabIndex={-1} loading="lazy" className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin" />}
             peeks={designs.length > 1 ? designs.map((d) => (DEMO_MODE ? <span className="block size-full" style={{ filter: d.tint }}><MockSite name={brandName} /></span> : <iframe src={d.url} title={d.label} tabIndex={-1} loading="lazy" className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin" />)) : undefined}
+            offer={offer}
             onOpenDesign={(i) => { setCurrent(designs[i]?.key ?? 'A'); setScreen('site'); setMode('browse') }}
           />
         </div>
@@ -433,7 +465,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
             </div>
           </>
         ) : (
-          <Stage doc={topBar ? withoutBarHeader(doc, header) : doc} device={device} mode="customer" paused={mode === 'comment'} onResponse={onResponse} hubExtras={extras} openSignal={hubOpen} onPricing={showPricing} hubGate={gate}>
+          <Stage doc={syncOfferPrices(topBar ? withoutBarHeader(doc, header) : doc)} device={device} mode="customer" paused={mode === 'comment'} onResponse={onResponse} hubExtras={extras} openSignal={hubOpen} onPricing={showPricing} hubGate={gate}>
             {site(design)}
           </Stage>
         )}
