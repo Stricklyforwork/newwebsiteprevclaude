@@ -531,6 +531,8 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                     onStep={(st) => (st === 'review' ? setPage('pricing') : st === 'intro' ? setPage('welcome') : undefined)}
                     onResponse={() => true}
                     peek={blocked && !DEMO_MODE ? undefined : site(preview.website_url, 'peek', 'Website preview')}
+                    peeks={designs.length > 1 ? designs.map((d, i) => (DEMO_MODE ? <span key={d.key} className="block size-full" style={{ filter: i ? 'hue-rotate(140deg)' : undefined }}>{site(d.url, `peek-${d.key}`, d.label)}</span> : site(d.url, `peek-${d.key}`, d.label))) : undefined}
+                    onOpenDesign={(i) => { setDesign(designs[i]?.key ?? 'A'); setPage('website') }}
                   />
                 </BarFrame>
               </div>
