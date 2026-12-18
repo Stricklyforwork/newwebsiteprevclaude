@@ -4,7 +4,7 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { VoiceTextarea } from '../components/ui/Voice'
 import { setPromptReference, uploadPromptImage } from '../data/api'
-import { TIER_INFO, addFact, assetUrl, chatEmbedProblem, creditSettings, expireStalled, generateConcepts, getSnapshot, guidePreviewUrl, latestSnapshot, listFacts, listGuideCards, myCredits, startScan, type CreditSettings, type CreditState, type Dials, type Fact, type GuideCard, type RunDetail, type SiteSnapshot, type SnapshotAsset } from '../data/promptEngine'
+import { TIER_INFO, addFact, assetUrl, chatEmbedProblem, creditSettings, expireStalled, generateConcepts, getSnapshot, guidePreviewUrl, latestSnapshot, listFacts, listGuideCards, myCredits, socialPlatform, startScan, type CreditSettings, type CreditState, type Dials, type Fact, type GuideCard, type RunDetail, type SiteSnapshot, type SnapshotAsset } from '../data/promptEngine'
 import type { BrandPromptRow, BrandRow, PromptTier } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
@@ -259,12 +259,15 @@ function ScanStep({ brand, snap, onSnap }: { brand: BrandRow; snap: SiteSnapshot
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snap?.id])
 
-  async function scan(force: boolean) {
+  async function scan(force: boolean, noSite = false) {
     setError(null)
+    const social = noSite ? null : socialPlatform(site)
+    if (social) return setError(`We cannot read ${social} pages. They sit behind a login. Click No website instead, then add the key facts yourself.`)
+    if (noSite) setSite('')
     setBusy(true)
     setScanStarted(Date.now())
     try {
-      const id = await startScan(brand.id, brand.name, site.trim(), force)
+      const id = await startScan(brand.id, brand.name, noSite ? '' : site.trim(), force || noSite)
       watch(id, Date.now())
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read the site.')
@@ -276,7 +279,7 @@ function ScanStep({ brand, snap, onSnap }: { brand: BrandRow; snap: SiteSnapshot
     <div className="space-y-4">
       <div>
         <h3 className="text-base font-semibold">Read {brand.name}'s website</h3>
-        <p className="text-sm text-ink-2">We read their own pages only. No competitor research. We pull the real logo, icons, photos and colors, and a photo from their Google Maps listing as a reference.</p>
+        <p className="text-sm text-ink-2">We read their own pages only. No competitor research. We pull the real logo, icons, photos and colors, and a photo from their Google Maps listing as a reference. We cannot read Instagram, Facebook or other social pages. If they have no website, click No website and add the facts yourself.</p>
       </div>
       <form
         className="flex flex-wrap gap-2"
@@ -290,10 +293,13 @@ function ScanStep({ brand, snap, onSnap }: { brand: BrandRow; snap: SiteSnapshot
         </label>
         <div className="relative min-w-0 flex-1">
           <Globe size={16} className="absolute top-3 left-3 text-ink-3" />
-          <input id="pw-site" value={site} onChange={(e) => setSite(e.target.value)} placeholder="theirbusiness.com (leave empty if they have none)" className="h-10 w-full rounded-sm border border-line bg-surface pr-3 pl-9 text-[15px] focus:border-action focus:outline-none" />
+          <input id="pw-site" value={site} onChange={(e) => setSite(e.target.value)} placeholder="theirbusiness.com" className="h-10 w-full rounded-sm border border-line bg-surface pr-3 pl-9 text-[15px] focus:border-action focus:outline-none" />
         </div>
         <Button type="submit" disabled={busy}>
           {busy ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />} {snap && snap.status !== 'scanning' ? 'Read again' : 'Read the site'}
+        </Button>
+        <Button type="button" variant="secondary" disabled={busy} onClick={() => scan(true, true)}>
+          No website
         </Button>
       </form>
       {busy && <ScanTracker startedAt={snap?.status === 'scanning' ? Date.parse(snap.created_at) : scanStarted} stage={snap?.status === 'scanning' ? snap.stage : null} />}
@@ -310,7 +316,8 @@ function ScanResult({ brand, snap, onRescan }: { brand: BrandRow; snap: SiteSnap
   const facts = useAsync(() => listFacts(brand.id), [brand.id, tick])
   const [field, setField] = useState(FACT_FIELDS[0])
   const [value, setValue] = useState('')
-  const [open, setOpen] = useState(false)
+  const noSite = !snap.url
+  const [open, setOpen] = useState(snap.status === 'insufficient_data')
   const intel = snap.intelligence
   const bp = intel?.business_profile
   const logos = snap.assets.filter((a) => a.role === 'logo' && a.status !== 'blocked').sort((a, b) => Number(!!b.official_logo) - Number(!!a.official_logo))
@@ -323,7 +330,9 @@ function ScanResult({ brand, snap, onRescan }: { brand: BrandRow; snap: SiteSnap
   const banner =
     snap.status === 'failed'
       ? { tone: 'bg-[#FCE8E6] text-red-ink', text: snap.error ?? 'We could not read the site.' }
-      : snap.status === 'insufficient_data'
+      : noSite
+        ? { tone: 'bg-[#E8F0FE] text-[#174EA6]', text: 'No website. Add their key facts below: services, prices, hours, phone, address and booking link. We still look for a photo on their Google Maps listing. Only what you add goes in the prompt.' }
+        : snap.status === 'insufficient_data'
         ? { tone: 'bg-[#FEF7E0] text-[#7A4D00]', text: 'We found very little on their site. Add the key facts below and we will use only those.' }
         : snap.status === 'partial'
           ? { tone: 'bg-[#FEF7E0] text-[#7A4D00]', text: 'We read part of their site. Anything we could not confirm stays out of the prompts.' }

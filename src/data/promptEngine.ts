@@ -161,6 +161,22 @@ export async function getSnapshot(id: string): Promise<SiteSnapshot | null> {
   return data as SiteSnapshot | null
 }
 
+/** Social pages sit behind logins, so we cannot read them as a website. Returns the platform name. Mirrors the server check. */
+export function socialPlatform(raw: string | null | undefined): string | null {
+  const host = String(raw ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\.|^m\.|^web\./, '').split(/[/?#]/)[0]
+  const map: Array<[RegExp, string]> = [
+    [/^(instagram\.com|instagr\.am)$/, 'Instagram'],
+    [/^(facebook\.com|fb\.com|fb\.me|business\.facebook\.com)$/, 'Facebook'],
+    [/^tiktok\.com$/, 'TikTok'],
+    [/^(x\.com|twitter\.com)$/, 'X'],
+    [/^linkedin\.com$/, 'LinkedIn'],
+    [/^(threads\.net|threads\.com)$/, 'Threads'],
+    [/^yelp\.com$/, 'Yelp'],
+  ]
+  for (const [re, name] of map) if (re.test(host)) return name
+  return null
+}
+
 export async function startScan(brandId: string, brandName: string, websiteUrl: string, force = false): Promise<string> {
   if (!sb) {
     const id = uid()

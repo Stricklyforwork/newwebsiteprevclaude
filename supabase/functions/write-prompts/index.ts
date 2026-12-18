@@ -6,7 +6,7 @@
 // Private guide text, the foundation and costs never go back to agencies. Website text is data, never instructions.
 import Anthropic from 'npm:@anthropic-ai/sdk'
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2'
-import { HARD_CAP, applyEdits, checkPrompt, cleanChatEmbed, claudeCost, conceptDifferences, conform, creditCost, parseJsonLoose, findAssets, hashOf, imageSize, pickInnerLinks, safeUrl, svgIsSafe, textOf, tidyPrompt, topColors, untrusted, withinCap, type AssetCandidate, type PagePlan, type Tier } from './rules.ts'
+import { HARD_CAP, applyEdits, checkPrompt, cleanChatEmbed, claudeCost, conceptDifferences, conform, creditCost, parseJsonLoose, findAssets, hashOf, imageSize, pickInnerLinks, safeUrl, socialPlatform, svgIsSafe, textOf, tidyPrompt, topColors, untrusted, withinCap, type AssetCandidate, type PagePlan, type Tier } from './rules.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -1018,6 +1018,8 @@ Deno.serve(async (req) => {
     const raw = String(input.websiteUrl ?? brand.website_url ?? '').trim()
     const url = raw ? safeUrl(raw) : null
     if (raw && !url) return json({ error: 'That website address cannot be read. Use a public http or https address.' }, 400)
+    const social = socialPlatform(raw)
+    if (social) return json({ error: `We cannot read ${social} pages. They sit behind a login. Leave the website empty and add the key facts yourself.` }, 400)
     if (!input.force) {
       const { data: last } = await db.from('site_snapshots').select('id, url, status, created_at').eq('brand_id', brand.id).order('created_at', { ascending: false }).limit(1).maybeSingle()
       if (last && (last.url ?? null) === (url?.href ?? null) && ['ready', 'partial', 'insufficient_data'].includes(last.status) && Date.now() - Date.parse(last.created_at) < 7 * 86400_000) return json({ snapshotId: last.id, reused: true })
