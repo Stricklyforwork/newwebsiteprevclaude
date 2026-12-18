@@ -286,6 +286,21 @@ export async function generateConcepts(input: GenerateInput): Promise<string> {
   return (await invoke<{ runId: string }>({ kind: 'generate', ...input })).runId
 }
 
+/** Renames a concept and its delivered prompt. Older prompt sets without a concept row rename the prompt itself. */
+export async function renameConcept(target: { conceptId?: string | null; promptId?: string | null }, title: string): Promise<string> {
+  const clean = title.replace(/\s+/g, ' ').trim().slice(0, 80)
+  if (!clean) throw new Error('Give the concept a name')
+  if (!sb) {
+    const c = target.conceptId ? demoEngine.concepts.find((x) => x.id === target.conceptId) : null
+    if (c) c.label = clean
+    for (const p of demoEngine.prompts) if ((c && p.concept_id === c.id && p.kind !== 'continuation') || p.id === target.promptId) p.title = clean
+    return clean
+  }
+  const { data, error } = await sb.rpc('rename_prompt_concept', { p_concept: target.conceptId ?? null, p_prompt: target.conceptId ? null : (target.promptId ?? null), p_title: clean })
+  fail(error)
+  return (data as string) ?? clean
+}
+
 export async function retryConcept(runId: string, variant: string): Promise<void> {
   if (!sb) {
     const k = demoEngine.concepts.find((c) => c.run_id === runId && c.variant === variant)

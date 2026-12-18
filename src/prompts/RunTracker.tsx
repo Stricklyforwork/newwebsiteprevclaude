@@ -169,7 +169,10 @@ export function RunTracker({ detail, tier, count, onOpen }: { detail: RunDetail 
             Array.from({ length: n }, (_, i) => (
               <div key={i} className="flex items-center gap-2.5 rounded-lg border border-dashed border-line px-3 py-2">
                 <ConceptDot v={(['A', 'B', 'C'] as const)[i]} />
-                <span className="text-[13px] text-ink-3">Named once the plan is ready</span>
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-semibold text-ink-2">Concept {(['A', 'B', 'C'] as const)[i]}</span>
+                  <span className="block text-[11px] text-ink-3">Gets a name when the plan is ready. You can rename it then.</span>
+                </span>
               </div>
             ))
           )}

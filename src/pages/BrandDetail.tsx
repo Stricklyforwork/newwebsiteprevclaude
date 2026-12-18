@@ -12,7 +12,7 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
-import { canUseVault, getBrand, getStats, listContacts, listProjects, listResponses, updateBrand, type PreviewStats } from '../data/api'
+import { canUseVault, getBrand, getStats, listContacts, listProjects, listResponses, markResponsesSeen, updateBrand, type PreviewStats } from '../data/api'
 import type { BrandRow } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
@@ -35,7 +35,7 @@ export function BrandDetail() {
   const projects = useAsync(() => (wsId ? listProjects(wsId, brandId) : Promise.resolve([])), [wsId, brandId])
   const stats = useAsync(() => (wsId ? getStats(wsId) : Promise.resolve<Record<string, PreviewStats>>({})), [wsId])
   const contacts = useAsync(() => (wsId ? listContacts(wsId, brandId) : Promise.resolve([])), [wsId, brandId])
-  const responses = useAsync(() => (wsId ? listResponses(wsId, { withViews: true, limit: 500 }).then((l) => l.filter((r) => r.preview?.project?.brand?.id === brandId)) : Promise.resolve([])), [wsId, brandId])
+  const responses = useAsync(() => (wsId ? listResponses(wsId, { withViews: true, limit: 500 }).then((l) => l.filter((r) => r.preview?.project?.brand?.id === brandId)) : Promise.resolve([])), [wsId, brandId], { keep: true })
   const [tab, setTabState] = useState<Tab>(() => (tabs as readonly string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'Overview')
   const [fromPrompts, setFromPrompts] = useState(false)
   // The tab lives in the address too, so leaving the page and coming back returns to the same tab.
@@ -49,6 +49,31 @@ export function BrandDetail() {
     }, { replace: true })
   }
   const [contactOpen, setContactOpen] = useState(false)
+
+  // Feedback works like notifications: anything nobody has opened yet counts toward the badge on the tab.
+  const feedback = responses.data?.filter((r) => r.kind !== 'view') ?? null
+  const unseen = feedback?.filter((r) => !r.seen_at && r.status !== 'resolved' && !r.from_team) ?? []
+  // Items that were new when the tab opened keep their "New" mark until you leave the tab.
+  const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set())
+  const unseenKey = unseen.map((r) => r.id).join()
+  useEffect(() => {
+    if (tab !== 'Feedback' || !unseenKey) return
+    const ids = unseenKey.split(',')
+    setFreshIds((old) => new Set([...old, ...ids]))
+    const at = new Date().toISOString()
+    responses.setData((list) => list?.map((r) => (ids.includes(r.id) ? { ...r, seen_at: at } : r)) ?? list)
+    markResponsesSeen(ids).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, unseenKey])
+  useEffect(() => {
+    if (tab !== 'Feedback') setFreshIds(new Set())
+  }, [tab])
+  // Check for new feedback every minute while the brand is open.
+  useEffect(() => {
+    const i = window.setInterval(() => document.visibilityState === 'visible' && responses.reload(), 60_000)
+    return () => clearInterval(i)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const b = brand.data
   const newProject = () => navigate(`/new?brand=${brandId}${b?.website_url ? `&url=${encodeURIComponent(b.website_url)}` : ''}`)
@@ -142,6 +167,12 @@ export function BrandDetail() {
               )}
             >
               {t}
+              {t === 'Feedback' && unseen.length > 0 && tab !== 'Feedback' && (
+                <span className="relative ml-1.5 inline-flex align-middle" aria-label={`${unseen.length} new`}>
+                  <span className="absolute inset-0 animate-ping rounded-full bg-[#EA4335]/40" aria-hidden />
+                  <span className="relative grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#EA4335] px-1 text-[11px] font-bold leading-none text-white">{unseen.length > 99 ? '99+' : unseen.length}</span>
+                </span>
+              )}
             </button>
           )
         })}
@@ -186,8 +217,8 @@ export function BrandDetail() {
         <Card className="overflow-hidden">
           {responses.data === null ? (
             <Skeleton className="m-5 h-24" />
-          ) : responses.data.filter((r) => r.kind !== 'view').length ? (
-            <ResponseList items={responses.data.filter((r) => r.kind !== 'view')} onChanged={responses.reload} showPreview />
+          ) : feedback?.length ? (
+            <ResponseList items={feedback} onChanged={responses.reload} showPreview fresh={freshIds} />
           ) : (
             <EmptyState icon={MessageSquareText} tone="#FF6D00" title="No feedback yet" body={`Comments, picks, approvals and form entries from ${b.name} show here once you share a preview.`} />
           )}
