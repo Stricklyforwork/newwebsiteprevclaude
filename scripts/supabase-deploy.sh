@@ -12,7 +12,7 @@ run_sql() {
   status=$(curl -sS -o /tmp/sql-out.json -w '%{http_code}' -X POST "$API" \
     -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data "$body")
   if [ "$status" -ge 300 ]; then
-    echo "SQL failed ($status):"; cat /tmp/sql-out.json; echo; return 1
+    { echo "SQL failed ($status):"; cat /tmp/sql-out.json; echo; } >&2; return 1
   fi
   cat /tmp/sql-out.json
 }
