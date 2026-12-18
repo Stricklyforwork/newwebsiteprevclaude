@@ -5,6 +5,7 @@ import { PasswordForm } from '../auth/SetPassword'
 import { ColorField, LogoField, fieldCls } from '../components/BrandingFields'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
+import { ApiKeysCard } from '../components/ApiKeysCard'
 import { updateWorkspace } from '../data/api'
 import { cn } from '../lib/cn'
 import { Page, PageHeader } from '../layout/PageHeader'
@@ -107,6 +108,7 @@ export function Settings() {
             </dl>
           </Card>
           <ChangePassword />
+          {current && <ApiKeysCard workspaceId={current.id} />}
           <Card className="p-5">
             <h2 className="font-sans text-base font-semibold tracking-normal">Coming next</h2>
             <ul className="mt-3 grid gap-2 text-sm text-ink-2 sm:grid-cols-2">

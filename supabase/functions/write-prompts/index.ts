@@ -59,24 +59,53 @@ function background(p: Promise<any>) {
 }
 
 function errText(e: unknown) {
-  return e instanceof Anthropic.AuthenticationError ? 'The Anthropic API key was rejected.' : e instanceof Anthropic.RateLimitError ? 'The writer is busy. Try again in a minute.' : e instanceof Anthropic.APIError ? `The writer could not finish this step (${e.status ?? 'error'}). Try again. If it keeps happening, tell us.` : e instanceof Error ? e.message : 'Something went wrong.'
+  return e instanceof Anthropic.AuthenticationError ? 'The Claude API key was rejected. If your agency uses its own key, check it in Agency settings.' : e instanceof Anthropic.RateLimitError ? 'The writer is busy. Try again in a minute.' : e instanceof Anthropic.APIError ? `The writer could not finish this step (${e.status ?? 'error'}). Try again. If it keeps happening, tell us.` : e instanceof Error ? e.message : 'Something went wrong.'
 }
 
 const textOfMessage = (msg: { content: Array<{ type: string; text?: string }> }) => msg.content.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('')
 
 type CostCtx = { workspace_id: string; run_id?: string | null; snapshot_id?: string | null; variant?: string | null; operation: string }
 
+type ClaudeKey = { key: string; model: string; agency: boolean }
+const keyCache = new Map<string, { at: number; k: ClaudeKey }>()
+
+/** The agency's own Claude key for a brand (brand key first, then the agency key), or null. */
+async function agencyKey(db: SupabaseClient, ws: string, brand: string | null): Promise<ClaudeKey | null> {
+  const { data } = await db.rpc('api_key_for', { p_ws: ws, p_brand: brand, p_purpose: 'prompts' })
+  const row = (data as Array<{ provider: string; model: string; api_key: string }> | null)?.[0]
+  return row?.api_key ? { key: row.api_key, model: row.model, agency: true } : null
+}
+
+/** Which key pays for this call. Runs started on the agency's own key stay on it; everything else uses ours. */
+async function keyFor(db: SupabaseClient, ctx: CostCtx): Promise<ClaudeKey> {
+  const platform = { key: env('ANTHROPIC_API_KEY') ?? '', model: MODEL, agency: false }
+  if (!ctx.run_id) return platform
+  const hit = keyCache.get(ctx.run_id)
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.k
+  const { data: run } = await db.from('prompt_runs').select('workspace_id, brand_id, key_source').eq('id', ctx.run_id).maybeSingle()
+  let k: ClaudeKey = platform
+  if (run?.key_source === 'agency') {
+    const own = await agencyKey(db, run.workspace_id, run.brand_id)
+    if (!own) throw new Error('This run uses your own Claude API key, and that key was removed. Add it again in Agency settings, then try again.')
+    k = own
+  }
+  keyCache.set(ctx.run_id, { at: Date.now(), k })
+  return k
+}
+
 /** One Claude call with streaming, server-side fallback and a private cost row, whether it works or not. */
 // deno-lint-ignore no-explicit-any
 async function ask(db: SupabaseClient, ctx: CostCtx, params: Record<string, any>) {
   const started = new Date().toISOString()
-  const client = new Anthropic({ apiKey: env('ANTHROPIC_API_KEY') })
+  const k = await keyFor(db, ctx)
+  const client = new Anthropic({ apiKey: k.key })
   try {
-    const stream = client.beta.messages.stream({ model: MODEL, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', ...params } as never)
+    const stream = client.beta.messages.stream({ model: k.model, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', ...params } as never)
     const msg = await stream.finalMessage()
     const usage = msg.usage ?? { input_tokens: 0, output_tokens: 0 }
     const cost = claudeCost(msg.model, usage.input_tokens ?? 0, usage.output_tokens ?? 0)
-    await db.from('prompt_costs').insert({ ...ctx, model: msg.model, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_usd: cost.usd, pricing_basis: cost.basis, status: msg.stop_reason === 'refusal' ? 'refused' : 'ok', started_at: started })
+    // On the agency's own key, Anthropic bills them. We keep the token counts but record no cost of ours.
+    await db.from('prompt_costs').insert({ ...ctx, model: msg.model, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_usd: k.agency ? null : cost.usd, pricing_basis: k.agency ? `Agency's own API key. About $${(cost.usd ?? 0).toFixed(3)}, billed by Anthropic to the agency.` : cost.basis, status: msg.stop_reason === 'refusal' ? 'refused' : 'ok', started_at: started })
     if (msg.stop_reason === 'refusal') throw new Error('The writer declined this request.')
     if (msg.stop_reason === 'max_tokens') throw new Error('The writer ran out of room. Try again.')
     return msg
@@ -1118,6 +1147,12 @@ Deno.serve(async (req) => {
     if ((dayRuns ?? []).reduce((n, r) => n + (r.units ?? 1), 0) + credits > cfg.perDay) return json({ error: 'The prompt writer hit its daily limit. Try again tomorrow.' }, 429)
     if ((hourCount ?? 0) >= 20) return json({ error: 'Too many runs this hour. Try again soon.' }, 429)
 
+    // Agencies on their own Claude key pay Anthropic directly and use no credits.
+    const own = await agencyKey(db, c.ws.id, brand.id)
+    if (own) {
+      credits = 0
+      row = { ...row, units: 0, credits: 0, key_source: 'agency' }
+    }
     const runId = crypto.randomUUID()
     const { data: held } = await db.rpc('reserve_credits', { p_ws: c.ws.id, p_run: runId, p_amount: credits, p_op: `batch:${idem}`, p_reason: kind === 'generate' ? `${tier} x ${count} concept${count > 1 ? 's' : ''}` : 'Continuation' })
     if (held?.repeat) {
