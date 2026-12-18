@@ -1,23 +1,15 @@
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Globe, PartyPopper, Play, Receipt, Tag } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, Globe, Heart, PartyPopper, Play, Receipt, Tag } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { customerKey } from './render/Widgets'
+import { timeLeft, useOffer, type Offer } from './offerClock'
 import { cn } from '../lib/cn'
 import { billingSuffix, money } from '../lib/money'
-import { videoSource, type Landing as LandingDoc, type Theme } from './model'
+import { DOMAIN_SHOP, videoSource, type Landing as LandingDoc, type Theme } from './model'
 import type { Sent, StageResponse } from './Stage'
 import { priceSummary } from '../lib/pricing'
 import { PricingPage, type PayMode } from './PricingPage'
 import type { Branding, Who } from './Viewer'
 
-const palettes: { name: string; colors: string[] }[] = [
-  { name: 'Ocean', colors: ['#0B3954', '#087E8B', '#BFD7EA'] },
-  { name: 'Sunset', colors: ['#7A1E48', '#F26419', '#F6AE2D'] },
-  { name: 'Forest', colors: ['#1B4332', '#40916C', '#D8F3DC'] },
-  { name: 'Mono', colors: ['#111111', '#6B7280', '#F3F4F6'] },
-  { name: 'Royal', colors: ['#312E81', '#7C3AED', '#E9D5FF'] },
-  { name: 'Clay', colors: ['#6F4E37', '#C08552', '#F3E9DC'] },
-]
-const feels = ['Clean and simple', 'Bold and loud', 'Warm and friendly', 'Luxury', 'Playful', 'Classic']
 
 import { journey, type PageStep, type StepId } from './journey'
 export type { PageStep, StepId }
@@ -66,10 +58,12 @@ type Props = {
   peeks?: ReactNode[]
   /** Open one design by its place in the list. */
   onOpenDesign?: (i: number) => void
+  /** A live price countdown on the preview. Its current savings come off the website price here. */
+  offer?: Offer | null
 }
 
 /** The welcome page: a short walkthrough with a receipt that updates as the customer adds extras. */
-export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse, startAt, peek, peeks = [], onOpenDesign, embedded, step: shown, onStep }: Props) {
+export function Landing({ landing, theme, brandName, branding, who, designCount, picked, onOpenSite, onResponse, startAt, peek, peeks = [], onOpenDesign, offer = null, embedded, step: shown, onStep }: Props) {
   const steps = journey(landing)
   const [own, setOwn] = useState<PageStep>(startAt === 'review' ? 'review' : 'intro')
   const current: PageStep = shown && steps.some((s) => s.id === shown) ? shown : steps.some((s) => s.id === own) ? own : 'intro'
@@ -82,8 +76,8 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
   }
   const setAt = (i: number) => go(steps[Math.max(0, Math.min(i, steps.length - 1))].id)
   const [chosen, setChosen] = useSaved<string[]>('addons', [])
-  const [ranks, setRanks] = useState<string[]>([])
-  const [feel, setFeel] = useState('')
+  const [ranks, setRanks] = useSaved<string[]>('style', [])
+  const [feel, setFeel] = useSaved('feel', '')
   const [styleSent, setStyleSent] = useState(false)
   const [name, setName] = useState(who.name)
   const [email, setEmail] = useState(who.email)
@@ -109,17 +103,40 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
         : []),
     ...landing.addons.filter((a) => chosen.includes(a.id)),
   ]
-  const prices = priceSummary(items)
-  const { oneTime, monthly, yearly } = prices
+  const live = useOffer(offer)
+  const offerOff = live && items.some((i) => i.id === 'base') ? Math.round(live.discount * 100) / 100 : 0
+  const prices = priceSummary(items, offerOff)
+  const { monthly, yearly } = prices
+  const offerLine = offerOff > 0 && live && offer ? { label: offer.heading, off: prices.discount, left: live.expired ? '' : timeLeft(live.left) } : null
   const hasPrices = items.some((i) => i.price > 0)
 
+  const styleX = landing.extras?.style
+  const logoX = landing.extras?.logos
+  const domainX = landing.extras?.domains
+  const [logo, setLogo] = useSaved<string | null>('logo', null)
+  const [likes, setLikes] = useSaved<string[]>('domains', [])
+  const logoName = logoX?.options.find((o) => o.id === logo)?.name ?? ''
+  const domainNames = (domainX?.options ?? []).filter((o) => likes.includes(o.id)).map((o) => o.name)
+  const [sentKeys, setSentKeys] = useState<string[]>([])
+  /** Tell the agency once per change what the customer picked on an extra step. */
+  function sendPick(id: string, label: string, data: Record<string, string>) {
+    const k = `${id}:${JSON.stringify(data)}`
+    if (sentKeys.includes(k) || Object.values(data).every((v) => !v)) return
+    setSentKeys((l) => [...l, k])
+    onResponse({ kind: 'form', componentId: `landing-${id}`, componentName: label, data, name, email })
+  }
   function sendStyle() {
     if (styleSent || (!ranks.length && !feel)) return
     setStyleSent(true)
-    onResponse({ kind: 'form', componentId: 'landing-style', componentName: 'Style preferences', data: { 'First choice': ranks[0] ?? '', 'Second choice': ranks[1] ?? '', 'Third choice': ranks[2] ?? '', Feel: feel }, name, email })
+    sendPick('style', 'Style preferences', { 'First choice': ranks[0] ?? '', 'Second choice': ranks[1] ?? '', 'Third choice': ranks[2] ?? '', Feel: feel })
+  }
+  function sendExtras() {
+    if (step.id === 'style') sendStyle()
+    if (step.id === 'logos') sendPick('logos', 'Logo pick', { Logo: logoName })
+    if (step.id === 'domains') sendPick('domains', 'Domain picks', { Domains: domainNames.join(', ') })
   }
   function next() {
-    if (step.id === 'style') sendStyle()
+    sendExtras()
     setAt(at + 1)
   }
   const [sending, setSending] = useState(false)
@@ -135,11 +152,15 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
       componentId: 'landing-order',
       componentName: 'Landing page order',
       data: {
-        total: money(oneTime) + (monthly ? ` + ${money(monthly)}/mo` : '') + (yearly ? ` + ${money(yearly)}/yr` : ''),
+        total: money(prices.dueToday) + (monthly ? ` + ${money(monthly)}/mo` : '') + (yearly ? ` + ${money(yearly)}/yr` : ''),
         items: items.map((i) => i.name).join(', '),
+        ...(offerLine ? { discount: `${offerLine.label}: ${money(offerLine.off)} off` } : {}),
         ...(landing.depositPct ? { payment: pay === 'part' ? `Pay ${landing.depositPct}% now` : 'Pay in full' } : {}),
         ...((landing.terms ?? []).some((t) => t.trim()) ? { agreement: `Signed by ${name.trim()} on ${new Date().toLocaleDateString()}` } : {}),
         ...(picked ? { design: picked } : {}),
+        ...(ranks.length || feel ? { style: [ranks.join(' > '), feel].filter(Boolean).join(' · ') } : {}),
+        ...(logoName ? { logo: logoName } : {}),
+        ...(domainNames.length ? { domains: domainNames.join(', ') } : {}),
         ...(note.trim() ? { message: note.trim() } : {}),
       },
       name: name.trim(),
@@ -168,13 +189,19 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
             <span className="shrink-0 font-medium text-[#202124]">{i.price > 0 ? `${money(i.price)}${billingSuffix[i.billing]}` : 'Included'}</span>
           </li>
         ))}
+        {offerLine && (
+          <li className="flex items-baseline justify-between gap-3 font-medium text-[#137333]">
+            <span className="min-w-0 truncate">{offerLine.label}</span>
+            <span className="shrink-0 tabular-nums">−{money(offerLine.off)}</span>
+          </li>
+        )}
       </ul>
       {picked && <p className="mt-3 rounded-lg bg-[#E6F4EA] px-3 py-2 text-xs font-medium text-[#137333]">Your design pick: {picked}</p>}
       {hasPrices && (
         <div className="mt-3 space-y-1 border-t border-[#E8EAED] pt-3 text-sm">
           <div className="flex justify-between font-semibold text-[#202124]">
             <span>Due once</span>
-            <span>{money(oneTime)}</span>
+            <span className="tabular-nums">{money(prices.dueToday)}</span>
           </div>
           {monthly > 0 && (
             <div className="flex justify-between text-[#5F6368]">
@@ -359,15 +386,15 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
             ) : step.id === 'style' ? (
               <div>
                 <h2 className="text-2xl font-bold">Your style</h2>
-                <p className="mt-2 text-sm text-[#5F6368]">Tap your top three color sets in order. First tap is your favorite.</p>
+                <p className="mt-2 text-sm text-[#5F6368]">{(styleX?.options.length ?? 0) > 1 ? 'Tap your favorites in order. Your first tap is your top pick.' : 'Tap it if you like it.'}</p>
                 <div className="mt-4 grid grid-cols-2 gap-3 @xl:grid-cols-3">
-                  {palettes.map((p) => {
+                  {(styleX?.options ?? []).map((p) => {
                     const n = ranks.indexOf(p.name)
                     return (
-                      <button key={p.name} onClick={() => rank(p.name)} aria-pressed={n >= 0} className={cn('relative overflow-hidden rounded-xl border-2 bg-white text-left transition-colors', n >= 0 ? '' : 'border-transparent shadow-[0_1px_3px_rgba(60,64,67,0.15)]')} style={n >= 0 ? { borderColor: accent } : undefined}>
+                      <button key={p.id} onClick={() => rank(p.name)} aria-pressed={n >= 0} className={cn('relative overflow-hidden rounded-xl border-2 bg-white text-left transition-colors', n >= 0 ? '' : 'border-transparent shadow-[0_1px_3px_rgba(60,64,67,0.15)]')} style={n >= 0 ? { borderColor: accent } : undefined}>
                         <span className="flex h-16">
-                          {p.colors.map((c) => (
-                            <span key={c} className="flex-1" style={{ background: c }} />
+                          {p.colors.filter(Boolean).map((c, i) => (
+                            <span key={i} className="flex-1" style={{ background: c }} />
                           ))}
                         </span>
                         <span className="block px-3 py-2 text-sm font-medium">{p.name}</span>
@@ -380,23 +407,89 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
                     )
                   })}
                 </div>
-                <p className="mt-6 text-sm font-semibold">What feel fits your business?</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {feels.map((f) => (
-                    <button
-                      key={f}
-                      onClick={() => {
-                        setStyleSent(false)
-                        setFeel(feel === f ? '' : f)
-                      }}
-                      aria-pressed={feel === f}
-                      className={cn('rounded-full border px-3 py-1.5 text-sm font-medium', feel === f ? 'text-white' : 'border-[#DADCE0] bg-white hover:bg-[#F1F3F4]')}
-                      style={feel === f ? { background: accent, borderColor: accent } : undefined}
-                    >
-                      {f}
-                    </button>
-                  ))}
+                {(styleX?.feels.length ?? 0) > 0 && (
+                  <>
+                    <p className="mt-6 text-sm font-semibold">What feel fits your business?</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {styleX!.feels.map((f) => (
+                        <button
+                          key={f}
+                          onClick={() => {
+                            setStyleSent(false)
+                            setFeel(feel === f ? '' : f)
+                          }}
+                          aria-pressed={feel === f}
+                          className={cn('rounded-full border px-3 py-1.5 text-sm font-medium', feel === f ? 'text-white' : 'border-[#DADCE0] bg-white hover:bg-[#F1F3F4]')}
+                          style={feel === f ? { background: accent, borderColor: accent } : undefined}
+                        >
+                          {f}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : step.id === 'logos' ? (
+              <div>
+                <h2 className="text-2xl font-bold">Your logo</h2>
+                <p className="mt-2 text-sm text-[#5F6368]">{(logoX?.options.length ?? 0) > 1 ? 'We made these for you. Tap the one you like best.' : 'We made this for you. Tap it if you like it.'}</p>
+                <div className="mt-4 grid grid-cols-2 gap-3 @xl:grid-cols-3">
+                  {(logoX?.options ?? []).map((o) => {
+                    const on = logo === o.id
+                    return (
+                      <button key={o.id} onClick={() => setLogo(on ? null : o.id)} aria-pressed={on} className={cn('relative overflow-hidden rounded-xl border-2 bg-white text-left transition-colors', on ? '' : 'border-transparent shadow-[0_1px_3px_rgba(60,64,67,0.15)]')} style={on ? { borderColor: accent } : undefined}>
+                        <span className="grid aspect-[4/3] place-items-center bg-[#F8F9FA] p-5">
+                          <img src={o.image} alt={o.name} className="max-h-full max-w-full object-contain" />
+                        </span>
+                        <span className="flex items-center gap-2 px-3 py-2 text-sm font-medium">
+                          <span className="min-w-0 flex-1 truncate">{o.name}</span>
+                          {on && <span className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold text-white" style={{ background: accent }}>Your pick</span>}
+                        </span>
+                      </button>
+                    )
+                  })}
                 </div>
+              </div>
+            ) : step.id === 'domains' ? (
+              <div>
+                <h2 className="text-2xl font-bold">Your domain</h2>
+                <p className="mt-2 text-sm text-[#5F6368]">Names we think fit your business. Mark the ones you like. You buy the name yourself, in your own name, and we connect it to your new website.</p>
+                {domainX?.current.trim() && (
+                  <p className="mt-4 rounded-xl bg-white px-4 py-3 text-sm shadow-[0_1px_3px_rgba(60,64,67,0.15)]">
+                    <span className="text-[#5F6368]">Your domain today: </span>
+                    <span className="font-semibold">{domainX.current.trim()}</span>
+                  </p>
+                )}
+                <ul className="mt-3 space-y-2">
+                  {(domainX?.options ?? []).map((o) => {
+                    const on = likes.includes(o.id)
+                    return (
+                      <li key={o.id} className={cn('rounded-xl border-2 bg-white p-4 transition-colors', on ? '' : 'border-transparent shadow-[0_1px_3px_rgba(60,64,67,0.15)]')} style={on ? { borderColor: accent } : undefined}>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                          <span className="w-full min-w-0 @xl:w-auto @xl:flex-1">
+                            <span className="block text-lg font-bold break-words">{o.name}</span>
+                            {o.note && <span className="block text-[13px] text-[#5F6368]">{o.note}</span>}
+                            {(o.price ?? 0) > 0 && <span className="block text-[13px] text-[#5F6368]">About {money(o.price!)} a year</span>}
+                          </span>
+                          <button onClick={() => setLikes(on ? likes.filter((x) => x !== o.id) : [...likes, o.id])} aria-pressed={on} className={cn('inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold', on ? 'text-white' : 'border border-[#DADCE0] hover:bg-[#F1F3F4]')} style={on ? { background: accent } : undefined}>
+                            {on ? <Check size={14} /> : <Heart size={14} />} {on ? 'I like it' : 'Like'}
+                          </button>
+                          <a
+                            href={domainX?.buyUrl?.trim() || DOMAIN_SHOP}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={() => navigator.clipboard?.writeText(o.name).catch(() => {})}
+                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[#DADCE0] px-3 text-[13px] font-semibold hover:bg-[#F1F3F4]"
+                            title="Opens the domain shop. We copy the name so you can paste it into the search."
+                          >
+                            Check and buy <ExternalLink size={13} />
+                          </a>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+                <p className="mt-3 text-[12px] text-[#5F6368]">"Check and buy" copies the name and opens the domain shop. Paste it into the search to see if it is free.</p>
               </div>
             ) : (
               <PricingPage
@@ -405,6 +498,12 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
                 accent={accent}
                 lines={items}
                 prices={prices}
+                offerLine={offerLine}
+                picks={[
+                  ...(ranks.length ? [{ label: 'Your colors', value: ranks.join(', ') }] : []),
+                  ...(logoName ? [{ label: 'Your logo', value: logoName }] : []),
+                  ...(domainNames.length ? [{ label: 'Domains you like', value: domainNames.join(', ') }] : []),
+                ]}
                 picked={picked}
                 pkg={pkg}
                 onPkg={setPkg}
@@ -447,7 +546,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
           <button onClick={() => setSheet(!sheet)} aria-expanded={sheet} className="flex w-full items-center gap-2 px-4 py-3 text-sm font-semibold">
             <Receipt size={16} /> {items.length} item{items.length === 1 ? '' : 's'}
             <span className="flex-1" />
-            {hasPrices && <span>{money(oneTime)}{monthly > 0 ? ` + ${money(Math.round(monthly))}/mo` : ''}</span>}
+            {hasPrices && <span>{money(prices.dueToday)}{monthly > 0 ? ` + ${money(Math.round(monthly))}/mo` : ''}</span>}
             <ChevronDown size={16} className={cn('transition-transform', !sheet && 'rotate-180')} />
           </button>
         </div>

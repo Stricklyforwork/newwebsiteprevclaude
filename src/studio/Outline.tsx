@@ -7,6 +7,7 @@ import { cn } from '../lib/cn'
 import { HUB_ID, VIEW_ID, anchorLabel, videoSource, isStandalone, uid, type Addon, type Hub, type Landing, type PricePackage, type HubAction, type StudioComponent, type ViewerBar } from './model'
 import type { StudioApi } from './useStudioDoc'
 import { groupOf, pricingArchetypes } from './componentCatalog'
+import { ExtrasSettings } from './ExtrasSettings'
 
 const inputCls = 'h-9 w-full rounded-sm border border-line bg-surface px-2.5 text-sm text-ink hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none'
 
@@ -537,11 +538,22 @@ export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi;
 
         <section className="space-y-3 rounded-md border border-line p-3">
           <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Summary and add-ons</h3>
-          <div className="grid grid-cols-[1fr_96px] gap-2">
-            {label('Main item', <input value={l.baseLabel} onChange={(e) => set({ baseLabel: e.target.value })} className={inputCls} />)}
-            {label('Price', <input type="number" min={0} value={l.basePrice || ''} onChange={(e) => set({ basePrice: Math.max(0, Number(e.target.value) || 0) })} placeholder="0" className={inputCls} />)}
-          </div>
-          {label('Regular price (shown crossed out)', <input type="number" min={0} value={l.listPrice || ''} onChange={(e) => set({ listPrice: Math.max(0, Number(e.target.value) || 0) })} placeholder="Leave empty for no discount" className={inputCls} />)}
+          {(l.packages ?? []).length > 0 ? (
+            <>
+              {label('Main item', <input value={l.baseLabel} onChange={(e) => set({ baseLabel: e.target.value })} className={inputCls} />)}
+              <p className="rounded-sm bg-selected px-2 py-1.5 text-[11px] text-ink-2">The website price comes from your packages below. The customer sees "{l.baseLabel || 'Website design'}: package name" with that package's price and regular price.</p>
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-[1fr_96px] gap-2">
+                {label('Main item', <input value={l.baseLabel} onChange={(e) => set({ baseLabel: e.target.value })} className={inputCls} />)}
+                {label('Price', <input type="number" min={0} value={l.basePrice || ''} onChange={(e) => set({ basePrice: Math.max(0, Number(e.target.value) || 0) })} placeholder="0" className={inputCls} />)}
+              </div>
+              {label('Regular price (shown crossed out)', <input type="number" min={0} value={l.listPrice || ''} onChange={(e) => set({ listPrice: Math.max(0, Number(e.target.value) || 0) })} placeholder="Leave empty for no discount" className={inputCls} />)}
+              {l.basePrice > 0 && (l.listPrice ?? 0) > l.basePrice && <p className="text-[11px] font-medium text-[#137333]">Customers see {money(l.listPrice!)} crossed out, {money(l.basePrice)} as their price, and "You save {money(l.listPrice! - l.basePrice)}".</p>}
+              {!l.basePrice && <p className="text-[11px] text-ink-3">No price: the last step becomes "Approve" with no totals.</p>}
+            </>
+          )}
           {l.addons.map((a) => (
             <div key={a.id} className="space-y-1.5 rounded-sm bg-app p-2">
               <div className="flex gap-1.5">
@@ -586,13 +598,9 @@ export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi;
 
         <PricingSettings l={l} set={set} />
 
+        <ExtrasSettings l={l} set={set} />
+
         <section className="space-y-3 rounded-md border border-line p-3">
-          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Extras</h3>
-          <label className="flex items-center justify-between text-[13px] font-medium">
-            Ask for style preferences
-            <input type="checkbox" checked={l.preferences} onChange={(e) => set({ preferences: e.target.checked })} className="size-4 accent-[#1967D2]" />
-          </label>
-          <p className="text-[11px] text-ink-3">The customer ranks three color sets and picks a feel.</p>
           {label('Final button text', <input value={l.acceptLabel} onChange={(e) => set({ acceptLabel: e.target.value })} className={inputCls} />)}
         </section>
         <p className="text-xs text-ink-2">Use Preview as Customer at the top to walk through the page.</p>

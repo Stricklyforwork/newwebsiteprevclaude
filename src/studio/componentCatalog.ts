@@ -38,3 +38,8 @@ export function landingHasPrices(doc: StudioDoc): boolean {
 export function hasPricing(doc: StudioDoc): boolean {
   return landingHasPrices(doc) || doc.components.some((c) => c.enabled && pricingArchetypes.has(c.archetype))
 }
+
+/** True for button words like "See pricing", "Get a quote" or "View plans". */
+export function looksLikePricing(text: string | undefined): boolean {
+  return /pric|quote|cost|plans?\b|packages?/i.test(text ?? '')
+}

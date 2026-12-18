@@ -42,6 +42,7 @@ import { AreaBox } from './Viewer'
 import { HubSettings, LandingSettings, Outline, Switch, ViewSettings, type StudioPage } from './Outline'
 import { Landing } from './Landing'
 import { customerBarShows } from './journey'
+import { findOffer, syncOfferPrices } from './offerClock'
 import { offerArchetypes, landingHasPrices } from './componentCatalog'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
@@ -258,6 +259,15 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   }
 
   const brand = preview.project.brand
+  // The brand (often made from a lead) already knows the customer's website. Use it as the original site once,
+  // unless the agency set or cleared it before.
+  const brandSite = brand.website_url ?? ''
+  useEffect(() => {
+    const raw = (initial.settings ?? {}) as Record<string, unknown>
+    if ('compareUrl' in raw || !brandSite || hostOf(brandSite) === hostOf(preview.website_url)) return
+    api.update((d) => (d.compareUrl.trim() ? d : { ...d, compareUrl: brandSite }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [brandSite])
   const workspace = workspaces.find((w) => w.id === preview.workspace_id)
   const blocked = preview.embed_compatible === false && !forceLoad
   const activeMode = modes.find((m) => m.id === mode)!
@@ -532,6 +542,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                     onResponse={() => true}
                     peek={blocked && !DEMO_MODE ? undefined : site(preview.website_url, 'peek', 'Website preview')}
                     peeks={designs.length > 1 ? designs.map((d, i) => (DEMO_MODE ? <span key={d.key} className="block size-full" style={{ filter: i ? 'hue-rotate(140deg)' : undefined }}>{site(d.url, `peek-${d.key}`, d.label)}</span> : site(d.url, `peek-${d.key}`, d.label))) : undefined}
+                    offer={findOffer(api.doc)}
                     onOpenDesign={(i) => { setDesign(designs[i]?.key ?? 'A'); setPage('website') }}
                   />
                 </BarFrame>
@@ -622,7 +633,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                 >
                 <div className="relative size-full">
                 <Stage
-                  doc={withoutBarHeader(api.doc, barHeader(api.doc))}
+                  doc={syncOfferPrices(withoutBarHeader(api.doc, barHeader(api.doc)))}
                   device={device}
                   mode={mode}
                   selectedId={api.selectedId}

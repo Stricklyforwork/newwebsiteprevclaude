@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { anchorLabel, anchorsFor, defaultWidth, isStandalone, popupStyles, sizePresets, triggerLabel, type Anchor, type Container, type Content, type Design, type PopupStyle, type StudioComponent, type Trigger } from './model'
 import { look } from './render/Widgets'
+import { websitePrice } from './offerClock'
 import type { StudioApi } from './useStudioDoc'
 
 const tabs = ['Content', 'Design', 'Behavior', 'Advanced'] as const
@@ -100,6 +101,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 /* ---------- Content ---------- */
 
 function ContentTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Content>) => void; api: StudioApi }) {
+  // Countdowns use the website price from the pricing page when there is one, so every number matches.
+  const sitePrice = api.doc.landing.enabled ? websitePrice(api.doc.landing) : 0
+  const full = sitePrice > 0 ? sitePrice : (c.content.fullPrice ?? 0)
   const k = c.content
   const has = (key: keyof Content) => key in k
   return (
@@ -143,12 +147,18 @@ function ContentTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Cont
       {has('code') && <Text label="Discount code" value={k.code} onChange={(v) => set({ code: v.toUpperCase() })} />}
       {c.archetype === 'countdown' && (
         <Section title="OFFER PRICE">
-          <Num label="Full price" value={k.fullPrice} onChange={(v) => set({ fullPrice: v, maxDiscount: Math.min(k.maxDiscount ?? 0, v) })} suffix="USD" />
-          <Num label="Biggest discount (at the start)" value={k.maxDiscount} onChange={(v) => set({ maxDiscount: Math.min(v, k.fullPrice ?? v), minDiscount: Math.min(k.minDiscount ?? 0, v) })} suffix="USD" />
+          {sitePrice > 0 ? (
+            <p className="rounded-md bg-selected px-2.5 py-2 text-[12px] text-ink-2">
+              Full price follows your pricing page: <b className="text-ink">${sitePrice.toLocaleString()}</b>. The same savings show in the customer's top bar and come off the price on the pricing page.
+            </p>
+          ) : (
+            <Num label="Full price" value={k.fullPrice} onChange={(v) => set({ fullPrice: v, maxDiscount: Math.min(k.maxDiscount ?? 0, v) })} suffix="USD" />
+          )}
+          <Num label="Biggest discount (at the start)" value={k.maxDiscount} onChange={(v) => set({ maxDiscount: Math.min(v, full || v), minDiscount: Math.min(k.minDiscount ?? 0, v) })} suffix="USD" />
           <Num label="Smallest discount (when time runs out)" value={k.minDiscount} onChange={(v) => set({ minDiscount: Math.min(v, k.maxDiscount ?? 0) })} suffix="USD" />
-          {(k.fullPrice ?? 0) > 0 && (k.maxDiscount ?? 0) > 0 ? (
+          {full > 0 && (k.maxDiscount ?? 0) > 0 ? (
             <p className="rounded-md bg-surface-2 px-2.5 py-2 text-[12px] text-ink-2">
-              Starts at <b className="text-ink">${((k.fullPrice ?? 0) - (k.maxDiscount ?? 0)).toLocaleString()}</b> and climbs to <b className="text-ink">${((k.fullPrice ?? 0) - (k.minDiscount ?? 0)).toLocaleString()}</b> as the clock runs.
+              Starts at <b className="text-ink">${(full - (k.maxDiscount ?? 0)).toLocaleString()}</b> and climbs to <b className="text-ink">${(full - (k.minDiscount ?? 0)).toLocaleString()}</b> as the clock runs.
             </p>
           ) : (
             <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">Add a full price and a discount so the customer sees what they save by acting now.</p>

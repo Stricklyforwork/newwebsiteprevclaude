@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { Field } from '../components/ui/Field'
 import { Segmented } from '../components/ui/Segmented'
-import { createBrand, createPreview, inspectUrl, listBrands, type SiteInfo } from '../data/api'
+import { createBrand, createPreview, inspectUrl, listBrands, updatePreview, type SiteInfo } from '../data/api'
 import type { BrandRow } from '../lib/database.types'
 import { PromptWriter } from '../prompts/PromptWriter'
 import { cn } from '../lib/cn'
@@ -57,11 +57,22 @@ export function NewPreview() {
   const [brandName, setBrandName] = useState('')
   const [brandTouched, setBrandTouched] = useState(false)
   const [projectName, setProjectName] = useState('Website redesign')
+  /** The customer's current website, shown next to the new design. Filled from the brand (or lead) when we have it. */
+  const [oldSite, setOldSite] = useState('')
+  const [oldTouched, setOldTouched] = useState(false)
   const [site, setSite] = useState<SiteInfo | null>(null)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const lastChecked = useRef('')
+
+  // A brand made from a lead already has the customer's website. Use it as the current site.
+  useEffect(() => {
+    if (oldTouched) return
+    const b = brands.data?.find((x) => x.id === brandId)
+    const theirs = b?.website_url ?? ''
+    setOldSite(theirs && hostOf(theirs) !== hostOf(normalizeUrl(url) ?? '') ? theirs : '')
+  }, [brandId, brands.data, url, oldTouched])
 
   // Pre-select an existing brand whose website matches the URL
   useEffect(() => {
@@ -113,6 +124,8 @@ export function NewPreview() {
         brandName: brandId === NEW_BRAND ? brandName || suggestBrandName({ host: hostOf(normalized) }) : null,
         projectName,
       })
+      const current = normalizeUrl(oldSite)
+      if (current && hostOf(current) !== hostOf(normalized)) await updatePreview(id, { settings: { compareUrl: current } }).catch(() => {})
       navigate(`/studio/${id}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create the preview')
@@ -214,6 +227,18 @@ export function NewPreview() {
           ) : (
             <div className="hidden sm:block" />
           )}
+          <Field
+            label="Their current website (optional)"
+            value={oldSite}
+            onChange={(e) => {
+              setOldSite(e.target.value)
+              setOldTouched(true)
+            }}
+            placeholder="oldsite.com"
+            inputMode="url"
+            className="sm:col-span-2"
+          />
+          <p className="-mt-2 text-xs text-ink-2 sm:col-span-2">Customers see it as "Original site" next to the new design, so they can compare.</p>
           <Field label="Project name" value={projectName} onChange={(e) => setProjectName(e.target.value)} className="sm:col-span-2" />
         </div>
 

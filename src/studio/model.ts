@@ -137,7 +137,32 @@ export type Comment = {
   device: 'desktop' | 'tablet' | 'mobile'
 }
 
-export type Theme = { accent: string; font: string; radius: number; dark: boolean; /** Popup style every popup uses unless it picks its own. */ style?: PopupStyle }
+export type Theme = {
+  accent: string
+  font: string
+  radius: number
+  dark: boolean
+  /** Popup style every popup uses unless it picks its own. */
+  style?: PopupStyle
+  /** The loading screen with the agency's logo: a color, a gradient, or a picture link. */
+  splash?: SplashLook
+}
+export type SplashLook = { bg: 'white' | 'dark' | 'brand' | 'gradient' | 'image'; image?: string }
+/** CSS for a loading screen background, and whether its text should be white. */
+export function splashStyle(l: SplashLook | undefined, color: string): { background: string; light: boolean } {
+  switch (l?.bg) {
+    case 'dark':
+      return { background: '#0B0F17', light: true }
+    case 'brand':
+      return { background: color, light: true }
+    case 'gradient':
+      return { background: `radial-gradient(120% 90% at 70% 0%, ${color}66 0%, transparent 60%), linear-gradient(160deg, #0D1220, #080B12)`, light: true }
+    case 'image':
+      return l.image?.trim() ? { background: `linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.45)), url("${l.image.trim().replace(/"/g, '')}") center / cover no-repeat, #0B0F17`, light: true } : { background: '#0B0F17', light: true }
+    default:
+      return { background: '#FFFFFF', light: false }
+  }
+}
 
 /** The one thing you want the customer to do. */
 export type HubAction = { kind: 'pricing' | 'approve' | 'url' | 'component' | 'none'; label: string; url?: string; targetId?: string }
@@ -175,7 +200,23 @@ export type Landing = {
   diy?: { id: string; label: string; price: number }[]
   /** Agreement lines the customer checks before accepting. Empty means no agreement step. */
   terms?: string[]
+  /** Extra steps the agency turns on and fills in per project. Customers never see empty or generic ones. */
+  extras?: Extras
 }
+
+/** A color set the agency offers. */
+export type StyleOption = { id: string; name: string; colors: string[] }
+/** A logo concept the agency uploaded. */
+export type LogoOption = { id: string; name: string; image: string }
+/** A domain name the agency recommends. The customer buys it themselves. */
+export type DomainOption = { id: string; name: string; note: string; price?: number }
+export type Extras = {
+  style?: { on: boolean; options: StyleOption[]; feels: string[] }
+  logos?: { on: boolean; options: LogoOption[] }
+  domains?: { on: boolean; current: string; options: DomainOption[]; buyUrl?: string }
+}
+/** Where customers buy a domain. They paste the name into its search. */
+export const DOMAIN_SHOP = 'https://nicnames.com/en/domains/search'
 export type PricePackage = { id: string; name: string; price: number; listPrice?: number; note: string; best?: boolean }
 export const defaultLanding: Landing = {
   enabled: false,
@@ -185,7 +226,7 @@ export const defaultLanding: Landing = {
   baseLabel: 'Website design',
   basePrice: 0,
   addons: [],
-  preferences: true,
+  preferences: false,
   acceptLabel: 'Accept and continue',
 }
 
