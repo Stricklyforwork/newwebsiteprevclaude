@@ -895,6 +895,51 @@ export async function deleteSaved(id: string) {
 /* ---------- Live visitors ---------- */
 
 /** Heartbeat from the customer page. Never throws. */
+/* ---------- Offer clocks (countdowns, comeback bonus, price holds) ---------- */
+
+export type OfferClock = { now: string; team: boolean; started_at: string | null; bonus_at: string | null; locked_at: string | null; lock_until: string | null; snapshot: Json }
+const demoClocks = new Map<string, OfferClock>()
+
+/** Reads the server clock for one offer on a shared link. The first customer visit starts it. Null when it can't be reached. */
+export async function offerClock(shareSlug: string, key: string): Promise<OfferClock | null> {
+  try {
+    if (!supabase) {
+      const id = `${shareSlug}:${key}`
+      const row = demoClocks.get(id) ?? { now: nowIso(), team: false, started_at: nowIso(), bonus_at: null, locked_at: null, lock_until: null, snapshot: {} }
+      demoClocks.set(id, row)
+      return { ...row, now: nowIso() }
+    }
+    const { data, error } = await supabase.rpc('offer_clock', { p_slug: shareSlug, p_offer_key: key })
+    if (error) return null
+    return data as unknown as OfferClock
+  } catch {
+    return null
+  }
+}
+
+/** Marks the comeback bonus as shown, or holds the customer's price for some days. */
+export async function offerMark(shareSlug: string, key: string, what: 'bonus' | 'lock', opts: { days?: number; snapshot?: Json; email?: string | null } = {}): Promise<OfferClock | null> {
+  try {
+    if (!supabase) {
+      const id = `${shareSlug}:${key}`
+      const row = demoClocks.get(id) ?? { now: nowIso(), team: false, started_at: nowIso(), bonus_at: null, locked_at: null, lock_until: null, snapshot: {} }
+      if (what === 'bonus') row.bonus_at ??= nowIso()
+      else if (!row.lock_until || row.lock_until < nowIso()) {
+        row.locked_at = nowIso()
+        row.lock_until = new Date(Date.now() + Math.max(1, Math.min(30, opts.days ?? 7)) * 86400_000).toISOString()
+        row.snapshot = opts.snapshot ?? {}
+      }
+      demoClocks.set(id, row)
+      return { ...row, now: nowIso() }
+    }
+    const { data, error } = await supabase.rpc('offer_mark', { p_slug: shareSlug, p_offer_key: key, p_what: what, p_days: opts.days ?? 7, p_snapshot: opts.snapshot ?? {}, p_email: opts.email ?? null })
+    if (error) return null
+    return data as unknown as OfferClock
+  } catch {
+    return null
+  }
+}
+
 export async function touchPresence(shareSlug: string, v: { visitorId: string; name?: string | null; screen?: string | null; device?: string | null }): Promise<void> {
   try {
     if (!supabase) {

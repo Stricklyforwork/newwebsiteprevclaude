@@ -1,5 +1,7 @@
 import type { BrandRow, ContactRow, EmailRow, PreviewRow, ProductRow, ProjectRow, ProposalRow, ResponseRow, WorkspaceRow } from '../lib/database.types'
 
+import { catalog, createComponent } from '../studio/model'
+
 const now = Date.now()
 const ago = (h: number) => new Date(now - h * 3600_000).toISOString()
 
@@ -69,7 +71,18 @@ const pricedLanding = {
       { id: 'dy-4', label: 'SEO setup', price: 900 },
     ],
     terms: ['I approve the design and the price above.', 'Work starts after my first payment.', 'Two rounds of changes are included.'],
+    deal: { maxPct: 30, guaranteePct: 15, steps: [30, 20, 15, 10], stackGames: false, lockDays: 7 },
   },
+  // A stepped launch price and a spin wheel, both priced by the discount rules above.
+  components: (() => {
+    const all = Object.values(catalog).flat()
+    const clock = createComponent(all.find((i) => i.type === 'countdownsteps')!, [])
+    clock.id = 'demo-clock'
+    const wheel = createComponent(all.find((i) => i.type === 'spinwheel')!, [clock])
+    wheel.id = 'demo-wheel'
+    wheel.content.prizes = ['10% off', 'Free logo refresh', '$100 off', '5% off']
+    return [clock, wheel]
+  })(),
 }
 
 export const demoPreviews: PreviewRow[] = [

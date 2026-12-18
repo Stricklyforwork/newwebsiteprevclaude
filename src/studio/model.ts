@@ -37,6 +37,8 @@ export type Anchor = 'top' | 'bottom' | 'top-left' | 'top-right' | 'left' | 'cen
 
 export type Trigger = 'load' | 'delay' | 'exit' | 'manual'
 
+import type { DealMode, DealRules } from '../lib/deal'
+
 export type Field = { label: string; type: 'text' | 'email' | 'tel' | 'textarea' | 'select'; required?: boolean; options?: string[] }
 export type PriceItem = { label: string; price: number; selected?: boolean }
 export type Tier = { name: string; price: string; features: string[]; highlight?: boolean; button: string }
@@ -74,6 +76,13 @@ export type Content = {
   fullPrice?: number
   maxDiscount?: number
   minDiscount?: number
+  /** How a countdown discount drops: smoothly by the cent, in scheduled steps, or held until the end. */
+  dealMode?: DealMode
+  /** Countdown discount in percent of the website price, at the start and when time runs out. */
+  startPct?: number
+  endPct?: number
+  /** A discount popup's discount, in percent of the website price. It comes off the order when claimed. */
+  pct?: number
 }
 
 export type Design = {
@@ -202,6 +211,8 @@ export type Landing = {
   terms?: string[]
   /** Extra steps the agency turns on and fills in per project. Customers never see empty or generic ones. */
   extras?: Extras
+  /** The agency's discount rules: the lowest price, a guaranteed minimum, steps and game stacking. */
+  deal?: DealRules
 }
 
 /** A color set the agency offers. */
@@ -387,10 +398,11 @@ export const catalog: Record<string, CatalogItem[]> = {
     { type: 'floatcard', label: 'Floating card', archetype: 'popup', container: 'card', anchor: 'bottom-left', trigger: 'delay', delay: 5, content: { heading: 'Built for you', body: 'This design was made for your business. Click around!', buttonText: 'Got it', action: 'close' } },
   ],
   promotions: [
-    { type: 'countdown', label: 'Countdown', archetype: 'countdown', container: 'card', anchor: 'top-right', content: { heading: 'Launch price ends in', minutes: 1440, fullPrice: 2000, maxDiscount: 500, minDiscount: 0, buttonText: 'Lock in my price', action: 'pricing' } },
-    { type: 'countdownring', label: 'Ring clock', archetype: 'countdown', container: 'card', anchor: 'bottom-left', design: { width: 320 }, content: { heading: 'Your price goes up in', minutes: 180, fullPrice: 2000, maxDiscount: 400, minDiscount: 0, countdownStyle: 'ring', buttonText: 'Lock in my price', action: 'pricing' } },
-    { type: 'countdownbar', label: 'Draining bar', archetype: 'countdown', container: 'card', anchor: 'top-right', design: { width: 360 }, content: { heading: 'Launch price ends soon', minutes: 90, fullPrice: 2000, maxDiscount: 300, minDiscount: 0, countdownStyle: 'bar', buttonText: 'Claim the launch price', action: 'pricing' } },
-    { type: 'discount', label: 'Discount', archetype: 'discount', container: 'modal', anchor: 'center', trigger: 'delay', delay: 10, content: { heading: 'Save 15% today', body: 'Approve this week and get 15% off your website.', code: 'LAUNCH15', buttonText: 'Use discount', action: 'close' } },
+    { type: 'countdown', label: 'Countdown', archetype: 'countdown', container: 'card', anchor: 'top-right', content: { heading: 'Launch price ends in', minutes: 1440, fullPrice: 2000, maxDiscount: 500, minDiscount: 0, dealMode: 'smooth', startPct: 25, endPct: 0, buttonText: 'Lock in my price', action: 'pricing' } },
+    { type: 'countdownring', label: 'Ring clock', archetype: 'countdown', container: 'card', anchor: 'bottom-left', design: { width: 320 }, content: { heading: 'Your price goes up in', minutes: 180, fullPrice: 2000, maxDiscount: 400, minDiscount: 0, dealMode: 'smooth', startPct: 20, endPct: 0, countdownStyle: 'ring', buttonText: 'Lock in my price', action: 'pricing' } },
+    { type: 'countdownbar', label: 'Draining bar', archetype: 'countdown', container: 'card', anchor: 'top-right', design: { width: 360 }, content: { heading: 'Launch price ends soon', minutes: 90, fullPrice: 2000, maxDiscount: 300, minDiscount: 0, dealMode: 'smooth', startPct: 15, endPct: 0, countdownStyle: 'bar', buttonText: 'Claim the launch price', action: 'pricing' } },
+    { type: 'countdownsteps', label: 'Daily price steps', archetype: 'countdown', container: 'card', anchor: 'top-right', design: { width: 340 }, content: { heading: 'Your price goes up in', minutes: 7200, fullPrice: 2000, maxDiscount: 500, minDiscount: 0, dealMode: 'steps', startPct: 25, endPct: 0, buttonText: 'Lock in my price', action: 'pricing' } },
+    { type: 'discount', label: 'Discount', archetype: 'discount', container: 'modal', anchor: 'center', trigger: 'delay', delay: 10, content: { heading: 'Save 15% today', body: 'Approve this week and get 15% off your website.', code: 'LAUNCH15', pct: 15, buttonText: 'Apply to my order', action: 'close' } },
     { type: 'announcement', label: 'Announcement', archetype: 'announcement', container: 'bar', anchor: 'top', content: { body: 'Free logo refresh when you approve this week', buttonText: 'Learn more', action: 'none' }, design: { bg: '#202124', text: '#FFFFFF' } },
   ],
   games: [

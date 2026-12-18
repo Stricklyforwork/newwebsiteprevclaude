@@ -7,7 +7,9 @@ import { normalizeUrl } from '../lib/url'
 import { Landing } from './Landing'
 import { SplashScreen } from './SplashScreen'
 import { OfferChip } from './OfferChip'
-import { findOffer, syncOfferPrices } from './offerClock'
+import { syncOfferPrices } from './offerClock'
+import { DealContext, dealSetup } from './useDeal'
+import { BonusPop } from './BonusPop'
 import { journey, type PageStep } from './journey'
 import { VoiceNote } from './VoiceNote'
 import { HUB_ID, barHeader, barName, withoutBarHeader } from './model'
@@ -300,7 +302,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       {sender.charAt(0).toUpperCase()}
     </span>
   )
-  const offer = useMemo(() => findOffer(doc), [doc])
+  const deal = useMemo(() => dealSetup(doc), [doc])
   const ctaText = header?.content.buttonText?.trim() ?? ''
   // A button with words but no action still has to do something: pricing words open prices, anything else opens Next step.
   const rawAction = header?.content.action ?? 'none'
@@ -359,7 +361,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
         <div className="flex min-w-0 shrink justify-center max-@3xl:flex-1">{tabs(false)}</div>
         <div className="flex shrink-0 items-center justify-end gap-1.5 @3xl:grow @3xl:basis-0">
           {screen === 'site' && pickBtn}
-          {offer && <OfferChip offer={offer} onLock={openPricing} />}
+          <OfferChip setup={deal} onLock={openPricing} />
           {cta && (
             <button onClick={ctaClick} className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap text-[#202124] hover:bg-white/90">
               {cta}
@@ -423,7 +425,8 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
   }, [screenLabel])
 
   return (
-    <>
+    <DealContext.Provider value={deal}>
+      <BonusPop setup={deal} sender={sender} onClaim={openPricing} />
       {tip && (
         <div role="tooltip" className="nwp-anim-fade pointer-events-none fixed z-[300] max-w-xs -translate-x-1/2 rounded-lg bg-[#202124] px-2.5 py-1.5 text-xs font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,.35)] ring-1 ring-white/10" style={{ left: tip.x, top: tip.y }}>
           {tip.text}
@@ -445,7 +448,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
             onResponse={onResponse}
             peek={DEMO_MODE ? <MockSite name={brandName} /> : <iframe src={websiteUrl} title="Website preview" tabIndex={-1} loading="lazy" className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin" />}
             peeks={designs.length > 1 ? designs.map((d) => (DEMO_MODE ? <span className="block size-full" style={{ filter: d.tint }}><MockSite name={brandName} /></span> : <iframe src={d.url} title={d.label} tabIndex={-1} loading="lazy" className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin" />)) : undefined}
-            offer={offer}
+            deal={deal}
             onOpenDesign={(i) => { setCurrent(designs[i]?.key ?? 'A'); setScreen('site'); setMode('browse') }}
           />
         </div>
@@ -510,7 +513,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
     </div>
       </div>
       </div>
-    </>
+    </DealContext.Provider>
   )
 }
 

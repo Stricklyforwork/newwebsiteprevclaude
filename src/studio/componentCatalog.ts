@@ -7,7 +7,7 @@ export type Group = { id: string; emoji: string; label: string; note: string; ty
 
 export const groups: Group[] = [
   { id: 'welcome', emoji: '👋', label: 'Welcome', note: 'Say hello and set the scene.', types: ['modal', 'videointro', 'announcement', 'floatcard'] },
-  { id: 'offers', emoji: '🎯', label: 'Offers and games', note: 'Pick one. A new one swaps out the old.', types: ['countdown', 'countdownring', 'countdownbar', 'discount', 'spinwheel', 'scratch', 'mystery'] },
+  { id: 'offers', emoji: '🎯', label: 'Offers and games', note: 'One clock, one discount and one game.', types: ['countdown', 'countdownring', 'countdownbar', 'countdownsteps', 'discount', 'spinwheel', 'scratch', 'mystery'] },
   { id: 'pricing', emoji: '💳', label: 'Plans and pricing', note: 'Packages, quotes and a live receipt.', types: ['packages', 'comparison', 'calculator', 'services', 'receipt', 'purchase', 'pricingbtn'] },
   { id: 'talk', emoji: '💬', label: 'Talk to us', note: 'Chat, calls and booking.', types: ['chat', 'calendar', 'sms', 'videocall', 'cta'] },
   { id: 'feedback', emoji: '📝', label: 'Feedback', note: 'Comments, screenshots and approval.', types: ['comments', 'screenshots', 'approvals', 'approval', 'feedbackbtn'] },
@@ -16,8 +16,27 @@ export const groups: Group[] = [
   { id: 'embeds', emoji: '🧩', label: 'Embeds and media', note: 'Outside forms, widgets, images and files.', types: ['extform', 'widget', 'integration', 'images', 'documents'] },
 ]
 
-/** Offers and games compete with each other, so a preview gets one. */
+/** Offers and games. Saved together in the Offers library. */
 export const offerArchetypes = new Set<string>(['countdown', 'discount', 'spinwheel', 'scratch', 'mystery'])
+/** Offers compete inside their slot: one clock, one discount popup, and one game (two when the agency stacks games). */
+export type OfferSlot = 'clock' | 'code' | 'game'
+export function offerSlot(archetype: string): OfferSlot | null {
+  if (archetype === 'countdown') return 'clock'
+  if (archetype === 'discount') return 'code'
+  if (archetype === 'spinwheel' || archetype === 'scratch' || archetype === 'mystery') return 'game'
+  return null
+}
+export function slotLimit(doc: StudioDoc, slot: OfferSlot): number {
+  return slot === 'game' && doc.landing.deal?.stackGames ? 2 : 1
+}
+/** The components to keep when adding one of this archetype: the oldest in a full slot goes. */
+export function makeRoomFor(doc: StudioDoc, archetype: string) {
+  const slot = offerSlot(archetype)
+  if (!slot) return doc.components
+  const inSlot = doc.components.filter((c) => offerSlot(c.archetype) === slot)
+  const drop = new Set(inSlot.slice(0, Math.max(0, inSlot.length - slotLimit(doc, slot) + 1)).map((c) => c.id))
+  return doc.components.filter((c) => !drop.has(c.id))
+}
 /** Best practice: one of each of these per preview. */
 export const singleTypes = new Set<string>(['videointro', 'floatcard', 'announcement', 'chat', 'header', 'pitchnav', 'footer', 'toolbar', 'modal'])
 

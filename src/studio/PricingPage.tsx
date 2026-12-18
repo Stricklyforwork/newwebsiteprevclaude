@@ -1,9 +1,11 @@
-import { ArrowRight, Check, ChevronDown, FileSignature, Plus } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, FileSignature, Gift, Plus } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { billingSuffix, money } from '../lib/money'
 import type { PriceSummary } from '../lib/pricing'
 import type { Addon, Landing, PricePackage } from './model'
+import { DealCoupons } from './Coupons'
+import type { LiveDeal } from './useDeal'
 
 export type PayMode = 'full' | 'part'
 type Line = { id: string; name: string; price: number; billing: Addon['billing']; listPrice?: number }
@@ -60,7 +62,7 @@ export function PricingPage({
   sending,
   failed,
   onSubmit,
-  offerLine,
+  deal,
   picks = [],
 }: {
   landing: Landing
@@ -84,8 +86,8 @@ export function PricingPage({
   sending: boolean
   failed: boolean
   onSubmit: (e: FormEvent) => void
-  /** A live countdown discount on the website price. */
-  offerLine?: { label: string; off: number; left: string } | null
+  /** Countdowns, discounts and prizes on this order, already in `prices`. */
+  deal?: LiveDeal | null
   /** What the customer picked on the extra steps, like a logo or domains. No price. */
   picks?: { label: string; value: string }[]
 }) {
@@ -138,7 +140,7 @@ export function PricingPage({
         <ul className="divide-y divide-[#E8EAED] text-sm">
           {priced && lines.length === 0 && <li className="px-4 py-3 text-[#5F6368]">Nothing picked yet.</li>}
           {!priced && !picked && !picks.length && <li className="px-4 py-3 text-[#5F6368]">Tell us you are happy with the website, or leave a note on what to change.</li>}
-          {priced && lines.map((l) => (
+          {priced && lines.filter((l) => !(deal && l.id.startsWith('prize:'))).map((l) => (
             <li key={l.id} className="flex items-center gap-2 px-4 py-3">
               <span className="min-w-0 flex-1 text-[#3C4043]">{l.name}</span>
               <OffPill list={l.listPrice} now={l.price} />
@@ -146,13 +148,10 @@ export function PricingPage({
               <span className="shrink-0 font-semibold text-[#202124] tabular-nums">{l.price > 0 ? `${money(l.price)}${billingSuffix[l.billing]}` : <span className="text-[#137333]">Free</span>}</span>
             </li>
           ))}
-          {offerLine && (
-            <li className="flex items-center gap-2 bg-[#F6FBF7] px-4 py-3">
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium text-[#137333]">{offerLine.label}</span>
-                {offerLine.left && <span className="block text-[12px] text-[#5F6368] tabular-nums">Shrinks every second · {offerLine.left} left</span>}
-              </span>
-              <span className="shrink-0 font-semibold text-[#137333] tabular-nums">−{money(offerLine.off)}</span>
+          {deal && (deal.coupons.length > 0 || deal.gifts.length > 0 || deal.hold) && (
+            <li className="bg-white px-4 py-3">
+              <p className="mb-2 text-[11px] font-bold tracking-[0.12em] text-[#5F6368] uppercase">Your savings</p>
+              <DealCoupons deal={deal} />
             </li>
           )}
           {picked && (
@@ -231,7 +230,8 @@ export function PricingPage({
           </span>
           <ul className="space-y-2">
             {landing.addons.map((a) => {
-              const on = chosen.includes(a.id)
+              const prize = deal?.gifts.some((g) => g.addonId === a.id)
+              const on = chosen.includes(a.id) || !!prize
               const isOpen = open === a.id
               return (
                 <li key={a.id} className={cn('rounded-xl border bg-white', on ? '' : 'border-[#E8EAED]')} style={on ? { borderColor: accent } : undefined}>
@@ -245,9 +245,15 @@ export function PricingPage({
                       </span>
                       {a.description && <ChevronDown size={16} className={cn('shrink-0 text-[#5F6368] transition-transform', isOpen && 'rotate-180')} />}
                     </button>
+                    {prize ? (
+                      <span className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#FBBC04] px-3 text-[13px] font-bold text-[#3B2A00]">
+                        <Gift size={14} /> Prize · Free
+                      </span>
+                    ) : (
                     <button type="button" onClick={() => onToggleAddon(a.id)} aria-pressed={on} className={cn('inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold', on ? 'text-white' : 'border border-[#DADCE0] hover:bg-[#F1F3F4]')} style={on ? { background: accent } : undefined}>
                       {on ? <Check size={14} /> : <Plus size={14} />} {on ? 'Added' : 'Add'}
                     </button>
+                    )}
                   </div>
                   {isOpen && a.description && <p className="border-t border-[#E8EAED] px-3 py-2.5 text-[13px] whitespace-pre-line text-[#5F6368]">{a.description}</p>}
                 </li>

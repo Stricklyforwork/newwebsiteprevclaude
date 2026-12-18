@@ -4,7 +4,10 @@ import { LiveChatPanel, useLiveChat } from '../../chat/LiveChat'
 import { cn } from '../../lib/cn'
 import { videoSource, type PopupStyle, type StudioComponent, type Theme } from '../model'
 import { looksLikePricing } from '../componentCatalog'
-import { customerKey, offerEnd, timeColor } from '../offerClock'
+import { contentOffer, customerKey, offerEnd, timeColor, timeLeft } from '../offerClock'
+import { clockPct, nextStep, parsePrize, type Prize } from '../../lib/deal'
+import { useDeal, useDealSetup } from '../useDeal'
+import { addPrize, claimDiscount, claims, loadClock, prizes as wonPrizes, useDealStore } from '../dealStore'
 export { customerKey }
 
 export type Runtime = {
@@ -391,71 +394,130 @@ function FormW({ c, L, rt }: P) {
   )
 }
 
-/** The deadline is fixed on the first visit and kept, so a refresh does not restart it. */
+/** The deadline is fixed on the first visit and kept (by the server on customer links), so a refresh does not restart it. */
 function useCountdown(id: string, minutes: number) {
-  const [end] = useState(() => offerEnd(id, minutes))
+  useDealStore()
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
+    loadClock(`clock:${id}`)
     const t = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(t)
-  }, [])
-  const s = Math.max(0, Math.floor((end - now) / 1000))
+  }, [id])
+  const s = Math.max(0, Math.floor((offerEnd(id, minutes) - now) / 1000))
   return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60, s]
 }
 
 const cents = (n: number) => n.toLocaleString(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const pctLabel = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)}%`
 
 /**
- * Urgency offer. The discount shrinks with the clock, so the customer sees
- * what they pay right now and what they will pay when time runs out.
+ * Urgency offer. The discount shrinks with the clock (smoothly, in steps, or all at once at the end),
+ * so the customer sees what they pay right now and what they will pay when time runs out.
+ * On a preview with a pricing page, it uses the same deal as the top bar and the order.
  */
 function CountdownW({ c, L, rt }: P) {
   const act = useAction(c, rt)
+  const setup = useDealSetup()
+  const mine = setup?.offer?.id === c.id
+  const offer = mine ? setup!.offer! : contentOffer(c)
+  const deal = useDeal(mine ? setup : null)
   const total = Math.max(1, (c.content.minutes ?? 60) * 60)
   const [h, m, s, left] = useCountdown(c.id, c.content.minutes ?? 60)
-  const full = Math.max(0, c.content.fullPrice ?? 0)
-  const maxD = Math.max(0, Math.min(full, c.content.maxDiscount ?? 0))
-  const minD = Math.max(0, Math.min(maxD, c.content.minDiscount ?? 0))
-  const priced = full > 0 && maxD > 0
+  const full = deal?.price ?? offer?.full ?? 0
+  const priced = !!offer && full > 0
+  const frac = left / total
+  const pctNow = offer ? clockPct(offer, frac) : 0
+  const discount = Math.round(full * pctNow) / 100
+  const now = full - discount
+  const endPct = offer?.endPct ?? 0
+  const end = full - Math.round(full * endPct) / 100
+  const bonus = deal?.coupons.find((x) => x.kind === 'bonus')
+  const held = rt.live && deal?.hold
+
+  if (held && deal) {
+    return (
+      <div className="text-center">
+        <span className="mx-auto grid size-11 place-items-center rounded-full text-white" style={{ background: '#1A73E8' }} aria-hidden>🔒</span>
+        <p className="mt-2 text-[15px] font-semibold" style={{ color: L.text }}>Your price is locked</p>
+        <p className="mt-1 text-[26px] leading-tight font-bold tabular-nums" style={{ color: L.text }}>
+          <s className="mr-2 text-base font-medium" style={{ color: '#B3261E' }}>{money(deal.price)}</s>
+          {money(deal.price - deal.off)}
+        </p>
+        <p className="mt-1 text-[13px]" style={{ color: L.muted }}>Held for {timeLeft(deal.holdLeft)}. Pay before then to keep it.</p>
+        {c.content.buttonText && <div className="mt-3"><Btn L={L} full onClick={act}>Finish my order</Btn></div>}
+      </div>
+    )
+  }
+  if (rt.live && bonus && deal) {
+    return (
+      <div className="text-center">
+        <span className="mx-auto grid size-11 place-items-center rounded-full text-white" style={{ background: '#9334E6' }} aria-hidden>✨</span>
+        <p className="mt-2 text-[15px] font-semibold" style={{ color: L.text }}>Bonus: we kept {pctLabel(bonus.pct ?? 0)} off for you</p>
+        <p className="mt-1 text-[26px] leading-tight font-bold tabular-nums" style={{ color: L.text }}>
+          <s className="mr-2 text-base font-medium" style={{ color: '#B3261E' }}>{money(deal.price)}</s>
+          {money(deal.price - bonus.off)}
+        </p>
+        <p className="mt-1 text-[13px] font-semibold" style={{ color: '#137333' }}>You save {money(bonus.off)}</p>
+        {c.content.buttonText && <div className="mt-3"><Btn L={L} full onClick={act}>Claim my bonus</Btn></div>}
+      </div>
+    )
+  }
   if (left === 0 && rt.live)
     return (
       <div className="text-center">
         <p className="text-2xl" aria-hidden>⌛</p>
         <p className="mt-1 text-sm font-semibold" style={{ color: L.text }}>This offer has ended</p>
-        {priced && <p className="mt-1 text-[13px]" style={{ color: L.muted }}>The price is now {money(full - minD)}.</p>}
+        {priced && <p className="mt-1 text-[13px]" style={{ color: L.muted }}>The price is now {money(end)}.</p>}
         <p className="mt-1 text-[13px]" style={{ color: L.muted }}>Ask us if you would still like it.</p>
       </div>
     )
-  const frac = left / total
   const color = timeColor(frac)
   const urgent = frac < 0.1
-  const discount = minD + (maxD - minD) * frac
-  const now = full - discount
-  const end = full - minD
+  const next = offer ? nextStep(offer, frac) : null
   const d = Math.floor(h / 24)
   const units: [number, string][] = left > 86400 ? [[d, 'days'], [h % 24, 'hrs'], [m, 'min']] : [[h, 'hrs'], [m, 'min'], [s, 'sec']]
   const style = c.content.countdownStyle ?? 'tiles'
   const pad = (n: number) => String(n).padStart(2, '0')
 
+  const ladder = priced && offer?.mode === 'steps' && offer.schedule.length > 1 && (
+    <div className="mt-3 flex flex-wrap items-center justify-center gap-1" aria-label="Discount steps">
+      {offer.schedule.map((p, i) => {
+        const cur = p === pctNow
+        const past = p > pctNow
+        return (
+          <span key={i} className="flex items-center gap-1">
+            {i > 0 && <span aria-hidden style={{ color: L.muted }}>›</span>}
+            <span className="rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums" style={cur ? { background: color, color: '#fff' } : { background: L.soft, color: L.muted, textDecoration: past ? 'line-through' : undefined }}>
+              {pctLabel(p)}
+            </span>
+          </span>
+        )
+      })}
+    </div>
+  )
   const prices = priced && (
+    <>
+    {ladder}
     <div className="mt-3 grid grid-cols-2 gap-2 text-left">
       <div className="rounded-lg px-3 py-2" style={{ background: L.soft, border: `2px solid ${color}` }}>
         <div className="text-[10px] font-bold tracking-wider uppercase" style={{ color }}>Pay now</div>
         <div className="text-[22px] leading-tight font-bold tabular-nums" style={{ color: L.text }}>{cents(now)}</div>
-        <div className="text-[11px] tabular-nums" style={{ color: L.muted }}>
-          <s>{money(full)}</s> · save {cents(discount)}
+        <div className="flex items-center gap-1 text-[11px] tabular-nums" style={{ color: L.muted }}>
+          <s style={{ color: '#B3261E' }}>{money(full)}</s>
+          <span className="rounded-full px-1.5 py-px text-[10px] font-extrabold" style={{ background: '#FBBC04', color: '#3B2A00' }}>{Math.round(pctNow)}% OFF</span>
         </div>
       </div>
       <div className="rounded-lg px-3 py-2" style={{ background: L.soft, border: `1px solid ${L.line}` }}>
         <div className="text-[10px] font-bold tracking-wider uppercase" style={{ color: L.muted }}>When time runs out</div>
         <div className="text-[22px] leading-tight font-bold tabular-nums" style={{ color: L.muted }}>{money(end)}</div>
-        <div className="text-[11px]" style={{ color: L.muted }}>{minD > 0 ? `still ${money(minD)} off` : 'full price'}</div>
+        <div className="text-[11px]" style={{ color: L.muted }}>{next && next.atFrac > 0 ? `next: ${pctLabel(next.pct)} off in ${timeLeft(Math.round((frac - next.atFrac) * total))}` : endPct > 0 ? `still ${pctLabel(endPct)} off` : 'full price'}</div>
       </div>
     </div>
+    </>
   )
 
-  // Milestones along the bar: what the price will be at each quarter.
-  const marks = [0.75, 0.5, 0.25]
+  // Milestones along the bar: each price step, or what the price will be at each quarter.
+  const marks = offer?.mode === 'steps' && offer.schedule.length > 1 ? offer.schedule.slice(1).map((_, i) => 1 - (i + 1) / offer.schedule.length) : offer?.mode === 'fixed' ? [] : [0.75, 0.5, 0.25]
   const bar = (height: number) => (
     <div className="relative">
       <div className={cn('w-full overflow-hidden rounded-full', urgent && 'nwp-urgent')} style={{ height, background: L.line }}>
@@ -469,7 +531,7 @@ function CountdownW({ c, L, rt }: P) {
               <span key={p} className="absolute -translate-x-1/2 text-center text-[10px] leading-tight tabular-nums" style={{ left: `${p * 100}%`, color: passed ? L.muted : L.text }}>
                 <span className="mx-auto mb-0.5 block h-1.5 w-px" style={{ background: L.muted }} />
                 {passed ? '✓ ' : ''}
-                {money(full - (minD + (maxD - minD) * p))}
+                {offer?.mode === 'steps' ? `${pctLabel(clockPct(offer, p - 0.0001))}` : money(full - Math.round(full * clockPct(offer!, p)) / 100)}
               </span>
             )
           })}
@@ -561,7 +623,23 @@ function CountdownW({ c, L, rt }: P) {
 
 function DiscountW({ c, L, rt }: P) {
   const act = useAction(c, rt)
+  useDealStore()
+  const deal = useDeal(useDealSetup())
   const [copied, setCopied] = useState(false)
+  const pct = Math.max(0, Math.min(95, c.content.pct ?? 0))
+  const claimed = claims().some((x) => x.componentId === c.id)
+  const price = deal?.price ?? 0
+  const save = price > 0 && pct > 0 ? Math.round(price * pct) / 100 : 0
+  const label = c.content.code || c.content.heading || `${pct}% off`
+  function claim() {
+    if (!rt.live) return
+    if (pct > 0 && !claimed) {
+      claimDiscount(c.id, label, pct)
+      rt.emit?.('prize', { prize: `${pct}% off`, code: c.content.code ?? '' })
+    }
+    if (claimed && rt.pricing) return rt.pricing()
+    act()
+  }
   return (
     <div className="text-center">
       <span className="mx-auto grid size-12 place-items-center rounded-full" style={{ background: `${L.accent}1A`, color: L.accent }}>
@@ -571,6 +649,13 @@ function DiscountW({ c, L, rt }: P) {
         <Heading L={L}>{c.content.heading}</Heading>
         <Body L={L}>{c.content.body}</Body>
       </div>
+      {save > 0 && (
+        <div className="mt-3 flex items-center justify-center gap-2 tabular-nums">
+          <s className="text-base" style={{ color: '#B3261E' }}>{money(price)}</s>
+          <span className="text-2xl font-bold" style={{ color: L.text }}>{money(price - save)}</span>
+          <span className="rounded-full px-2 py-0.5 text-[11px] font-extrabold" style={{ background: '#FBBC04', color: '#3B2A00' }}>{pctLabel(pct)} OFF</span>
+        </div>
+      )}
       {c.content.code && (
         <button
           onClick={() => {
@@ -584,9 +669,14 @@ function DiscountW({ c, L, rt }: P) {
           {c.content.code} {copied ? <Check size={16} /> : <Copy size={16} />}
         </button>
       )}
+      {claimed && (
+        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-bold" style={{ background: '#E6F4EA', color: '#137333' }}>
+          <Check size={14} strokeWidth={3} /> Applied to your order
+        </p>
+      )}
       {c.content.buttonText && (
         <div className="mt-4">
-          <Btn L={L} full onClick={act}>{c.content.buttonText}</Btn>
+          <Btn L={L} full onClick={claim}>{claimed ? 'See my order' : c.content.buttonText}</Btn>
         </div>
       )}
     </div>
@@ -594,6 +684,58 @@ function DiscountW({ c, L, rt }: P) {
 }
 
 const wheelColors = ['#4285F4', '#34A853', '#FBBC04', '#EA4335', '#9334E6', '#FF6D00', '#00ACC1', '#F06292']
+
+/** Another game's prize already counts and the agency does not stack games: this game stays closed. */
+function useOtherPrize(c: StudioComponent): Prize | null {
+  useDealStore()
+  const setup = useDealSetup()
+  const limit = setup?.rules.stackGames ? 2 : 1
+  const list = wonPrizes()
+  if (list.some((p) => p.componentId === c.id)) return null
+  return list.length >= limit ? list[0] : null
+}
+
+/** What a prize is worth, in the same coupon style as the order. Never guesses a value it does not know. */
+function PrizeCard({ cid, text, L, rt, note }: { cid: string; text: string; L: Look; rt: Runtime; note?: string }) {
+  const deal = useDeal(useDealSetup())
+  const r = parsePrize(text)
+  const price = deal?.price ?? 0
+  const gift = deal?.gifts.find((g) => g.id === `prize:${cid}`)
+  const value = r.kind === 'pct' ? (price > 0 ? Math.round(price * r.pct) / 100 : 0) : r.kind === 'usd' ? r.amount : r.kind === 'gift' ? (gift?.value ?? r.value ?? 0) : 0
+  return (
+    <div className="mx-auto mt-3 max-w-xs rounded-xl border-2 border-dashed px-3 py-2.5 text-left" style={{ borderColor: '#FDE293', background: '#FFFBEA' }}>
+      <div className="flex items-center gap-2">
+        <span className="grid size-8 shrink-0 place-items-center rounded-full" style={{ background: '#FBBC04', color: '#3B2A00' }}>
+          <Gift size={15} strokeWidth={2.6} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px] font-semibold" style={{ color: '#202124' }}>{text}</span>
+          <span className="block text-[12px]" style={{ color: '#5F6368' }}>
+            {note ?? (value > 0 ? (r.kind === 'gift' ? `A ${money(value)} value, free` : `${money(value)} off your website`) : 'Added to your order')}
+          </span>
+        </span>
+        <span className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase" style={{ background: '#FBBC04', color: '#3B2A00' }}>{r.kind === 'gift' ? 'Free' : 'Prize'}</span>
+      </div>
+      {rt.live && rt.pricing && (
+        <button onClick={rt.pricing} className="mt-2 w-full rounded-full py-1.5 text-[13px] font-bold" style={{ background: L.accent, color: L.onAccent }}>
+          See it on my order
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Shown in place of a second game: one prize per order keeps the discounts clear. */
+function GameClosed({ prize, L, rt }: { prize: Prize; L: Look; rt: Runtime }) {
+  return (
+    <div className="text-center">
+      <p className="text-2xl" aria-hidden>🎉</p>
+      <p className="mt-1 text-[15px] font-semibold" style={{ color: L.text }}>You already won a prize</p>
+      <p className="mt-1 text-[13px]" style={{ color: L.muted }}>One prize per order, so your savings stay simple.</p>
+      <PrizeCard cid={prize.componentId} text={prize.text} L={L} rt={rt} />
+    </div>
+  )
+}
 
 function SpinW({ c, L, rt }: P) {
   const prizes = c.content.prizes?.length ? c.content.prizes : ['Prize']
@@ -610,10 +752,13 @@ function SpinW({ c, L, rt }: P) {
     window.setTimeout(() => {
       setSpinning(false)
       setResult(prizes[pick])
+      addPrize(c.id, prizes[pick])
       rt.emit?.('prize', { prize: prizes[pick] })
     }, 3600)
   }
   const grad = prizes.map((_, i) => `${wheelColors[i % wheelColors.length]} ${i * seg}deg ${(i + 1) * seg}deg`).join(',')
+  const other = useOtherPrize(c)
+  if (other && rt.live && !result) return <GameClosed prize={other} L={L} rt={rt} />
   return (
     <div className="text-center">
       <Heading L={L}>{c.content.heading}</Heading>
@@ -637,7 +782,10 @@ function SpinW({ c, L, rt }: P) {
       </div>
       <div className="mt-4">
         {result ? (
-          <p className="text-sm font-semibold" style={{ color: L.text }}>{(c.content.successText || 'You won {prize}!').replace('{prize}', result)}</p>
+          <>
+            <p className="text-sm font-semibold" style={{ color: L.text }}>{(c.content.successText || 'You won {prize}!').replace('{prize}', result)}</p>
+            <PrizeCard cid={c.id} text={result} L={L} rt={rt} />
+          </>
         ) : (
           <Btn L={L} onClick={spin} disabled={spinning}>{spinning ? 'Spinning…' : c.content.buttonText || 'Spin'}</Btn>
         )}
@@ -681,9 +829,12 @@ function ScratchW({ c, L, rt }: P) {
     if (clear / (data.length / 64) > 0.45 && !paid.current) {
       paid.current = true
       setRevealed(true)
+      addPrize(c.id, c.content.prizes?.[0] ?? 'Prize')
       rt.emit?.('prize', { prize: c.content.prizes?.[0] ?? 'Prize' })
     }
   }
+  const other = useOtherPrize(c)
+  if (other && rt.live && !revealed) return <GameClosed prize={other} L={L} rt={rt} />
   return (
     <div className="text-center">
       <Heading L={L}>{c.content.heading}</Heading>
@@ -706,6 +857,7 @@ function ScratchW({ c, L, rt }: P) {
         )}
       </div>
       <p className="mt-3 text-sm" style={{ color: L.muted }}>{revealed ? c.content.successText : 'Use your mouse or finger to scratch.'}</p>
+      {revealed && <PrizeCard cid={c.id} text={c.content.prizes?.[0] ?? 'Prize'} L={L} rt={rt} />}
     </div>
   )
 }
@@ -715,6 +867,8 @@ function MysteryW({ c, L, rt }: P) {
   const [won, setWon] = useKept<{ box: number; prize: string } | null>(`prize:${c.id}`, () => null)
   const picked = won?.box ?? null
   const prize = won?.prize ?? ''
+  const other = useOtherPrize(c)
+  if (other && rt.live && !won) return <GameClosed prize={other} L={L} rt={rt} />
   return (
     <div className="text-center">
       <Heading L={L}>{c.content.heading}</Heading>
@@ -726,6 +880,7 @@ function MysteryW({ c, L, rt }: P) {
               if (!rt.live || picked !== null) return
               const p = prizes[Math.floor(Math.random() * prizes.length)]
               setWon({ box: i, prize: p })
+              addPrize(c.id, p)
               rt.emit?.('prize', { prize: p })
             }}
             className="grid size-20 place-items-center transition-transform hover:-translate-y-1"
@@ -735,7 +890,12 @@ function MysteryW({ c, L, rt }: P) {
           </button>
         ))}
       </div>
-      {picked !== null && <p className="mt-4 text-sm font-semibold" style={{ color: L.text }}>{(c.content.successText || 'You got {prize}!').replace('{prize}', prize)}</p>}
+      {picked !== null && (
+        <>
+          <p className="mt-4 text-sm font-semibold" style={{ color: L.text }}>{(c.content.successText || 'You got {prize}!').replace('{prize}', prize)}</p>
+          <PrizeCard cid={c.id} text={prize} L={L} rt={rt} />
+        </>
+      )}
     </div>
   )
 }
