@@ -569,3 +569,20 @@ export async function saveBuildNote(n: Omit<BuildNote, 'updated_at'>): Promise<v
   const { error } = await sb.from('prompt_build_notes').upsert({ ...n, updated_at: nowIso() })
   fail(error)
 }
+
+/* ---------- Usage summary ---------- */
+
+export type UsageTotals = { runs: number; concepts: number; failed: number; credits_used: number; last_run_at: string | null; cost_usd?: number; worth_usd?: number; per_credit_usd?: number }
+export type UsageBrand = { brand_id: string; name: string; runs: number; concepts: number; credits_used: number; last_run_at: string | null; cost_usd?: number; worth_usd?: number }
+export type PromptUsage = { admin: boolean; totals: UsageTotals; brands: UsageBrand[] }
+
+/** Runs, concepts and credits for an agency or one business. Dollar costs come back for platform admins only. */
+export async function promptUsage(workspaceId: string, brandId?: string): Promise<PromptUsage> {
+  if (!sb) {
+    const brands: UsageBrand[] = brandId ? [] : [{ brand_id: 'demo', name: 'Demo brand', runs: 2, concepts: 3, credits_used: 5, last_run_at: nowIso(), cost_usd: 1.62, worth_usd: 4 }]
+    return { admin: true, totals: { runs: 2, concepts: 3, failed: 0, credits_used: 5, last_run_at: nowIso(), cost_usd: 1.62, worth_usd: 4, per_credit_usd: 0.8 }, brands }
+  }
+  const { data, error } = await sb.rpc('prompt_usage', { p_ws: workspaceId, p_brand: brandId ?? null })
+  fail(error)
+  return data as PromptUsage
+}

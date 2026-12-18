@@ -9,6 +9,7 @@ import { useAsync } from '../lib/useAsync'
 import { Page, PageHeader } from '../layout/PageHeader'
 import { LayerStack } from '../prompts/PromptWriter'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
+import { AgencyUsage } from '../prompts/UsageSummary'
 
 const FIELD_MAX = 400
 
@@ -62,6 +63,11 @@ export function PromptGuide() {
   return (
     <Page>
       <PageHeader title="Agency guide" summary="Your preferences, added to every website prompt your team writes. Every field is optional." />
+      {current && (
+        <div className="mt-6">
+          <AgencyUsage workspaceId={current.id} />
+        </div>
+      )}
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_320px]">
         <Card className="space-y-5 p-5">
           <p className="rounded-lg bg-app px-3 py-2 text-sm text-ink-2">Keep each answer short: one to three sentences. Type it, tap Talk, or let AI write it from your notes.</p>

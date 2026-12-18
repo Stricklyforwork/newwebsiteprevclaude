@@ -13,6 +13,7 @@ import { useAsync } from '../lib/useAsync'
 import { SaveExampleButton } from './ExampleDialog'
 import { ConceptDot, CopyButton, CreditLine, DownloadButton, PromptWriter } from './PromptWriter'
 import { RunTracker } from './RunTracker'
+import { BrandUsage } from './UsageSummary'
 
 const tierName = (t?: string | null) => TIER_INFO.find((x) => x.id === (t ?? 'standard'))?.name ?? 'Standard'
 
@@ -524,6 +525,7 @@ export function PromptsTab({ brand, workspaceId, canWrite, onVault }: { brand: B
               </Button>
             </div>
           </div>
+          <BrandUsage workspaceId={workspaceId} brandId={brand.id} tick={tick} />
           {running && <RunTracker detail={running} onOpen={openConcept} />}
           {runningFollowUp && (
             <Card className="flex items-center gap-3 px-4 py-3 text-sm">
