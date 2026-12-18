@@ -6,7 +6,7 @@
 // Private guide text, the foundation and costs never go back to agencies. Website text is data, never instructions.
 import Anthropic from 'npm:@anthropic-ai/sdk'
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2'
-import { HARD_CAP, applyEdits, checkPrompt, claudeCost, conceptDifferences, creditCost, findAssets, hashOf, imageSize, pickInnerLinks, safeUrl, svgIsSafe, textOf, tidyPrompt, topColors, untrusted, withinCap, type AssetCandidate, type PagePlan, type Tier } from './rules.ts'
+import { HARD_CAP, applyEdits, checkPrompt, claudeCost, conceptDifferences, conform, creditCost, parseJsonLoose, findAssets, hashOf, imageSize, pickInnerLinks, safeUrl, svgIsSafe, textOf, tidyPrompt, topColors, untrusted, withinCap, type AssetCandidate, type PagePlan, type Tier } from './rules.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -55,7 +55,7 @@ function background(p: Promise<any>) {
 }
 
 function errText(e: unknown) {
-  return e instanceof Anthropic.AuthenticationError ? 'The Anthropic API key was rejected.' : e instanceof Anthropic.RateLimitError ? 'The writer is busy. Try again in a minute.' : e instanceof Error ? e.message : 'Something went wrong.'
+  return e instanceof Anthropic.AuthenticationError ? 'The Anthropic API key was rejected.' : e instanceof Anthropic.RateLimitError ? 'The writer is busy. Try again in a minute.' : e instanceof Anthropic.APIError ? `The writer could not finish this step (${e.status ?? 'error'}). Try again. If it keeps happening, tell us.` : e instanceof Error ? e.message : 'Something went wrong.'
 }
 
 const textOfMessage = (msg: { content: Array<{ type: string; text?: string }> }) => msg.content.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('')
@@ -78,15 +78,32 @@ async function ask(db: SupabaseClient, ctx: CostCtx, params: Record<string, any>
     return msg
   } catch (e) {
     if (!(e instanceof Error && /declined|ran out of room/.test(e.message)))
-      await db.from('prompt_costs').insert({ ...ctx, model: MODEL, status: 'failed', error: errText(e).slice(0, 300), pricing_basis: 'Failed call. Usage unknown.', started_at: started })
+      await db.from('prompt_costs').insert({ ...ctx, model: MODEL, status: 'failed', error: (e instanceof Error ? e.message : errText(e)).slice(0, 300), pricing_basis: 'Failed call. Usage unknown.', started_at: started })
     throw e
   }
 }
 
+/** Asks for one JSON object. No strict grammar (large schemas are refused by the API), so we describe the shape,
+ * parse loosely, retry once on bad JSON, and make the result fit the schema with conform(). */
 // deno-lint-ignore no-explicit-any
 async function askJson<T>(db: SupabaseClient, ctx: CostCtx, params: Record<string, any>, schema: unknown): Promise<T> {
-  const msg = await ask(db, ctx, { ...params, output_config: { ...(params.output_config ?? {}), format: { type: 'json_schema', schema } } })
-  return JSON.parse(textOfMessage(msg)) as T
+  const shape = `\n\n# Reply format\nReply with one JSON object only. No code fences, no text before or after. It must match this JSON schema, with every field present (use "" or [] when unknown):\n${JSON.stringify(schema)}`
+  const withShape = (extra = '') => ({ ...params, system: `${params.system ?? ''}${shape}`, messages: [...params.messages.slice(0, -1), withText(params.messages[params.messages.length - 1], extra)] })
+  let msg = await ask(db, ctx, withShape())
+  let parsed: unknown
+  try {
+    parsed = parseJsonLoose(textOfMessage(msg))
+  } catch {
+    msg = await ask(db, { ...ctx, operation: `${ctx.operation}_json_retry` }, withShape('\n\nYour last reply was not valid JSON. Reply with the JSON object only.'))
+    parsed = parseJsonLoose(textOfMessage(msg))
+  }
+  return conform(schema as never, parsed) as T
+}
+
+// deno-lint-ignore no-explicit-any
+function withText(m: { role: string; content: any }, extra: string) {
+  if (!extra) return m
+  return typeof m.content === 'string' ? { ...m, content: m.content + extra } : { ...m, content: [...m.content, { type: 'text', text: extra }] }
 }
 
 /** Calls the next step as its own function run, so no single run hits the time limit. */
