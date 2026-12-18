@@ -491,3 +491,25 @@ export function summary(c: StudioComponent): string {
   const f = c.frequency ?? (c.firstVisitOnly ? 'ever' : 'visit')
   return f === 'ever' ? 'Once ever' : f === 'always' ? 'Every time' : 'Once per visit'
 }
+
+/**
+ * The page header joins the customer bar so customers see one bar, not two.
+ * Returns the header the bar should absorb, if any.
+ */
+export function barHeader(doc: StudioDoc): StudioComponent | null {
+  if (!doc.bar.enabled || (doc.bar.position === 'widget' && doc.hub.enabled)) return null
+  return doc.components.find((c) => c.type === 'header' && c.enabled) ?? null
+}
+
+/** The doc without the header the bar absorbed, so the page never draws it twice. */
+export function withoutBarHeader(doc: StudioDoc, header: StudioComponent | null): StudioDoc {
+  return header ? { ...doc, components: doc.components.filter((c) => c.id !== header.id) } : doc
+}
+
+/** The name on the bar. The placeholder text never wins over a real agency name. */
+export function barName(agencyName: string | undefined | null, header: StudioComponent | null, fallback: string) {
+  const own = header?.content.brandText?.trim()
+  if (agencyName) return agencyName
+  if (own && own !== 'Your Agency') return own
+  return fallback
+}

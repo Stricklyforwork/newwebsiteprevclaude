@@ -25,6 +25,7 @@ import {
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
+import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { SiteIcon } from '../components/SiteIcon'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
@@ -43,7 +44,7 @@ import { Landing } from './Landing'
 import { offerArchetypes, landingHasPrices } from './componentCatalog'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
-import { HUB_ID, LANDING_ID, VIEW_ID, allCatalogItems, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
+import { HUB_ID, LANDING_ID, VIEW_ID, allCatalogItems, barHeader, withoutBarHeader, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
 import { BlockedNotice, Canvas, CompareSlider, InlineName, PropertiesPanel, StudioSkeleton, type CheckState } from './parts'
 import { Stage, type Device } from './Stage'
 import { ShareDialog } from '../components/ShareDialog'
@@ -103,6 +104,7 @@ export function StudioLayout() {
 
 function Studio({ initial }: { initial: PreviewDetail }) {
   const { user } = useAuth()
+  const { workspaces } = useWorkspace()
   const [preview, setPreview] = useState(initial)
   const api = useStudioDoc(initial.id, parseDoc(initial.settings))
   const [left, setLeft] = useState<boolean>(() => readPref('studio.left', true))
@@ -255,6 +257,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
   }
 
   const brand = preview.project.brand
+  const workspace = workspaces.find((w) => w.id === preview.workspace_id)
   const blocked = preview.embed_compatible === false && !forceLoad
   const activeMode = modes.find((m) => m.id === mode)!
   const oldUrl = normalizeUrl(api.doc.compareUrl)
@@ -591,10 +594,14 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   setBar={(patch) => api.update((d) => ({ ...d, bar: { ...d.bar, ...patch } }))}
                   editable={mode === 'design' || mode === 'browse'}
                   onOpenSettings={() => api.select(VIEW_ID)}
+                  agency={{ name: workspace?.name, logo: workspace?.logo_url, color: workspace?.brand_color }}
+                  brandName={brand.name}
+                  onPricing={() => landingHasPrices(api.doc) && setPage('pricing')}
+                  onEditHeader={(id) => { setMode('design'); api.select(id) }}
                 >
                 <div className="relative size-full">
                 <Stage
-                  doc={api.doc}
+                  doc={withoutBarHeader(api.doc, barHeader(api.doc))}
                   device={device}
                   mode={mode}
                   selectedId={api.selectedId}

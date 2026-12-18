@@ -33,7 +33,7 @@ export function Dialog({
 
   if (!open) return null
   return createPortal(
-    <div className="fixed inset-0 z-40 grid place-items-center bg-[#202124]/40 p-4" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-[300] grid place-items-center bg-[#202124]/40 p-4" onMouseDown={onClose}>
       <div
         ref={panel}
         role="dialog"
