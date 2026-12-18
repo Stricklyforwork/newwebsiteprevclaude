@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PromptsTab } from '../prompts/PromptsTab'
 import { BuildButton } from '../components/BuildRequests'
 import { BrandVault } from '../components/BrandVault'
+import { ChatInbox } from '../chat/ChatInbox'
 import { ColorField, LogoField, fieldCls } from '../components/BrandingFields'
 import { ContactDialog } from '../components/ContactDialog'
 import { ResponseList } from '../components/ResponseList'
@@ -21,7 +22,7 @@ import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { ContactList } from './Contacts'
 import { ProjectTable } from './Projects'
 
-const tabs = ['Overview', 'Projects', 'Prompts', 'Contacts', 'Feedback', 'Activity', 'Brand kit', 'Vault'] as const
+const tabs = ['Overview', 'Projects', 'Prompts', 'Contacts', 'Feedback', 'Chat', 'Activity', 'Brand kit', 'Vault'] as const
 type Tab = (typeof tabs)[number]
 
 export function BrandDetail() {
@@ -193,6 +194,7 @@ export function BrandDetail() {
           )}
         </Card>
       )}
+      {tab === 'Chat' && <ChatInbox brandId={b.id} />}
       {tab === 'Activity' && (
         <Card className="overflow-hidden">
           {responses.data === null ? (

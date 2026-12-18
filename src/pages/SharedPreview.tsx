@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { LiveChatProvider, useCustomerChat } from '../chat/LiveChat'
 import { LogoMark } from '../components/ui/Logo'
 import { getSharedPreview, recordResponse, touchPresence, uploadFeedbackImages, uploadVoiceNote, type SharedPreview as Shared, myFeedback } from '../data/api'
 import { readPref, writePref } from '../lib/storage'
@@ -60,10 +61,14 @@ export function SharedPreview() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview, slug])
 
-  function remember(next: Partial<Who>) {
+  const remember = useCallback((next: Partial<Who>) => {
     who.current = { name: next.name || who.current.name, email: next.email || who.current.email }
     writePref('who', who.current)
-  }
+  }, [])
+
+  // Live chat with the agency. The Chat option shows only while someone is available.
+  const me = useMemo(() => visitorId(), [])
+  const chat = useCustomerChat(preview ? slug : '', me, preview?.agency_name || '', who.current, remember)
 
   const send = (r: Omit<Parameters<typeof recordResponse>[1], 'visitorId' | 'name' | 'email'>) =>
     recordResponse(slug, { ...r, visitorId: visitorId(), name: who.current.name || null, email: who.current.email || null })
@@ -110,6 +115,7 @@ export function SharedPreview() {
     )
 
   return (
+    <LiveChatProvider value={chat}>
     <Viewer
       doc={parseDoc(preview.settings)}
       brandName={preview.brand_name}
@@ -125,5 +131,6 @@ export function SharedPreview() {
         if (preview) touchPresence(slug, { visitorId: visitorId(), name: who.current.name || null, screen: label, device: window.innerWidth < 640 ? 'mobile' : window.innerWidth < 1024 ? 'tablet' : 'desktop' })
       }}
     />
+    </LiveChatProvider>
   )
 }

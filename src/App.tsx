@@ -12,6 +12,8 @@ import { Brands } from './pages/Brands'
 import { Contacts } from './pages/Contacts'
 import { CustomerPreview } from './pages/CustomerPreview'
 import { Analytics } from './pages/Analytics'
+import { ChatPage } from './pages/Chat'
+import { ChatProvider } from './chat/ChatProvider'
 import { Dashboard } from './pages/Dashboard'
 import { Feedback } from './pages/Feedback'
 import { Deals } from './pages/Deals'
@@ -34,7 +36,7 @@ import { WorkspaceProvider } from './workspace/WorkspaceProvider'
 import { PromptPanel } from './prompts/PromptPanel'
 import { BuildPage } from './prompts/BuildPage'
 
-const custom = new Set(['/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/tasks', '/leads', '/prompt-guide', '/library', '/offers', '/admin/agencies', '/admin/builds'])
+const custom = new Set(['/chat', '/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/tasks', '/leads', '/prompt-guide', '/library', '/offers', '/admin/agencies', '/admin/builds'])
 
 const offersConfig = {
   kind: 'offer' as const, title: 'Offers', summary: 'Discounts, countdowns and games.', noun: 'offer', icon: BadgePercent, tone: '#FF6D00',
@@ -55,7 +57,9 @@ function RequireAuth() {
   if (!user) return <Navigate to="/sign-in" replace />
   return (
     <WorkspaceProvider>
-      <Outlet />
+      <ChatProvider>
+        <Outlet />
+      </ChatProvider>
     </WorkspaceProvider>
   )
 }
@@ -94,6 +98,7 @@ function AppRoutes() {
               <Route path="/projects" element={<Projects />} />
               <Route path="/previews/:previewId" element={<PreviewManager />} />
               <Route path="/feedback" element={<Feedback />} />
+              <Route path="/chat" element={<ChatPage />} />
               <Route path="/products" element={<Products />} />
               <Route path="/proposals" element={<Deals />} />
               <Route path="/orders" element={<Navigate to="/proposals?view=orders" replace />} />

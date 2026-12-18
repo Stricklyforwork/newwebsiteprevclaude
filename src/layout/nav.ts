@@ -10,6 +10,7 @@ import {
   Library,
   MapPin,
   ListChecks,
+  MessageCircle,
   MessageSquareText,
   ScrollText,
   Settings,
@@ -80,6 +81,14 @@ export const navSections: NavSection[] = [
         summary: 'Every comment from every project in one place.',
         empty: { title: 'No feedback to review', body: 'When a customer leaves a comment, it lands here.' },
         tone: '#FF6D01',
+      },
+      {
+        path: '/chat',
+        label: 'Chat',
+        icon: MessageCircle,
+        summary: 'Live chat with customers on every preview link, across all your brands.',
+        empty: { title: 'No chats yet', body: '' },
+        tone: '#34A853',
       },
       {
         path: '/proposals',
