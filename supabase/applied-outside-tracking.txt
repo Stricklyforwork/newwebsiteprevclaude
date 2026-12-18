@@ -1,3 +1,5 @@
 # Migrations that were run by hand in the SQL editor, so Supabase has no record of them.
 # The deploy workflow skips these names. One name per line (the part after the timestamp).
 launch_footer_alerts_team_visits
+# offer_clocks shares version 20261218230000 with brand_uploads, so its history row was dropped. It is applied.
+offer_clocks
