@@ -453,7 +453,7 @@ function ReadyBanner({ brand, run, studioUrl, onVault }: { brand: BrandRow; run:
 
 /** Credits left this month, extra credits, or unlimited. */
 export function CreditBadge({ workspaceId, tick }: { workspaceId: string; tick?: number }) {
-  const c = useAsync(() => myCredits(workspaceId).catch(() => null), [workspaceId, tick])
+  const c = useAsync(() => myCredits(workspaceId).catch(() => null), [workspaceId, tick], { keep: true })
   const s = useAsync(() => creditSettings().catch(() => null), [])
   if (!c.data) return null
   if (c.data.unlimited) return <span className="rounded-full bg-[#E6F4EA] px-3 py-1 text-xs font-medium text-[#137333]">Unlimited credits</span>
@@ -467,7 +467,7 @@ export function CreditBadge({ workspaceId, tick }: { workspaceId: string; tick?:
 /** The brand's Prompts tab: the writer, a live tracker while it runs, then the prompts and one clear next step. */
 export function PromptsTab({ brand, workspaceId, canWrite, onVault }: { brand: BrandRow; workspaceId: string; canWrite: boolean; onVault: () => void }) {
   const [tick, setTick] = useState(0)
-  const runs = useAsync(() => listRuns(brand.id), [brand.id, tick])
+  const runs = useAsync(() => listRuns(brand.id), [brand.id, tick], { keep: true })
   const studio = useAsync(() => getStudioUrl(brand.id).then((url) => ({ url })), [brand.id])
   const [writing, setWriting] = useState(false)
   const [open, setOpen] = useState<'A' | 'B' | 'C' | null>(null)

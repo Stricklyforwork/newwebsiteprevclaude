@@ -8,7 +8,7 @@ import { TIER_INFO, addFact, assetUrl, creditSettings, expireStalled, generateCo
 import type { BrandPromptRow, BrandRow, PromptTier } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
-import { RunTracker } from './RunTracker'
+import { RunTracker, ScanTracker } from './RunTracker'
 
 /** The four layers that go into every prompt, top layer wins. */
 export const promptLayers = [
@@ -228,12 +228,11 @@ export function CreditLine({ credits, cost }: { credits: CreditState | null; cos
 
 /* ---------- Step 1: read the website ---------- */
 
-const scanStages = ['Reading website', 'Identifying business', 'Preparing website strategy']
-
 function ScanStep({ brand, snap, onSnap }: { brand: BrandRow; snap: SiteSnapshot | null; onSnap: (s: SiteSnapshot) => void }) {
   const [site, setSite] = useState(snap?.url?.replace(/^https?:\/\//, '').replace(/\/$/, '') ?? brand.website_url ?? '')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [scanStarted, setScanStarted] = useState(() => Date.now())
   const timer = useRef<number | null>(null)
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
 
@@ -263,6 +262,7 @@ function ScanStep({ brand, snap, onSnap }: { brand: BrandRow; snap: SiteSnapshot
   async function scan(force: boolean) {
     setError(null)
     setBusy(true)
+    setScanStarted(Date.now())
     try {
       const id = await startScan(brand.id, brand.name, site.trim(), force)
       watch(id, Date.now())
@@ -272,7 +272,6 @@ function ScanStep({ brand, snap, onSnap }: { brand: BrandRow; snap: SiteSnapshot
     }
   }
 
-  const stageAt = snap?.status === 'scanning' ? Math.max(0, scanStages.indexOf(snap.stage)) : -1
   return (
     <div className="space-y-4">
       <div>
@@ -297,19 +296,7 @@ function ScanStep({ brand, snap, onSnap }: { brand: BrandRow; snap: SiteSnapshot
           {busy ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />} {snap && snap.status !== 'scanning' ? 'Read again' : 'Read the site'}
         </Button>
       </form>
-      {busy && (
-        <ol className="space-y-1.5" aria-live="polite">
-          {scanStages.slice(0, 2).map((s, i) => (
-            <li key={s} className="flex items-center gap-2 text-sm">
-              {i < stageAt ? <Check size={14} className="text-[#137333]" /> : i === stageAt ? <Loader2 size={14} className="animate-spin text-action" /> : <span className="size-3.5 rounded-full border border-line" />}
-              <span className={cn(i > stageAt && 'text-ink-3')}>{s}</span>
-            </li>
-          ))}
-          <li className="flex items-center gap-2 text-sm text-ink-3">
-            <span className="size-3.5 rounded-full border border-line" /> Preparing website strategy (when you write)
-          </li>
-        </ol>
-      )}
+      {busy && <ScanTracker startedAt={snap?.status === 'scanning' ? Date.parse(snap.created_at) : scanStarted} stage={snap?.status === 'scanning' ? snap.stage : null} />}
       {error && <p role="alert" className="rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
       {snap && snap.status !== 'scanning' && <ScanResult brand={brand} snap={snap} onRescan={() => scan(true)} />}
     </div>
