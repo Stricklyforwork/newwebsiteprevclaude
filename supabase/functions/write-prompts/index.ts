@@ -24,22 +24,26 @@ type Variant = (typeof VARIANTS)[number]
 const TIER_PARTS: Record<Tier, { maxTokens: number; parts: Array<{ title: string; chars: number; covers: string }> }> = {
   standard: {
     maxTokens: 20000,
-    parts: [{ title: 'Full prompt', chars: 12000, covers: 'The opening brief and business information, the named creative concept with its influences, the visual identity with named hex colors and distribution, the background design system, the signature artwork, typography, navigation, the hero scene and the signature booking or inquiry interaction in full. Then every real page and section with its background, composition, headline, supporting copy and action, mobile art direction, quality rules, creative non-negotiables, final direction and reference links, more briefly.' }],
+    parts: [
+      { title: 'Creative world, design system and hero', chars: 10000, covers: 'The opening brief and business information, objectives, the simplified offer, the named creative concept with its influences, the color system with jobs, typography, visual rules and avoid list, backgrounds, photography direction, navigation, the hero scene and the signature interactions.' },
+      { title: 'Sections, mobile and quality', chars: 10000, covers: 'Section by section direction for every home page section and each real page (visitor question, background, named layout, headline, supporting copy, verified facts and prices, images, interactions, action), the closing section and footer, mobile art direction, motion, quality, SEO, creative non-negotiables, final direction and reference links.' },
+    ],
   },
   advanced: {
     maxTokens: 20000,
     parts: [
-      { title: 'Creative world, design system and hero', chars: 11000, covers: 'The opening brief and business information, the named creative concept with its influences, the visual identity with named hex colors and distribution, the full background design system, the signature artwork and illustration set, typography and compositions, navigation, the hero scene with its entrance animation and the signature booking or inquiry interaction.' },
-      { title: 'Sections, mobile and quality', chars: 11000, covers: 'Section by section art direction for every real page and section (background, composition, headline, supporting copy, verified facts and prices, images, interactions, action), the closing section, mobile art direction, quality and performance, SEO basics, creative non-negotiables, final direction and reference links.' },
+      { title: 'Creative world and design system', chars: 11500, covers: 'The opening brief and business information, objectives, the simplified offer, the named creative concept with its influences, the color system with jobs, typography scale, visual rules and avoid list, backgrounds, photography direction with photo assignments and image briefs, and the signature artwork if any.' },
+      { title: 'Navigation, hero and home page', chars: 11500, covers: 'Navigation, the hero scene with its entrance animation, the signature interactions step by step, and every home page section with its visitor question, background, named layout, full copy, images, interactions and action, through the closing section and footer.' },
+      { title: 'Inner pages, mobile and quality', chars: 11500, covers: 'Each main inner page (services or categories, about or team, contact, locations the business really serves) with purpose, layout and key copy, then mobile art direction, motion, accessibility, performance, SEO, creative non-negotiables, final direction and reference links.' },
     ],
   },
   premium: {
     maxTokens: 20000,
     parts: [
-      { title: 'Creative world and design system', chars: 11000, covers: 'The opening brief and business information, the named creative concept with its influences, the visual identity with named hex colors and distribution, the full background design system, the signature artwork with variations and the illustration set, typography and typographic compositions.' },
-      { title: 'Navigation, hero and home page', chars: 11000, covers: 'Navigation, the hero scene with its entrance animation, the signature booking or inquiry interaction step by step, and every home page section with background, composition, headline, supporting copy, images, interactions and action, through the closing section.' },
-      { title: 'Inner pages', chars: 11000, covers: 'A full art-directed page for every real service or category and the about, team, work, contact and location pages: purpose, background, composition, full copy, verified facts and prices, images, interactions and action. Location pages only for areas the business really serves.' },
-      { title: 'Mobile, SEO and quality', chars: 11000, covers: 'Mobile art direction, motion and reduced motion rules, accessibility, performance, SEO title and description for every page, truthful structured data, forms and integrations setup needs, acceptance tests at 375, 390, 768, 1024, 1440 and 1920 px, creative non-negotiables, final direction and reference links.' },
+      { title: 'Creative world and design system', chars: 11500, covers: 'The opening brief and business information, objectives, the simplified offer, the named creative concept with its influences, the color system with jobs, typography scale, visual rules and avoid list, the full background system, photography direction with photo assignments and image briefs, and the signature artwork with variations if any.' },
+      { title: 'Navigation, hero and home page', chars: 11500, covers: 'Navigation, the hero scene with its entrance animation, the signature interactions step by step, and every home page section with its visitor question, background, named layout, full copy, images, interactions and action, through the closing section and footer.' },
+      { title: 'Inner pages', chars: 11500, covers: 'A full art-directed page for every real service or category and the about, team, work, contact and location pages: visitor question, background, named layout, full copy, verified facts and prices, images, interactions and action. Location pages only for areas the business really serves.' },
+      { title: 'Mobile, SEO and quality', chars: 11500, covers: 'Mobile art direction, motion and reduced motion rules, accessibility, performance, SEO title and description for every page, truthful structured data, forms and integrations setup needs, acceptance tests at 375, 390, 768, 1024, 1440 and 1920 px, creative non-negotiables, final direction and reference links.' },
     ],
   },
 }
@@ -756,10 +760,10 @@ async function joinedPrompt(db: SupabaseClient, runId: string, variant: Variant)
 async function budgets(db: SupabaseClient) {
   const { data } = await db.from('platform_limits').select('tier_budgets, tier_credits, continuation_credits, prompt_runs_per_day').maybeSingle()
   // Never below what the writer is asked for, so a prompt on target never needs a costly rewrite.
-  const floor = (t: Tier) => Math.min(49000, Math.round(TIER_PARTS[t].parts.reduce((n, p) => n + p.chars, 0) * 1.25))
+  const floor = (t: Tier) => Math.min(49500, Math.round(TIER_PARTS[t].parts.reduce((n, p) => n + p.chars, 0) * 1.1))
   const raw = (data?.tier_budgets ?? {}) as Partial<Record<Tier, number>>
   const tierBudgets = { standard: Math.max(raw.standard ?? 0, floor('standard')), advanced: Math.max(raw.advanced ?? 0, floor('advanced')), premium: Math.max(raw.premium ?? 0, floor('premium')) } as Record<Tier, number>
-  return { budgets: tierBudgets, credits: (data?.tier_credits ?? { standard: 1, advanced: 3, premium: 6 }) as Record<Tier, number>, continuation: data?.continuation_credits ?? 1, perDay: data?.prompt_runs_per_day ?? 200 }
+  return { budgets: tierBudgets, credits: (data?.tier_credits ?? { standard: 3, advanced: 5, premium: 7 }) as Record<Tier, number>, continuation: data?.continuation_credits ?? 2, perDay: data?.prompt_runs_per_day ?? 200 }
 }
 
 async function stepReview(job: { runId: string; variant: Variant }, auth: string) {

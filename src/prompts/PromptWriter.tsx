@@ -714,7 +714,7 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
   const styles = (guides.data ?? []).filter((g) => g.kind === 'style')
   const fits = styles.filter((s) => s.tags.includes(industry))
   const rest = styles.filter((s) => !s.tags.includes(industry))
-  const perOf = (t: PromptTier) => settings.data?.tier_credits?.[t] ?? { standard: 1, advanced: 3, premium: 6 }[t]
+  const perOf = (t: PromptTier) => settings.data?.tier_credits?.[t] ?? { standard: 3, advanced: 5, premium: 7 }[t]
   const cost = perOf(tier) * count
   const enough = !credits.data || credits.data.unlimited || credits.data.monthly_left + credits.data.extra >= cost
   const ready = snap && ['ready', 'partial', 'insufficient_data'].includes(snap.status)
