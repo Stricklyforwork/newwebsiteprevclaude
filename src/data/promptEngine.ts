@@ -114,7 +114,7 @@ const demoEngine = {
   prompts: [] as BrandPromptRow[],
   ledger: [] as LedgerRow[],
   credits: { unlimited: false, label: null, monthly: 100, monthly_left: 100, extra: 0 } as CreditState,
-  config: { tier_credits: { standard: 3, advanced: 5, premium: 7 }, pack_credits: 25, pack_price_cents: 2000, continuation_credits: 2, credits_month_default: 100, tier_budgets: { standard: 22000, advanced: 38000, premium: 49500 }, prompt_runs_per_day: 200 } as CreditConfig,
+  config: { tier_credits: { standard: 3, advanced: 5, premium: 7 }, pack_credits: 25, pack_price_cents: 2000, continuation_credits: 2, credits_month_default: 100, tier_budgets: { standard: 30000, advanced: 42000, premium: 49500 }, prompt_runs_per_day: 200 } as CreditConfig,
 }
 
 function demoPromptText(brand: string, concept: string, tier: PromptTier) {
