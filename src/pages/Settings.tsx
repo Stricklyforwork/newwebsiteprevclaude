@@ -19,6 +19,8 @@ export function Settings() {
   const [logo, setLogo] = useState<string | null>(null)
   const [color, setColor] = useState<string | null>(null)
   const [splash, setSplash] = useState(true)
+  const [address, setAddress] = useState('')
+  const [alerts, setAlerts] = useState(true)
   const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [error, setError] = useState<string | null>(null)
 
@@ -28,6 +30,8 @@ export function Settings() {
     setLogo(current.logo_url)
     setColor(current.brand_color ?? null)
     setSplash(current.show_splash ?? true)
+    setAddress(current.mailing_address ?? '')
+    setAlerts(current.activity_alerts ?? true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id])
 
@@ -37,7 +41,7 @@ export function Settings() {
     setState('saving')
     setError(null)
     try {
-      await updateWorkspace(current.id, { name: name.trim(), logo_url: logo, brand_color: color, show_splash: splash })
+      await updateWorkspace(current.id, { name: name.trim(), logo_url: logo, brand_color: color, show_splash: splash, mailing_address: address.trim() || null, activity_alerts: alerts })
       setState('saved')
       reload()
     } catch (err) {
@@ -67,6 +71,18 @@ export function Settings() {
                 <span className="block text-xs font-normal text-ink-2">A two-second welcome screen with your logo and their business name.</span>
               </span>
               <input type="checkbox" checked={splash} onChange={(e) => { setSplash(e.target.checked); touch() }} className="size-4 shrink-0 accent-[#1967D2]" />
+            </label>
+            <label className="block text-[13px] font-medium text-ink">
+              Business mailing address
+              <span className="block text-xs font-normal text-ink-2">Printed at the bottom of every preview email with an opt-out line. US law requires both on sales emails. Include your business name.</span>
+              <textarea value={address} onChange={(e) => { setAddress(e.target.value); touch() }} rows={3} maxLength={300} placeholder={'Your Business LLC\n123 Main Street\nAustin, TX 78701'} className={cn(fieldCls.replace('h-10 ', ''), 'mt-1 py-2')} />
+            </label>
+            <label className="flex items-center justify-between gap-4 text-[13px] font-medium text-ink">
+              <span>
+                Email me when a customer opens a link, comments or approves
+                <span className="block text-xs font-normal text-ink-2">Goes to the agency owner's sign-in email. Your own visits never count.</span>
+              </span>
+              <input type="checkbox" checked={alerts} onChange={(e) => { setAlerts(e.target.checked); touch() }} className="size-4 shrink-0 accent-[#1967D2]" />
             </label>
             <div className="flex items-center gap-3">
               <Button type="submit" disabled={state === 'saving'}>

@@ -31,6 +31,8 @@ export type WorkspaceRow = {
   logo_url: string | null
   brand_color?: string | null
   show_splash?: boolean
+  mailing_address?: string | null
+  activity_alerts?: boolean
   billing_status?: BillingStatus
   plan?: AgencyPlan
   pitch_limit?: number | null

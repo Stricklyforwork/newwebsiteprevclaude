@@ -49,7 +49,13 @@ Deno.serve(async (req) => {
   const { data: preview } = await db.from('previews').select('share_slug, status').eq('id', email.preview_id).maybeSingle()
   if (!preview?.share_slug || preview.status !== 'published') return json({ error: 'Publish the preview first' }, 400)
   const base = (Deno.env.get('APP_URL') || 'https://proposal.newwebsitepreview.com').replace(/\/+$/, '')
-  const link = `${base}/${preview.share_slug}`
+  // The direct form opens the app at once. The short form (/name) loads through a 404 page first.
+  const link = `${base}/#/p/${preview.share_slug}`
+
+  // Sales emails must carry the sender's postal address and a way to opt out.
+  const { data: ws } = await db.from('workspaces').select('mailing_address').eq('id', email.workspace_id).maybeSingle()
+  const address = String(ws?.mailing_address ?? '').trim()
+  if (!address) return json({ configured: true, sent: false, error: 'Add your business mailing address in Settings first. Sales emails must include it.' })
 
   const hourAgo = new Date(Date.now() - 3600_000).toISOString()
   const dayAgo = new Date(Date.now() - 86_400_000).toISOString()
@@ -69,7 +75,9 @@ Deno.serve(async (req) => {
 ${paragraphs}
 <p style="margin:22px 0"><a href="${esc(link)}" style="background:#1A73E8;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold;display:inline-block">View your website preview</a></p>
 <p style="margin:0;font-size:12px;color:#5F6368">Or open this link: <a href="${esc(link)}">${esc(link)}</a></p>
+<p style="margin:28px 0 0;padding-top:12px;border-top:1px solid #E8EAED;font-size:12px;line-height:1.5;color:#5F6368">${esc(address).replace(/\n/g, '<br>')}<br>Not interested? Reply STOP and we won't email you again.</p>
 </div>`
+  const footer = `${address}\nNot interested? Reply STOP and we won't email you again.`
 
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -79,8 +87,8 @@ ${paragraphs}
       to: [email.to_email],
       subject: email.subject,
       html,
-      text: `${email.message}\n\nView your website preview: ${link}`,
-      ...(replyTo ? { reply_to: replyTo } : {}),
+      text: `${email.message}\n\nView your website preview: ${link}\n\n--\n${footer}`,
+      ...(replyTo ? { reply_to: replyTo, headers: { 'List-Unsubscribe': `<mailto:${replyTo}?subject=STOP>` } } : {}),
     }),
   })
 
