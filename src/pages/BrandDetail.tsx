@@ -2,6 +2,7 @@ import { ArrowLeft, Check, FolderKanban, Globe, Mail, MessageSquareText, Plus, T
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PromptsTab } from '../prompts/PromptsTab'
+import { BuildButton } from '../components/BuildRequests'
 import { BrandVault } from '../components/BrandVault'
 import { ColorField, LogoField, fieldCls } from '../components/BrandingFields'
 import { ContactDialog } from '../components/ContactDialog'
@@ -27,7 +28,7 @@ export function BrandDetail() {
   const { brandId = '' } = useParams()
   const { current, isPlatformAdmin } = useWorkspace()
   const navigate = useNavigate()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const vault = useAsync(() => (current ? canUseVault(current.id) : Promise.resolve(false)), [current?.id])
   const wsId = current?.id
   const brand = useAsync(() => getBrand(brandId), [brandId])
@@ -35,7 +36,18 @@ export function BrandDetail() {
   const stats = useAsync(() => (wsId ? getStats(wsId) : Promise.resolve<Record<string, PreviewStats>>({})), [wsId])
   const contacts = useAsync(() => (wsId ? listContacts(wsId, brandId) : Promise.resolve([])), [wsId, brandId])
   const responses = useAsync(() => (wsId ? listResponses(wsId, { withViews: true, limit: 500 }).then((l) => l.filter((r) => r.preview?.project?.brand?.id === brandId)) : Promise.resolve([])), [wsId, brandId])
-  const [tab, setTab] = useState<Tab>(() => (tabs as readonly string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'Overview')
+  const [tab, setTabState] = useState<Tab>(() => (tabs as readonly string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'Overview')
+  const [fromPrompts, setFromPrompts] = useState(false)
+  // The tab lives in the address too, so leaving the page and coming back returns to the same tab.
+  const setTab = (t: Tab) => {
+    setTabState(t)
+    if (t !== 'Vault') setFromPrompts(false)
+    setParams((p) => {
+      const n = new URLSearchParams(p)
+      n.set('tab', t)
+      return n
+    }, { replace: true })
+  }
   const [contactOpen, setContactOpen] = useState(false)
 
   const b = brand.data
@@ -152,9 +164,12 @@ export function BrandDetail() {
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-ink-2">A project is one job for this brand, like a website redesign or a landing page. Each project holds its previews and proposals.</p>
-              <Button size="sm" onClick={newProject}>
-                <Plus size={14} /> New project
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {wsId && <BuildButton brandId={b.id} workspaceId={wsId} />}
+                <Button size="sm" onClick={newProject}>
+                  <Plus size={14} /> New project
+                </Button>
+              </div>
             </div>
             <Card className="overflow-hidden">{projects.data === null ? <Skeleton className="m-5 h-24" /> : projects.data.length ? <ProjectTable projects={projects.data} stats={stats.data ?? undefined} /> : projectEmpty}</Card>
           </div>
@@ -189,7 +204,15 @@ export function BrandDetail() {
           )}
         </Card>
       )}
-      {tab === 'Prompts' && wsId && <PromptsTab brand={b} workspaceId={wsId} canWrite={current?.plan === 'prompt_studio' || isPlatformAdmin} onVault={() => setTab('Vault')} />}
+      {tab === 'Prompts' && wsId && <PromptsTab brand={b} workspaceId={wsId} canWrite={current?.plan === 'prompt_studio' || isPlatformAdmin} onVault={() => { setTab('Vault'); setFromPrompts(true) }} />}
+      {tab === 'Vault' && fromPrompts && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#AECBFA] bg-[#E8F0FE] px-4 py-2.5 text-sm">
+          <span>Save their AI Studio link here, then go back. Your prompt choices are saved.</span>
+          <Button size="sm" onClick={() => setTab('Prompts')}>
+            Back to prompts
+          </Button>
+        </div>
+      )}
       {tab === 'Vault' &&
         (vault.data && wsId ? (
           <BrandVault brandId={b.id} workspaceId={wsId} />

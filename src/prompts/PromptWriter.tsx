@@ -1,13 +1,14 @@
-import { AlertTriangle, ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Check, Copy, Download, Globe, ImageOff, ImagePlus, Loader2, Mic, PenLine, Plus, RefreshCw, RotateCcw, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, Check, Copy, Download, Globe, ImageOff, ImagePlus, Loader2, PenLine, Plus, RefreshCw, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
-import { Segmented } from '../components/ui/Segmented'
+import { VoiceTextarea } from '../components/ui/Voice'
 import { setPromptReference, uploadPromptImage } from '../data/api'
-import { TIER_INFO, addFact, assetUrl, creditSettings, expireStalled, generateConcepts, getSnapshot, guidePreviewUrl, latestSnapshot, listFacts, listGuideCards, listRuns, myCredits, startScan, type CreditSettings, type CreditState, type Fact, type GuideCard, type RunDetail, type SiteSnapshot, type SnapshotAsset } from '../data/promptEngine'
+import { TIER_INFO, addFact, assetUrl, creditSettings, expireStalled, generateConcepts, getSnapshot, guidePreviewUrl, latestSnapshot, listFacts, listGuideCards, myCredits, startScan, type CreditSettings, type CreditState, type Fact, type GuideCard, type RunDetail, type SiteSnapshot, type SnapshotAsset } from '../data/promptEngine'
 import type { BrandPromptRow, BrandRow, PromptTier } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
+import { RunTracker } from './RunTracker'
 
 /** The four layers that go into every prompt, top layer wins. */
 export const promptLayers = [
@@ -90,16 +91,18 @@ export function ExampleButton({ p }: { p: BrandPromptRow }) {
 
 const steps = ['Website', 'Industry and style', 'Depth and concepts', 'Write']
 
-export function Steps({ at, labels = steps }: { at: number; labels?: string[] }) {
+export function Steps({ at, labels = steps, onPick }: { at: number; labels?: string[]; onPick?: (i: number) => void }) {
   return (
     <ol className="flex flex-wrap items-center gap-2 text-[13px]" aria-label={`Step ${at + 1} of ${labels.length}`}>
       {labels.map((s, i) => (
         <li key={s} className="flex items-center gap-2" aria-current={i === at ? 'step' : undefined}>
           {i > 0 && <span className={cn('h-px w-5', i <= at ? 'bg-action' : 'bg-line')} />}
-          <span className={cn('grid size-5 place-items-center rounded-full text-[11px] font-semibold', i < at ? 'bg-action text-white' : i === at ? 'bg-action text-white ring-4 ring-selected' : 'bg-hover text-ink-3')}>
-            {i < at ? <Check size={11} strokeWidth={3} /> : i + 1}
-          </span>
-          <span className={cn('font-medium', i === at ? 'text-ink' : 'text-ink-2')}>{s}</span>
+          <button type="button" disabled={!onPick || i >= at} onClick={() => onPick?.(i)} className="flex items-center gap-2 rounded-full enabled:hover:underline" title={onPick && i < at ? `Go back to ${s}` : undefined}>
+            <span className={cn('grid size-5 place-items-center rounded-full text-[11px] font-semibold', i < at ? 'bg-action text-white' : i === at ? 'bg-action text-white ring-4 ring-selected' : 'bg-hover text-ink-3')}>
+              {i < at ? <Check size={11} strokeWidth={3} /> : i + 1}
+            </span>
+            <span className={cn('font-medium', i === at ? 'text-ink' : 'text-ink-2')}>{s}</span>
+          </button>
         </li>
       ))}
     </ol>
@@ -503,42 +506,149 @@ function ScanResult({ brand, snap, onRescan }: { brand: BrandRow; snap: SiteSnap
 /* ---------- The whole flow ---------- */
 
 type Palette = Array<{ hex: string; role: string }>
+type Preservation = 'preserve' | 'evolve' | 'reimagine'
+type Draft = { step: number; industry: string; style: string; secondary: string; preservation: Preservation; palette: Palette; direction: string; tier: PromptTier; count: number; notes: string }
+
+const draftKey = (brandId: string) => `nwp.writer.${brandId}`
+function readDraft(brandId: string): Partial<Draft> {
+  try {
+    return JSON.parse(localStorage.getItem(draftKey(brandId)) ?? '{}') as Partial<Draft>
+  } catch {
+    return {}
+  }
+}
+
+const directionIdeas = ['Lead with their real storefront photo', 'Feel like a neighborhood institution', 'Make booking the main action', 'Bold, modern and confident', 'Calm, premium and quiet', 'Warm and family run']
+
+/** A tiny picture of a site in the client's colors, drawn three ways for Keep, Evolve and Reimagine. */
+function BrandSketch({ kind, palette }: { kind: Preservation; palette: Palette }) {
+  const c = (i: number, f: string) => palette[i]?.hex ?? f
+  const main = c(0, '#1F3A5F')
+  const accent = c(1, '#C9A227')
+  const light = c(2, '#F4F1EA')
+  return (
+    <div className="h-24 overflow-hidden rounded-md border border-line bg-white" aria-hidden>
+      {kind === 'preserve' && (
+        <div className="flex h-full flex-col">
+          <div className="flex h-5 items-center gap-1 px-2" style={{ background: main }}>
+            <span className="h-2 w-6 rounded-sm" style={{ background: accent }} />
+            <span className="ml-auto h-1 w-10 rounded-full bg-white/60" />
+          </div>
+          <div className="flex flex-1 items-center gap-2 px-2" style={{ background: light }}>
+            <div className="flex-1 space-y-1">
+              <span className="block h-2 w-16 rounded-sm" style={{ background: main }} />
+              <span className="block h-1 w-20 rounded-full bg-black/20" />
+              <span className="block h-2.5 w-10 rounded-sm" style={{ background: accent }} />
+            </div>
+            <span className="h-12 w-14 rounded-sm bg-black/10" />
+          </div>
+        </div>
+      )}
+      {kind === 'evolve' && (
+        <div className="relative flex h-full flex-col" style={{ background: '#fff' }}>
+          <div className="flex h-5 items-center gap-1 px-2">
+            <span className="h-2 w-6 rounded-sm" style={{ background: main }} />
+            <span className="ml-auto h-2.5 w-8 rounded-full" style={{ background: accent }} />
+          </div>
+          <div className="mx-2 flex-1 rounded-md p-2" style={{ background: main }}>
+            <span className="block h-2 w-20 rounded-sm bg-white/90" />
+            <span className="mt-1 block h-1 w-24 rounded-full bg-white/40" />
+            <span className="mt-2 block h-2.5 w-12 rounded-full" style={{ background: accent }} />
+          </div>
+          <div className="flex gap-1 p-2">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className="h-3 flex-1 rounded-sm" style={{ background: light }} />
+            ))}
+          </div>
+        </div>
+      )}
+      {kind === 'reimagine' && (
+        <div className="grid h-full grid-cols-[1fr_1.2fr]">
+          <div className="flex flex-col justify-center gap-1 p-2" style={{ background: '#111' }}>
+            <span className="h-2 w-6 rounded-sm" style={{ background: accent }} />
+            <span className="block h-3 w-16 rounded-sm bg-white" />
+            <span className="block h-1 w-14 rounded-full bg-white/40" />
+            <span className="mt-1 block h-2.5 w-10 rounded-full bg-white" />
+          </div>
+          <div className="relative" style={{ background: `linear-gradient(160deg, ${accent}, ${main})` }}>
+            <span className="absolute right-2 bottom-2 h-6 w-10 rounded-sm bg-white/30" />
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const preservationInfo: Array<[Preservation, string, string]> = [
+  ['preserve', 'Keep it', 'Same logo, colors and feel. A cleaner, faster site they still recognize.'],
+  ['evolve', 'Evolve it', 'Same logo and core colors. New layout, type and photos.'],
+  ['reimagine', 'Reimagine', 'Same logo and name. A bold new look around it.'],
+]
+
+/** The concept count as small stacked browser frames, one color per concept. */
+function ConceptStack({ n }: { n: number }) {
+  return (
+    <div className="relative h-16 w-24" aria-hidden>
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="absolute h-12 w-16 overflow-hidden rounded-md border border-line bg-white shadow-card" style={{ left: i * 12, top: i * 6, zIndex: n - i }}>
+          <div className="h-2.5" style={{ background: conceptTone[(['A', 'B', 'C'] as const)[i]] }} />
+          <div className="space-y-1 p-1.5">
+            <span className="block h-1 w-8 rounded-full bg-black/20" />
+            <span className="block h-1 w-10 rounded-full bg-black/10" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 /**
- * Read their site, pick industry and style, pick depth and concept count, then write.
- * Writing runs on the server. This polls until every concept ends.
+ * Pick industry and style, pick depth and concept count, then write.
+ * Choices save as you go, so leaving the page never loses your place. Writing runs on the server.
  */
-export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBack?: () => void; onDone?: (r: RunDetail) => void }) {
+export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; onBack?: () => void; onStarted?: (runId: string) => void }) {
   const guides = useAsync(() => listGuideCards(), [])
   const settings = useAsync(() => creditSettings().catch(() => null as CreditSettings | null), [])
   const [creditTick, setCreditTick] = useState(0)
   const credits = useAsync(() => myCredits(brand.workspace_id).catch(() => null as CreditState | null), [brand.workspace_id, creditTick])
-  const prefs = ((brand as BrandRow & { prompt_prefs?: Record<string, unknown> }).prompt_prefs ?? {}) as { industry?: string; style?: string; secondary_style?: string | null; preservation?: 'preserve' | 'evolve' | 'reimagine'; palette?: Palette }
-  const [step, setStep] = useState(0)
+  const prefs = ((brand as BrandRow & { prompt_prefs?: Record<string, unknown> }).prompt_prefs ?? {}) as { industry?: string; style?: string; secondary_style?: string | null; preservation?: Preservation; palette?: Palette }
+  const [draft] = useState(() => readDraft(brand.id))
+  const [step, setStep] = useState(draft.step ?? -1)
   const [snap, setSnap] = useState<SiteSnapshot | null>(null)
   const [loaded, setLoaded] = useState(false)
-  const [industry, setIndustry] = useState<string>(prefs.industry ?? '')
-  const [style, setStyle] = useState<string>(prefs.style ?? '')
-  const [secondary, setSecondary] = useState<string>(prefs.secondary_style ?? '')
-  const [preservation, setPreservation] = useState<'preserve' | 'evolve' | 'reimagine'>(prefs.preservation ?? 'preserve')
-  const [palette, setPalette] = useState<Palette>(prefs.palette ?? [])
-  const [direction, setDirection] = useState('')
+  const [industry, setIndustry] = useState<string>(draft.industry ?? prefs.industry ?? '')
+  const [style, setStyle] = useState<string>(draft.style ?? prefs.style ?? '')
+  const [secondary, setSecondary] = useState<string>(draft.secondary ?? prefs.secondary_style ?? '')
+  const [preservation, setPreservation] = useState<Preservation>(draft.preservation ?? prefs.preservation ?? 'preserve')
+  const [palette, setPalette] = useState<Palette>(draft.palette ?? prefs.palette ?? [])
+  const [direction, setDirection] = useState(draft.direction ?? '')
   const [allStyles, setAllStyles] = useState(false)
-  const [tier, setTier] = useState<PromptTier>('standard')
-  const [count, setCount] = useState(2)
-  const [notes, setNotes] = useState('')
+  const [tier, setTier] = useState<PromptTier>(draft.tier ?? 'standard')
+  const [count, setCount] = useState(draft.count ?? 2)
+  const [notes, setNotes] = useState(draft.notes ?? '')
   const [images, setImages] = useState<Array<{ file: File; url: string }>>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState<RunDetail | null>(null)
   const key = useRef(crypto.randomUUID().replace(/-/g, ''))
-  const timer = useRef<number | null>(null)
-  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
 
-  // Reuse the last scan for this brand.
+  // Save every choice as it changes.
+  useEffect(() => {
+    if (step < 0 || step > 3) return
+    try {
+      localStorage.setItem(draftKey(brand.id), JSON.stringify({ step, industry, style, secondary, preservation, palette, direction, tier, count, notes } satisfies Draft))
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [brand.id, step, industry, style, secondary, preservation, palette, direction, tier, count, notes])
+
+  // Reuse the last scan for this brand. A fresh scan skips straight to the industry pick.
   useEffect(() => {
     latestSnapshot(brand.id)
-      .then((s) => setSnap(s))
+      .then((s) => {
+        setSnap(s)
+        const fresh = s && ['ready', 'partial', 'insufficient_data'].includes(s.status)
+        setStep((v) => (v >= 0 ? v : fresh ? 1 : 0))
+      })
       .finally(() => setLoaded(true))
   }, [brand.id])
 
@@ -556,8 +666,8 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
   const styles = (guides.data ?? []).filter((g) => g.kind === 'style')
   const fits = styles.filter((s) => s.tags.includes(industry))
   const rest = styles.filter((s) => !s.tags.includes(industry))
-  const perConcept = settings.data?.tier_credits?.[tier] ?? { standard: 1, advanced: 2, premium: 5 }[tier]
-  const cost = perConcept * count
+  const perOf = (t: PromptTier) => settings.data?.tier_credits?.[t] ?? { standard: 1, advanced: 3, premium: 6 }[t]
+  const cost = perOf(tier) * count
   const enough = !credits.data || credits.data.unlimited || credits.data.monthly_left + credits.data.extra >= cost
   const ready = snap && ['ready', 'partial', 'insufficient_data'].includes(snap.status)
   const rec = snap?.recommendation
@@ -568,48 +678,36 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
     if (!snap) return
     setError(null)
     setBusy(true)
-    setStep(4)
     try {
       const imagePaths: string[] = []
       for (const img of images) imagePaths.push(await uploadPromptImage(brand.workspace_id, brand.id, img.file))
       const runId = await generateConcepts({ brandId: brand.id, brandName: brand.name, snapshotId: snap.id, tier, conceptCount: count, industry, style, secondaryStyle: secondary || null, palette, preservation, direction, notes, imagePaths, idempotencyKey: key.current })
-      const started = Date.now()
-      const poll = async () => {
-        const all = await listRuns(brand.id).catch(() => [] as RunDetail[])
-        const r = all.find((x) => x.run.id === runId) ?? null
-        if (r) setProgress(r)
-        if (r && r.run.status !== 'running') {
-          setBusy(false)
-          setCreditTick((n) => n + 1)
-          key.current = crypto.randomUUID().replace(/-/g, '')
-          if (r.run.status === 'done') onDone?.(r)
-          else setError(r.run.error ?? 'No concept could be delivered. Your credits were returned.')
-          return
-        }
-        if (Date.now() - started > 9 * 60_000) await expireStalled({ runId })
-        if (Date.now() - started > 12 * 60_000) {
-          setError('This is taking too long. Check the Prompts tab on the brand in a few minutes.')
-          setBusy(false)
-          return
-        }
-        timer.current = window.setTimeout(poll, 3000)
+      key.current = crypto.randomUUID().replace(/-/g, '')
+      // Next time, start again at the industry pick with the same choices, and empty notes.
+      try {
+        localStorage.setItem(draftKey(brand.id), JSON.stringify({ step: 1, industry, style, secondary, preservation, palette, direction, tier, count, notes: '' } satisfies Draft))
+      } catch {
+        /* ignore */
       }
-      poll()
+      setCreditTick((n) => n + 1)
+      onStarted?.(runId)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not start the writer.')
+    } finally {
       setBusy(false)
-      setStep(3)
     }
   }
 
-  const back = step > 0 && step < 4 ? () => setStep(step - 1) : step === 0 ? onBack : undefined
+  const back = step > 0 ? () => setStep(step - 1) : onBack
+
+  if (!loaded || step < 0) return <Loader2 className="animate-spin text-ink-3" />
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Steps at={Math.min(step, 3)} />
+        <Steps at={step} onPick={(i) => setStep(i)} />
         {back && !busy && (
-          <Button variant="ghost" size="sm" onClick={back}>
+          <Button variant="secondary" size="sm" onClick={back}>
             <ArrowLeft size={14} /> Back
           </Button>
         )}
@@ -617,7 +715,7 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
 
       {step === 0 && (
         <div className="space-y-4">
-          {loaded ? <ScanStep brand={brand} snap={snap} onSnap={setSnap} /> : <Loader2 className="animate-spin text-ink-3" />}
+          <ScanStep brand={brand} snap={snap} onSnap={setSnap} />
           <div className="flex justify-end">
             <Button onClick={() => setStep(1)} disabled={!ready}>
               Continue <ArrowRight size={16} />
@@ -627,10 +725,10 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
       )}
 
       {step === 1 && (
-        <div className="space-y-5">
+        <div className="space-y-6">
           {rec?.explanation_short && (
-            <p className="rounded-sm bg-selected/60 px-3 py-2 text-sm">
-              <strong className="font-semibold">Our pick:</strong> {rec.explanation_short} You can change anything here. Choices before writing are free.
+            <p className="rounded-lg bg-selected/60 px-4 py-2.5 text-sm">
+              <strong className="font-semibold">Our pick:</strong> {rec.explanation_short} Change anything. Choices before writing are free.
             </p>
           )}
           <section>
@@ -648,7 +746,7 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
           </section>
           <section>
             <h3 className="text-base font-semibold">Style</h3>
-            <p className="mb-2 text-sm text-ink-2">How it looks. Styles are creative direction, not fixed templates. Each concept takes its own path within the style.</p>
+            <p className="mb-2 text-sm text-ink-2">How it looks. Each concept takes its own path within the style.</p>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {(allStyles ? [...fits, ...rest] : fits.length ? fits : styles).map((g) => (
                 <GuideButton key={g.id} g={g} tall on={style === g.slug} recommended={rec?.style === g.slug} onPick={() => setStyle(g.slug)} />
@@ -660,8 +758,8 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
               </button>
             )}
             <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-ink-2">Secondary influence (optional)</span>
-              <select value={secondary} onChange={(e) => setSecondary(e.target.value)} className="h-9 rounded-sm border border-line bg-surface px-2 text-sm">
+              <span className="text-ink-2">Mix in a second style (optional)</span>
+              <select value={secondary} onChange={(e) => setSecondary(e.target.value)} className="h-9 rounded-lg border border-line bg-surface px-2 text-sm">
                 <option value="">None</option>
                 {styles
                   .filter((s) => s.slug !== style)
@@ -673,40 +771,64 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
               </select>
             </label>
           </section>
-          <section className="grid gap-4 lg:grid-cols-2">
-            <div>
-              <h3 className="text-sm font-semibold">Their brand</h3>
-              <div className="mt-2">
-                <Segmented label="Brand preservation" value={preservation} onChange={setPreservation} options={[['preserve', 'Keep it'], ['evolve', 'Evolve it'], ['reimagine', 'Reimagine']]} />
-              </div>
-              <p className="mt-1.5 text-xs text-ink-2">{preservation === 'preserve' ? 'Logo, colors and recognizable cues stay.' : preservation === 'evolve' ? 'Logo and core colors stay. Everything else gets a refresh.' : 'A new look around the same logo and identity.'} The logo is never redrawn.</p>
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold">Palette</h3>
-              <ul className="mt-2 space-y-1.5">
-                {palette.map((p, i) => (
-                  <li key={i} className="flex items-center gap-2">
-                    <input type="color" aria-label={`Color ${i + 1}`} value={p.hex} onChange={(e) => setPalette(palette.map((x, j) => (j === i ? { ...x, hex: e.target.value.toUpperCase() } : x)))} className="h-8 w-10 cursor-pointer rounded-sm border border-line bg-surface" />
-                    <span className="w-20 font-mono text-xs">{p.hex}</span>
-                    <input aria-label={`Role for color ${i + 1}`} value={p.role} onChange={(e) => setPalette(palette.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))} className="h-8 min-w-0 flex-1 rounded-sm border border-line bg-surface px-2 text-sm" />
-                    {rec?.palette.find((r) => r.hex.toUpperCase() === p.hex)?.status === 'observed' && <span className="text-[11px] text-ink-3">On their site</span>}
-                    <button type="button" aria-label={`Remove color ${i + 1}`} onClick={() => setPalette(palette.filter((_, j) => j !== i))} className="grid size-7 place-items-center rounded-sm text-ink-3 hover:bg-hover">
-                      <X size={14} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {palette.length < 8 && (
-                <button type="button" onClick={() => setPalette([...palette, { hex: '#4285F4', role: 'accent' }])} className="mt-1.5 text-sm font-medium text-action">
-                  Add a color
+
+          <section className="rounded-xl border border-line bg-surface p-4">
+            <h3 className="text-base font-semibold">Their brand</h3>
+            <p className="mb-3 text-sm text-ink-2">How much of their current look stays. We never redraw their logo.</p>
+            <div className="grid gap-3 md:grid-cols-3">
+              {preservationInfo.map(([id, label, body]) => (
+                <button key={id} type="button" onClick={() => setPreservation(id)} aria-pressed={preservation === id} className={cn('flex flex-col gap-2 rounded-lg border p-2.5 text-left transition-shadow', preservation === id ? 'border-action ring-2 ring-action/25' : 'border-line hover:border-line-strong')}>
+                  <BrandSketch kind={id} palette={palette} />
+                  <span className="flex items-center gap-2 px-0.5">
+                    <span className="text-sm font-semibold">{label}</span>
+                    {preservation === id && <Check size={14} className="ml-auto text-action" />}
+                  </span>
+                  <span className="px-0.5 text-xs leading-snug text-ink-2">{body}</span>
                 </button>
-              )}
+              ))}
+            </div>
+            <div className="mt-4">
+              <p className="mb-2 text-sm font-semibold">Colors</p>
+              <div className="flex flex-wrap gap-2">
+                {palette.map((p, i) => (
+                  <div key={i} className="group relative w-[104px] overflow-hidden rounded-lg border border-line bg-surface">
+                    <label className="block h-12 cursor-pointer" style={{ background: p.hex }} title="Change this color">
+                      <input type="color" aria-label={`Color ${i + 1}`} value={p.hex} onChange={(e) => setPalette(palette.map((x, j) => (j === i ? { ...x, hex: e.target.value.toUpperCase() } : x)))} className="sr-only" />
+                    </label>
+                    <div className="px-2 py-1.5">
+                      <span className="block font-mono text-[11px] text-ink-2">{p.hex}</span>
+                      <input aria-label={`Role for color ${i + 1}`} value={p.role} onChange={(e) => setPalette(palette.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))} className="w-full truncate bg-transparent text-[12px] font-medium focus:outline-none" />
+                      {rec?.palette.find((r) => r.hex.toUpperCase() === p.hex)?.status === 'observed' && <span className="block text-[10px] text-[#137333]">On their site</span>}
+                    </div>
+                    <button type="button" aria-label={`Remove color ${i + 1}`} onClick={() => setPalette(palette.filter((_, j) => j !== i))} className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 group-hover:opacity-100 focus:opacity-100">
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+                {palette.length < 8 && (
+                  <button type="button" onClick={() => setPalette([...palette, { hex: '#4285F4', role: 'accent' }])} className="grid w-[104px] place-items-center rounded-lg border border-dashed border-line py-6 text-[13px] font-medium text-action hover:border-action">
+                    <span className="flex flex-col items-center gap-1">
+                      <Plus size={16} /> Add a color
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
           </section>
-          <label className="block">
-            <span className="mb-1.5 block text-[13px] font-medium">Creative direction (optional)</span>
-            <input value={direction} onChange={(e) => setDirection(e.target.value)} maxLength={1500} placeholder="Lead with their storefront. Feel like a neighborhood institution." className="h-10 w-full rounded-sm border border-line bg-surface px-3 text-[15px] focus:border-action focus:outline-none" />
-          </label>
+
+          <section className="rounded-xl border border-line bg-surface p-4">
+            <h3 className="text-base font-semibold">Creative direction</h3>
+            <p className="mb-2 text-sm text-ink-2">Optional. The feeling you want. Tap an idea or say it in your own words.</p>
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {directionIdeas.map((d) => (
+                <button key={d} type="button" onClick={() => setDirection((v) => (v.includes(d) ? v : `${v ? `${v.trimEnd()} ` : ''}${d}.`).slice(0, 1500))} className="rounded-full border border-line bg-app px-3 py-1 text-[13px] hover:border-action hover:text-action">
+                  + {d}
+                </button>
+              ))}
+            </div>
+            <VoiceTextarea value={direction} onChange={setDirection} maxLength={1500} rows={2} label="Creative direction" placeholder="Lead with their storefront. Feel like a neighborhood institution." />
+          </section>
+
           <div className="flex justify-end">
             <Button onClick={() => setStep(2)} disabled={!industry || !style}>
               Continue <ArrowRight size={16} />
@@ -716,30 +838,30 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
       )}
 
       {step === 2 && (
-        <div className="space-y-5">
+        <div className="space-y-6">
           <fieldset>
-            <legend className="mb-1 text-base font-semibold">How deep</legend>
-            <p className="mb-2 text-sm text-ink-2">Every tier gets the same design quality. Higher tiers write more of the pages.</p>
-            <div className="grid gap-2 md:grid-cols-3">
+            <legend className="text-base font-semibold">Prompt depth</legend>
+            <p className="mb-2 text-sm text-ink-2">How much of the website the prompt writes out. Every depth gets the same design quality.</p>
+            <div className="grid gap-3 md:grid-cols-3">
               {TIER_INFO.map((t) => {
-                const per = settings.data?.tier_credits?.[t.id] ?? { standard: 1, advanced: 2, premium: 5 }[t.id]
+                const per = perOf(t.id)
                 return (
-                  <button key={t.id} type="button" onClick={() => setTier(t.id)} aria-pressed={tier === t.id} className={cn('flex flex-col gap-2 rounded-sm border px-3 py-3 text-left hover:border-line-strong', tier === t.id ? 'border-action ring-2 ring-action/25' : 'border-line bg-surface')}>
+                  <button key={t.id} type="button" onClick={() => setTier(t.id)} aria-pressed={tier === t.id} className={cn('flex flex-col gap-2 rounded-xl border p-4 text-left transition-shadow', tier === t.id ? 'border-action ring-2 ring-action/25' : 'border-line bg-surface hover:border-line-strong')}>
                     <span className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold">{t.name}</span>
-                      <span className="rounded-full bg-app px-2 py-0.5 text-[11px] font-medium">
-                        {per} credit{per === 1 ? '' : 's'} per concept
+                      <span className="text-base font-semibold">{t.name}</span>
+                      <span className={cn('rounded-full px-2.5 py-0.5 text-[12px] font-semibold', tier === t.id ? 'bg-action text-white' : 'bg-app text-ink')}>
+                        {per} credit{per === 1 ? '' : 's'}
                       </span>
                     </span>
                     <CoverageMap tier={t.id} />
-                    <span className="text-xs font-medium">{t.size}</span>
-                    <span className="text-xs text-ink-2">{t.depth}</span>
-                    <span className="text-[11px] text-ink-3">{t.pages}</span>
+                    <span className="text-[13px] font-medium">{t.size}</span>
+                    <span className="text-xs leading-snug text-ink-2">{t.depth}</span>
+                    <span className="mt-auto text-[11px] text-ink-3">{t.time}. Credits are per concept.</span>
                   </button>
                 )
               })}
             </div>
-            <p className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-ink-3">
+            <p className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-ink-3">
               <span className="inline-flex items-center gap-1">
                 <span className="size-2.5 rounded-[2px] bg-[#E8F0FE]" /> Template
               </span>
@@ -751,11 +873,24 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
               </span>
             </p>
           </fieldset>
-          <div>
-            <h3 className="text-base font-semibold">How many concepts</h3>
-            <p className="mb-2 text-sm text-ink-2">Each concept is its own complete prompt with a different design direction. Same facts, same pages.</p>
-            <Segmented label="Concepts" value={String(count) as '1' | '2' | '3'} onChange={(v) => setCount(Number(v))} options={[['1', '1 concept'], ['2', '2 concepts'], ['3', '3 concepts']]} />
-          </div>
+          <fieldset>
+            <legend className="text-base font-semibold">How many concept designs</legend>
+            <p className="mb-2 text-sm text-ink-2">Each concept is its own complete prompt with a different look. Same facts, same pages. Customers compare them side by side.</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[1, 2, 3].map((n) => (
+                <button key={n} type="button" onClick={() => setCount(n)} aria-pressed={count === n} className={cn('flex items-center gap-4 rounded-xl border p-4 text-left transition-shadow', count === n ? 'border-action ring-2 ring-action/25' : 'border-line bg-surface hover:border-line-strong')}>
+                  <ConceptStack n={n} />
+                  <span>
+                    <span className="block text-base font-semibold">
+                      {n} concept{n === 1 ? '' : 's'}
+                    </span>
+                    <span className="block text-xs text-ink-2">{perOf(tier) * n} credit{perOf(tier) * n === 1 ? "" : "s"} total</span>
+                    {n === 2 && <span className="mt-1 inline-block rounded-full bg-[#E6F4EA] px-2 py-0.5 text-[10px] font-semibold text-[#137333]">Most picked</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
           <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <CreditLine credits={credits.data} cost={cost} />
             <Button onClick={() => setStep(3)} disabled={!enough}>
@@ -766,32 +901,31 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
       )}
 
       {step === 3 && (
-        <div className="space-y-4">
-          <div>
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <label htmlFor="pw-notes" className="text-base font-semibold">
-                Anything you'd like us to consider?
-              </label>
-              <Dictate onText={(t) => setNotes((n) => (n ? `${n.trimEnd()} ${t}` : t).slice(0, 4000))} />
-            </div>
-            <p className="mb-2 text-sm text-ink-2">Optional. Goals, must-have pages, things to avoid.</p>
-            <textarea id="pw-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} rows={4} placeholder="They want online booking front and center. Their storefront photo is their best asset." className="w-full rounded-sm border border-line bg-surface px-3 py-2 text-[15px] focus:border-action focus:outline-none" />
-          </div>
-          <div>
-            <span className="mb-1.5 block text-[13px] font-medium">Reference images (up to 3, optional)</span>
+        <div className="space-y-5">
+          <section>
+            <label htmlFor="pw-notes" className="text-base font-semibold">
+              Anything you'd like us to consider?
+            </label>
+            <p className="mb-2 text-sm text-ink-2">Optional. Goals, must-have pages, things to avoid. Type it or tap Talk.</p>
+            <VoiceTextarea id="pw-notes" value={notes} onChange={setNotes} maxLength={4000} rows={4} placeholder="They want online booking front and center. Their storefront photo is their best asset." />
+          </section>
+          <section>
+            <span className="block text-base font-semibold">Reference images</span>
+            <p className="mb-2 text-sm text-ink-2">Optional, up to 3. Designs you like. We take mood and layout cues only, never copy them.</p>
             <div className="flex flex-wrap gap-2">
               {images.map((img, i) => (
-                <div key={img.url} className="relative size-20 overflow-hidden rounded-sm border border-line">
+                <div key={img.url} className="relative size-24 overflow-hidden rounded-lg border border-line">
                   <img src={img.url} alt={`Reference ${i + 1}`} className="size-full object-cover" />
-                  <button aria-label={`Remove reference ${i + 1}`} onClick={() => setImages(images.filter((_, j) => j !== i))} className="absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-black/60 text-white">
+                  <button aria-label={`Remove reference ${i + 1}`} onClick={() => setImages(images.filter((_, j) => j !== i))} className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-black/60 text-white">
                     <X size={12} />
                   </button>
                 </div>
               ))}
               {images.length < 3 && (
-                <label className="grid size-20 cursor-pointer place-items-center rounded-sm border border-dashed border-line text-ink-2 hover:border-line-strong hover:text-ink">
-                  <ImagePlus size={20} />
-                  <span className="sr-only">Add a reference image</span>
+                <label className="grid size-24 cursor-pointer place-items-center rounded-lg border border-dashed border-line text-center text-ink-2 hover:border-action hover:text-action">
+                  <span className="flex flex-col items-center gap-1 text-[12px] font-medium">
+                    <ImagePlus size={20} /> Upload
+                  </span>
                   <input
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
@@ -806,36 +940,24 @@ export function PromptWriter({ brand, onBack, onDone }: { brand: BrandRow; onBac
                 </label>
               )}
             </div>
-            <p className="mt-1 text-xs text-ink-2">Designs you like. We take mood and layout cues only.</p>
-          </div>
-          <Card className="space-y-2 px-4 py-3 text-sm">
-            <p>
-              <span className="text-ink-2">Writing:</span> {count} {TIER_INFO.find((t) => t.id === tier)!.name} concept{count > 1 ? 's' : ''}, {pickedNames.industry}, {pickedNames.style}
-              {secondary ? ` with ${styles.find((s) => s.slug === secondary)?.name}` : ''}.
-            </p>
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          </section>
+          <div className="rounded-xl border border-action/30 bg-[#F8FAFF] p-4">
+            <p className="text-sm font-semibold">Ready to write</p>
+            <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
+              <li><span className="text-ink-2">Industry:</span> {pickedNames.industry}</li>
+              <li><span className="text-ink-2">Style:</span> {pickedNames.style}{secondary ? ` + ${styles.find((s) => s.slug === secondary)?.name}` : ''}</li>
+              <li><span className="text-ink-2">Their brand:</span> {preservationInfo.find((p) => p[0] === preservation)?.[1]}</li>
+              <li><span className="text-ink-2">Depth:</span> {TIER_INFO.find((t) => t.id === tier)!.name}, {count} concept{count > 1 ? 's' : ''}</li>
+            </ul>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
               <CreditLine credits={credits.data} cost={cost} />
               <Button onClick={write} disabled={!enough || busy}>
-                <PenLine size={16} /> Write {count} concept{count > 1 ? 's' : ''}
+                {busy ? <Loader2 size={16} className="animate-spin" /> : <PenLine size={16} />} Write {count} concept{count > 1 ? 's' : ''}
               </Button>
             </div>
-            <p className="text-[11px] text-ink-3">Credits are held when you start. Any concept we cannot deliver gives its credits back.</p>
-          </Card>
+            <p className="mt-2 text-[11px] text-ink-3">Credits are held when you start. Any concept we cannot deliver gives its credits back.</p>
+          </div>
           {error && <p role="alert" className="rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
-        </div>
-      )}
-
-      {step === 4 && (
-        <div className="space-y-4">
-          {busy && <RunProgress detail={progress} tier={tier} count={count} />}
-          {error && (
-            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-sm bg-[#FCE8E6] px-4 py-3 text-sm text-red-ink">
-              <span>{error}</span>
-              <Button size="sm" variant="secondary" onClick={() => setStep(3)}>
-                <RotateCcw size={14} /> Back
-              </Button>
-            </div>
-          )}
         </div>
       )}
     </div>
@@ -848,38 +970,9 @@ const runStages: Array<[string, string]> = [
   ['writing', 'Writing and checking each concept'],
 ]
 
-/** Progress without private details: stages, then one line per concept. */
-export function RunProgress({ detail, tier, count }: { detail: RunDetail | null; tier?: PromptTier; count?: number }) {
-  const stage = detail?.run.stage ?? 'strategy'
-  const at = Math.max(0, runStages.findIndex(([k]) => k === stage))
-  const time = TIER_INFO.find((t) => t.id === (detail?.run.tier ?? tier))?.time
-  return (
-    <Card className="space-y-3 px-5 py-4" aria-live="polite">
-      <ol className="space-y-1.5">
-        {runStages.map(([k, label], i) => (
-          <li key={k} className="flex items-center gap-2 text-sm">
-            {i < at ? <Check size={14} className="text-[#137333]" /> : i === at ? <Loader2 size={14} className="animate-spin text-action" /> : <span className="size-3.5 rounded-full border border-line" />}
-            <span className={cn(i > at && 'text-ink-3')}>{label}</span>
-          </li>
-        ))}
-      </ol>
-      {!!detail?.concepts.length && (
-        <ul className="grid gap-2 sm:grid-cols-3">
-          {detail.concepts.map((c) => (
-            <li key={c.id} className="rounded-sm border border-line px-3 py-2 text-sm">
-              <span className="flex items-center gap-2 font-medium">
-                <ConceptDot v={c.variant} /> {c.label}
-              </span>
-              <span className={cn('mt-1 block text-xs', c.status === 'failed' ? 'text-red-ink' : 'text-ink-2')}>{c.status === 'complete' ? 'Ready' : c.status === 'failed' ? (c.error ?? 'Could not finish') : c.status === 'validating' ? 'Checking quality and length' : 'Writing'}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="text-xs text-ink-2">
-        {count ?? detail?.run.concept_count} concept{(count ?? detail?.run.concept_count) === 1 ? '' : 's'}. {time}. You can leave this page. Everything saves to the brand.
-      </p>
-    </Card>
-  )
+/** Progress for a run. Kept as a name other pages use. */
+export function RunProgress({ detail, tier, count, onOpen }: { detail: RunDetail | null; tier?: PromptTier; count?: number; onOpen?: (v: 'A' | 'B' | 'C') => void }) {
+  return <RunTracker detail={detail} tier={tier} count={count} onOpen={onOpen} />
 }
 
 export const conceptTone = { A: '#4285F4', B: '#FF6D01', C: '#9334E6' } as const
@@ -897,40 +990,4 @@ export function runStage(run: { status: string; stage?: string; parts_done?: num
   const s = runStages.find(([k]) => k === run.stage)
   if (s) return s[1]
   return `Writing: ${run.parts_done ?? 0} of ${run.parts_expected ?? 3} parts done`
-}
-
-type SpeechResultEvent = { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }
-type Recognizer = { lang: string; continuous: boolean; interimResults: boolean; start: () => void; stop: () => void; onresult: ((e: SpeechResultEvent) => void) | null; onend: (() => void) | null; onerror: (() => void) | null }
-
-/** Talk instead of typing. Uses the browser's own speech to text, so it only shows where the browser supports it. */
-function Dictate({ onText }: { onText: (t: string) => void }) {
-  const [on, setOn] = useState(false)
-  const rec = useRef<Recognizer | null>(null)
-  const w = window as unknown as { SpeechRecognition?: new () => Recognizer; webkitSpeechRecognition?: new () => Recognizer }
-  const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition
-  useEffect(() => () => rec.current?.stop(), [])
-  if (!Ctor) return null
-  const toggle = () => {
-    if (on) {
-      rec.current?.stop()
-      return
-    }
-    const r = new Ctor()
-    r.lang = navigator.language || 'en-US'
-    r.continuous = true
-    r.interimResults = false
-    r.onresult = (e) => {
-      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) onText(e.results[i][0].transcript.trim())
-    }
-    r.onend = () => setOn(false)
-    r.onerror = () => setOn(false)
-    rec.current = r
-    r.start()
-    setOn(true)
-  }
-  return (
-    <button type="button" onClick={toggle} aria-pressed={on} className={cn('inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium', on ? 'bg-[#FCE8E6] text-red-ink' : 'text-action hover:bg-hover')}>
-      <Mic size={14} className={cn(on && 'animate-pulse')} /> {on ? 'Listening. Tap to stop' : 'Talk instead'}
-    </button>
-  )
 }

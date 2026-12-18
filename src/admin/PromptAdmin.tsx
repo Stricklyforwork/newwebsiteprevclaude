@@ -559,20 +559,23 @@ export function CostsAdmin() {
   const perCredit = config.data ? config.data.pack_price_cents / 100 / config.data.pack_credits : null
   const totals = useMemo(() => {
     const r = rows.data ?? []
-    return { runs: r.length, usd: r.reduce((n, x) => n + Number(x.shared_usd) + Number(x.concepts_usd), 0), credits: r.reduce((n, x) => n + x.credits, 0), unknown: r.reduce((n, x) => n + x.unknown_items, 0) }
-  }, [rows.data])
+    return { runs: r.length, usd: r.reduce((n, x) => n + Number(x.shared_usd) + Number(x.concepts_usd), 0), credits: r.reduce((n, x) => n + x.credits, 0), unknown: r.reduce((n, x) => n + x.unknown_items, 0), losing: r.filter((x) => perCredit != null && x.credits > 0 && x.credits * perCredit < Number(x.shared_usd) + Number(x.concepts_usd)).length }
+  }, [rows.data, perCredit])
+  const margin = perCredit != null ? totals.credits * perCredit - totals.usd : null
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[
-          ['Runs shown', String(totals.runs)],
-          ['Known cost', `$${totals.usd.toFixed(2)}`],
-          ['Credits charged', String(totals.credits)],
-          ['Items with unknown cost', String(totals.unknown)],
-        ].map(([l, v]) => (
+          ['Runs shown', String(totals.runs), ''],
+          ['Our cost', `$${totals.usd.toFixed(2)}`, ''],
+          ['Credits charged', String(totals.credits), ''],
+          ['Worth at pack price', perCredit != null ? `$${(totals.credits * perCredit).toFixed(2)}` : 'n/a', ''],
+          ['Margin', margin != null ? `${margin < 0 ? '-' : ''}$${Math.abs(margin).toFixed(2)}` : 'n/a', margin != null && margin < 0 ? 'text-red-ink' : 'text-[#137333]'],
+          ['Runs in the red', String(totals.losing), totals.losing ? 'text-red-ink' : ''],
+        ].map(([l, v, tone]) => (
           <Card key={l} className="px-4 py-3">
             <p className="text-xs text-ink-2">{l}</p>
-            <p className="font-display text-2xl font-semibold tabular-nums">{v}</p>
+            <p className={`font-display text-2xl font-semibold tabular-nums ${tone}`}>{v}</p>
           </Card>
         ))}
       </div>
@@ -615,7 +618,7 @@ export function CostsAdmin() {
                       {r.unknown_items > 0 && <span className="ml-1 text-[11px] text-[#7A4D00]">+{r.unknown_items} unknown</span>}
                     </td>
                     <td className="px-3 py-2 tabular-nums">{r.credits}</td>
-                    <td className="px-3 py-2 tabular-nums">{revenue != null && r.credits ? `$${(revenue - shownCost).toFixed(2)}` : 'n/a'}</td>
+                    <td className={`px-3 py-2 font-semibold tabular-nums ${revenue != null && r.credits ? (revenue - shownCost < 0 ? 'text-red-ink' : 'text-[#137333]') : ''}`}>{revenue != null && r.credits ? `${revenue - shownCost < 0 ? '-' : ''}$${Math.abs(revenue - shownCost).toFixed(2)}` : 'n/a'}</td>
                     <td className="px-3 py-2 text-right">
                       <Button size="sm" variant="ghost" onClick={() => setOpen(r)}>
                         Inspect
