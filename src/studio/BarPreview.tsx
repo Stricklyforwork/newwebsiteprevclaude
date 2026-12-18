@@ -53,7 +53,7 @@ export function BarFrame({
         title="Move the customer bar"
         aria-expanded={menu}
       >
-        <Move size={12} /> {!vertical && 'Move bar'}
+        <Move size={12} /> {!vertical && <span className="hidden @2xl:inline">Move bar</span>}
       </button>
       {menu && (
         <div
@@ -103,7 +103,7 @@ export function BarFrame({
     <div role="tablist" aria-label="Views" className={cn('flex items-center gap-1', vertical ? 'flex-col' : 'min-w-0 overflow-x-auto rounded-full bg-white/[.08] p-1 [scrollbar-width:none]')}>
       {doc.landing.enabled && !vertical && (
         <span className={tabBtn(false)} title="Overview">
-          <Home size={13} /> Overview
+          <Home size={13} /> <span className="hidden @2xl:inline">Overview</span>
         </span>
       )}
       {designs.map((d) => (
@@ -113,7 +113,7 @@ export function BarFrame({
       ))}
       {canCompare && (
         <span className={tabBtn(false)} title="Compare">
-          <Columns2 size={13} /> {!vertical && 'Compare'}
+          <Columns2 size={13} /> {!vertical && <span className="hidden @2xl:inline">Compare</span>}
         </span>
       )}
     </div>
@@ -132,7 +132,7 @@ export function BarFrame({
       )}
       {bar.comments && (
         <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#FF6D00] px-3 py-1.5 text-[12px] font-bold whitespace-nowrap text-white" title="Customers click this to comment">
-          <MessageSquarePlus size={13} strokeWidth={2.4} /> {!vertical && 'Comment'}
+          <MessageSquarePlus size={13} strokeWidth={2.4} /> {!vertical && <span className="hidden @2xl:inline">Comment</span>}
         </span>
       )}
       {mover}
@@ -147,7 +147,7 @@ export function BarFrame({
     >
       {logo}
       {!vertical && (
-        <span className="hidden min-w-0 leading-tight sm:block">
+        <span className="hidden min-w-0 leading-tight @3xl:block">
           <span className="block truncate text-[13px] font-semibold">{name}</span>
           <span className="block truncate text-[11px] text-white/60">For {brandName}</span>
         </span>
@@ -164,10 +164,12 @@ export function BarFrame({
           {actions}
         </div>
       ) : (
-        <div className="relative z-[46] grid min-h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 bg-[#202124] px-3 py-1.5 text-white">
-          {brandBlock}
-          {tabs}
-          {actions}
+        <div className="@container relative z-[46] shrink-0 bg-[#202124] text-white">
+          <div className="grid min-h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 @3xl:grid-cols-[1fr_auto_1fr] @3xl:gap-3">
+            {brandBlock}
+            <div className="flex min-w-0 justify-center">{tabs}</div>
+            {actions}
+          </div>
         </div>
       )}
       <div className="relative min-h-0 min-w-0 flex-1">{children}</div>

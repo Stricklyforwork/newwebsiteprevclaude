@@ -37,7 +37,7 @@ export function CustomerPreview() {
       <Viewer doc={parseDoc(preview.settings)} brandName={preview.project.brand.name} branding={branding} websiteUrl={preview.website_url} who={{ name: '', email: '' }} onResponse={() => {}} onComment={async () => {}} onChoice={() => {}} />
       {banner && (
         <div className="absolute bottom-3 left-3 z-[100] flex items-center gap-2 rounded-full bg-[#202124]/90 py-1.5 pr-1.5 pl-3 text-xs text-white shadow-pop">
-          <Eye size={14} /> Test view. Nothing you do here is saved.
+          <Eye size={14} /> <span className="sm:hidden">Test view</span><span className="hidden sm:inline">Test view. Nothing you do here is saved.</span>
           <button onClick={() => setBanner(false)} className="grid size-6 place-items-center rounded-full hover:bg-white/15" aria-label="Hide notice">
             <X size={14} />
           </button>

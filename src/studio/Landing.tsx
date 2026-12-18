@@ -274,7 +274,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
   }
 
   return (
-    <div className="flex h-full flex-col bg-[#F6F8FB] text-[#202124]" style={{ fontFamily: theme.font }}>
+    <div className="@container flex h-full flex-col bg-[#F6F8FB] text-[#202124]" style={{ fontFamily: theme.font }}>
       {!embedded && (
       <header className="flex shrink-0 items-center gap-3 border-b border-[#E8EAED] bg-white px-4 py-3">
         {branding.agencyLogo ? (
@@ -288,9 +288,9 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
           <span className="block truncate text-sm font-semibold">{branding.agencyName || brandName}</span>
           {branding.agencyName && <span className="block truncate text-xs text-[#5F6368]">Prepared for {brandName}</span>}
         </span>
-        {branding.brandLogo && <img src={branding.brandLogo} alt={brandName} className="hidden h-9 max-w-28 object-contain sm:block" />}
+        {branding.brandLogo && <img src={branding.brandLogo} alt={brandName} className="hidden h-9 max-w-28 object-contain @xl:block" />}
         <button onClick={onOpenSite} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#DADCE0] px-3 text-[13px] font-medium hover:bg-[#F1F3F4]">
-          <Globe size={14} /> <span className="hidden sm:inline">Go to the</span> website
+          <Globe size={14} /> <span className="hidden @xl:inline">Go to the</span> website
         </button>
       </header>
       )}
@@ -306,7 +306,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
       </nav>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn('mx-auto grid max-w-5xl gap-6 px-4 py-6 lg:py-10', (done || step.id !== 'review') && 'lg:grid-cols-[1fr_300px]')}>
+        <div className={cn('mx-auto grid max-w-5xl gap-6 px-4 py-6 @4xl:py-10', (done || step.id !== 'review') && '@4xl:grid-cols-[1fr_300px]')}>
           <main className="min-w-0">
             {done ? (
               <div className="rounded-2xl bg-white p-8 text-center shadow-[0_1px_3px_rgba(60,64,67,0.15)]">
@@ -319,7 +319,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
               </div>
             ) : step.id === 'intro' ? (
               <div>
-                <h1 className="text-3xl leading-tight font-bold sm:text-4xl">{landing.headline}</h1>
+                <h1 className="text-3xl leading-tight font-bold @xl:text-4xl">{landing.headline}</h1>
                 <p className="mt-3 max-w-2xl text-base whitespace-pre-line text-[#5F6368]">{landing.message}</p>
                 {branding.offer && (
                   <p className="mt-5 flex items-start gap-2 rounded-xl bg-[#FEF7E0] px-4 py-3 text-sm font-medium text-[#8A5A00]">
@@ -366,7 +366,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
               <div>
                 <h2 className="text-2xl font-bold">Your style</h2>
                 <p className="mt-2 text-sm text-[#5F6368]">Tap your top three color sets in order. First tap is your favorite.</p>
-                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div className="mt-4 grid grid-cols-2 gap-3 @xl:grid-cols-3">
                   {palettes.map((p) => {
                     const n = ranks.indexOf(p.name)
                     return (
@@ -471,7 +471,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
             )}
           </main>
 
-          <aside className={cn('hidden', (done || step.id !== 'review') && 'lg:block')}>
+          <aside className={cn('hidden', (done || step.id !== 'review') && '@4xl:block')}>
             <div className="sticky top-0 rounded-2xl bg-white p-5 shadow-[0_1px_3px_rgba(60,64,67,0.15)]">{receipt}</div>
           </aside>
         </div>
@@ -479,7 +479,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
 
       {/* Phone: the receipt lives in a bar at the bottom */}
       {!done && step.id !== 'review' && items.length > 0 && (
-        <div className="shrink-0 border-t border-[#E8EAED] bg-white lg:hidden">
+        <div className="shrink-0 border-t border-[#E8EAED] bg-white @4xl:hidden">
           {sheet && <div className="max-h-[50vh] overflow-y-auto border-b border-[#E8EAED] p-4">{receipt}</div>}
           <button onClick={() => setSheet(!sheet)} aria-expanded={sheet} className="flex w-full items-center gap-2 px-4 py-3 text-sm font-semibold">
             <Receipt size={16} /> {items.length} item{items.length === 1 ? '' : 's'}
