@@ -1,7 +1,8 @@
-import { Columns2, Home, Layers, MessageSquarePlus, Move } from 'lucide-react'
+import { Check, Columns2, Home, Layers, MessageSquarePlus, Move } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { barHeader, barName, type StudioDoc, type ViewerBar } from './model'
+import { journey } from './journey'
 
 type Design = { key: string; label: string }
 
@@ -21,6 +22,8 @@ export function BarFrame({
   brandName,
   onPricing,
   onEditHeader,
+  page = 'website',
+  onPage,
   children,
 }: {
   doc: StudioDoc
@@ -34,6 +37,9 @@ export function BarFrame({
   brandName: string
   onPricing?: () => void
   onEditHeader?: (id: string) => void
+  /** Which Studio page is open, so the bar lights the same step the customer would see. */
+  page?: 'welcome' | 'website' | 'pricing'
+  onPage?: (p: 'welcome' | 'website' | 'pricing') => void
   children: ReactNode
 }) {
   const bar = doc.bar
@@ -99,15 +105,21 @@ export function BarFrame({
       {name.charAt(0).toUpperCase()}
     </span>
   )
-  const tabs = (
-    <div role="tablist" aria-label="Views" className={cn('flex items-center gap-1', vertical ? 'flex-col' : 'min-w-0 overflow-x-auto rounded-full bg-white/[.08] p-1 [scrollbar-width:none]')}>
-      {doc.landing.enabled && !vertical && (
-        <span className={tabBtn(false)} title="Overview">
-          <Home size={13} /> <span className="hidden @2xl:inline">Overview</span>
-        </span>
-      )}
-      {designs.map((d) => (
-        <button key={d.key} role="tab" onClick={() => onDesign(d.key)} className={tabBtn(current === d.key)} title={d.label} aria-selected={current === d.key}>
+  // Same numbered steps the customer sees: Welcome, Website, (Your style), Pricing.
+  const steps = doc.landing.enabled ? journey(doc.landing) : []
+  const onId = page === 'welcome' ? 'intro' : page === 'pricing' ? 'review' : 'website'
+  const stepAt = steps.findIndex((st) => st.id === onId)
+  const num = (i: number, on: boolean) =>
+    steps.length > 0 && (
+      <span className={cn('grid size-[18px] shrink-0 place-items-center rounded-full text-[10px] font-bold', on ? 'bg-[#202124] text-white' : i < stepAt ? 'bg-[#34A853] text-white' : 'bg-white/15 text-white')}>
+        {i < stepAt && !on ? <Check size={11} strokeWidth={3} /> : i + 1}
+      </span>
+    )
+  const siteTabs = (n: number) => (
+    <>
+      {designs.map((d, j) => (
+        <button key={d.key} role="tab" onClick={() => { onDesign(d.key); onPage?.('website') }} className={tabBtn(page === 'website' && current === d.key)} title={d.label} aria-selected={page === 'website' && current === d.key}>
+          {!vertical && j === 0 && n >= 0 && num(n, page === 'website')}
           {vertical ? d.key : designs.length > 1 ? d.label : 'Website'}
         </button>
       ))}
@@ -116,6 +128,23 @@ export function BarFrame({
           <Columns2 size={13} /> {!vertical && <span className="hidden @2xl:inline">Compare</span>}
         </span>
       )}
+    </>
+  )
+  const tabs = (
+    <div role="tablist" aria-label="Steps" className={cn('flex items-center gap-1', vertical ? 'flex-col' : 'min-w-0 overflow-x-auto rounded-full bg-white/[.08] p-1 [scrollbar-width:none]')}>
+      {steps.length === 0
+        ? siteTabs(-1)
+        : steps.map((st, i) => {
+            if (st.id === 'website') return <span key={st.id} className="contents">{siteTabs(i)}</span>
+            const on = st.id === onId
+            const go = st.id === 'intro' ? () => onPage?.('welcome') : st.id === 'review' ? () => onPage?.('pricing') : undefined
+            return (
+              <button key={st.id} role="tab" aria-selected={on} disabled={!go || !onPage} onClick={go} className={tabBtn(on)} title={st.label}>
+                {vertical ? (st.id === 'intro' ? <Home size={13} /> : i + 1) : num(i, on)}
+                {!vertical && <span className={cn(!on && 'hidden @2xl:inline')}>{st.label}</span>}
+              </button>
+            )
+          })}
     </div>
   )
   const cta = header?.content.buttonText?.trim()

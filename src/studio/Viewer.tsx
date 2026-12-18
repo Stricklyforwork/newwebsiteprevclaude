@@ -4,6 +4,7 @@ import { DEMO_MODE } from '../lib/env'
 import { cn } from '../lib/cn'
 import { normalizeUrl } from '../lib/url'
 import { Landing } from './Landing'
+import { journey, type PageStep } from './journey'
 import { VoiceNote } from './VoiceNote'
 import { HUB_ID, barHeader, barName, withoutBarHeader } from './model'
 import { landingHasPrices } from './componentCatalog'
@@ -115,7 +116,13 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
     )
 
   const [hubOpen, setHubOpen] = useState({ id: '', n: 0 })
-  const [landingAt, setLandingAt] = useState<{ at: 'intro' | 'review'; n: number }>({ at: 'intro', n: 0 })
+  /** Which welcome page step is showing when the customer is not on the live site. */
+  const [page, setPage] = useState<PageStep>('intro')
+  const toPage = (s: PageStep) => {
+    setPage(s)
+    setScreen('landing')
+    setMode('browse')
+  }
   /** Picking a design always leads straight to the one next step. */
   function pickKey(key: string) {
     setCurrent(key)
@@ -130,8 +137,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
   /** "See pricing" goes to the pricing page when there is one. */
   const showPricing = () => {
     if (!landingHasPrices(doc)) return false
-    setLandingAt((s) => ({ at: 'review', n: s.n + 1 }))
-    setScreen('landing')
+    toPage('review')
     return true
   }
 
@@ -199,21 +205,28 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
   )
 
   /** Exactly one tab is selected at any time. */
-  const tab = screen === 'landing' ? 'overview' : mode === 'compare' ? 'compare' : mode === 'comment' ? 'comment' : current
+  const tab = screen === 'landing' ? page : mode === 'compare' ? 'compare' : mode === 'comment' ? 'comment' : current
   const place = [branding.city, branding.state].filter(Boolean).join(', ')
   const topBar = hasBar && !inWidget
   const tabBtn = (on: boolean) =>
     cn('flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap transition-colors', on ? 'bg-white text-[#202124] shadow-sm' : 'text-white/75 hover:bg-white/10 hover:text-white')
-  const tabs = (compact: boolean) => (
-    <div role="tablist" aria-label="Views" className={cn('flex items-center gap-1', compact ? 'flex-col' : 'min-w-0 overflow-x-auto rounded-full bg-white/[.08] p-1 [scrollbar-width:none]')}>
-      {doc.landing.enabled && (
-        <button role="tab" aria-selected={tab === 'overview'} onClick={() => { setScreen('landing'); setMode('browse') }} className={tabBtn(tab === 'overview')} title="Overview">
-          <Home size={14} className="shrink-0" /> {!compact && 'Overview'}
-        </button>
-      )}
-      {designs.map((d) => (
-        <button key={d.key} role="tab" aria-selected={tab === d.key} onClick={() => { setScreen('site'); setCurrent(d.key); setMode('browse') }} className={tabBtn(tab === d.key)} title={d.label}>
-          {compact ? d.key : designs.length > 1 ? d.label : 'Website'}
+  /** The numbered journey when the welcome page is on: Welcome, Website, (Your style), Pricing. */
+  const steps = doc.landing.enabled ? journey(doc.landing) : []
+  const stepAt = steps.findIndex((st) => (st.id === 'website' ? screen === 'site' : screen === 'landing' && st.id === page))
+  const num = (i: number, on: boolean) =>
+    steps.length > 0 && (
+      <span className={cn('grid size-[18px] shrink-0 place-items-center rounded-full text-[10px] font-bold', on ? 'bg-[#202124] text-white' : i < stepAt ? 'bg-[#34A853] text-white' : 'bg-white/15 text-white')}>
+        {i < stepAt && !on ? <Check size={11} strokeWidth={3} /> : i + 1}
+      </span>
+    )
+  /** Commenting still happens on the design, so its tab stays lit. */
+  const onDesign = (key: string) => tab === key || (tab === 'comment' && current === key)
+  const siteTabs = (compact: boolean, n: number) => (
+    <>
+      {designs.map((d, j) => (
+        <button key={d.key} role="tab" aria-selected={onDesign(d.key)} onClick={() => { setScreen('site'); setCurrent(d.key); setMode('browse') }} className={tabBtn(onDesign(d.key))} title={d.label}>
+          {!compact && j === 0 && n >= 0 && num(n, screen === 'site')}
+          {compact ? d.key : <span className={cn(steps.length > 0 && !onDesign(d.key) && 'hidden @2xl:inline')}>{designs.length > 1 ? d.label : 'Website'}</span>}
           {picked === d.key && <Check size={13} className="shrink-0 text-[#34A853]" />}
         </button>
       ))}
@@ -222,6 +235,23 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
           <Columns2 size={14} className="shrink-0" /> {!compact && 'Compare'}
         </button>
       )}
+    </>
+  )
+  const tabs = (compact: boolean) => (
+    <div role="tablist" aria-label="Steps" className={cn('flex items-center gap-1', compact ? 'flex-col' : 'min-w-0 overflow-x-auto rounded-full bg-white/[.08] p-1 [scrollbar-width:none]')}>
+      {steps.length === 0
+        ? siteTabs(compact, -1)
+        : steps.map((st, i) =>
+            st.id === 'website' ? (
+              <span key={st.id} className="contents">{siteTabs(compact, i)}</span>
+            ) : (
+              <button key={st.id} role="tab" aria-selected={tab === st.id} onClick={() => toPage(st.id as PageStep)} className={tabBtn(tab === st.id)} title={st.label}>
+                {compact ? (st.id === 'intro' ? <Home size={14} className="shrink-0" /> : i + 1) : num(i, tab === st.id)}
+                {/* On a phone only the open step shows its name. */}
+                {!compact && <span className={cn(tab !== st.id && 'hidden @2xl:inline')}>{st.label}</span>}
+              </button>
+            ),
+          )}
       {bar.comments && compact && (
         <button
           role="tab"
@@ -230,7 +260,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
           className={cn(tabBtn(tab === 'comment'), tab !== 'comment' && 'bg-[#FF6D01] text-white hover:bg-[#FF6D01] hover:brightness-110')}
           title="Comment on the screen"
         >
-          <MessageSquarePlus size={14} strokeWidth={2.4} className="shrink-0" /> {!compact && 'Comment'}
+          <MessageSquarePlus size={14} strokeWidth={2.4} className="shrink-0" />
         </button>
       )}
     </div>
@@ -323,7 +353,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
   const shownPins = pins.filter((p) => p.design === design.label && p.device === device)
 
   const pickedLabel = picked ? byKey(picked).label : null
-  const screenLabel = screen === 'landing' ? 'Landing page' : mode === 'compare' ? 'Comparing designs' : mode === 'comment' ? `Commenting on ${design.label}` : design.label
+  const screenLabel = screen === 'landing' ? (page === 'review' ? 'Pricing page' : page === 'style' ? 'Style page' : 'Welcome page') : mode === 'compare' ? 'Comparing designs' : mode === 'comment' ? `Commenting on ${design.label}` : design.label
   useEffect(() => {
     onScreen?.(screenLabel)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -352,8 +382,8 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       {doc.landing.enabled && (
         <div className={cn('h-full', screen !== 'landing' && 'hidden')}>
           <Landing
-            key={landingAt.n}
-            startAt={landingAt.at}
+            step={page}
+            onStep={toPage}
             landing={doc.landing} theme={doc.theme} brandName={brandName} branding={branding} who={who} designCount={designs.length} picked={pickedLabel}
             onOpenSite={() => setScreen('site')}
             embedded={!!topBar}
@@ -384,7 +414,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
 
         {doc.landing.enabled && (!hasBar || inWidget) && (
           <button onClick={() => setScreen('landing')} className="absolute top-3 left-3 z-[66] flex items-center gap-1.5 rounded-full bg-[#202124] px-3 py-1.5 text-xs font-semibold text-white shadow-pop hover:bg-black">
-            <Home size={13} /> Overview
+            <Home size={13} /> Welcome
           </button>
         )}
 

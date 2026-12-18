@@ -41,6 +41,7 @@ import { BarFrame } from './BarPreview'
 import { AreaBox } from './Viewer'
 import { HubSettings, LandingSettings, Outline, Switch, ViewSettings, type StudioPage } from './Outline'
 import { Landing } from './Landing'
+import { customerBarShows } from './journey'
 import { offerArchetypes, landingHasPrices } from './componentCatalog'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
@@ -469,7 +470,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
             <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-2 px-3 pt-3">
               <div className="flex items-center gap-3 rounded-full border border-line bg-surface py-1 pr-1.5 pl-4 text-[13px] shadow-card">
                 <span className="text-ink-2">
-                  <span className="font-semibold text-ink">{page === 'welcome' ? 'Welcome page.' : 'Pricing page.'}</span> {page === 'welcome' ? 'Customers land here first, then open the website.' : 'Add-ons and a live receipt. Customers reach it from the welcome page.'}
+                  <span className="font-semibold text-ink">{page === 'welcome' ? 'Welcome page.' : 'Pricing page.'}</span> {page === 'welcome' ? 'Customers land here first, then open the website.' : 'Add-ons and a live receipt. Customers reach it from the top bar or the Next Step button.'}
                 </span>
                 <label className="flex items-center gap-2 rounded-full bg-app py-1 pr-1 pl-3 text-xs font-semibold text-ink">
                   {api.doc.landing.enabled ? 'On' : 'Off'}
@@ -502,20 +503,36 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                     </button>
                   </div>
                 )}
-                <Landing
-                  key={`${page}-${api.doc.landing.addons.length}`}
-                  landing={api.doc.landing}
-                  theme={api.doc.theme}
+                <BarFrame
+                  doc={api.doc}
+                  designs={designs}
+                  current={shown.key}
+                  onDesign={setDesign}
+                  setBar={(patch) => api.update((d) => ({ ...d, bar: { ...d.bar, ...patch } }))}
+                  editable={false}
+                  onOpenSettings={() => api.select(VIEW_ID)}
+                  agency={{ name: workspace?.name, logo: workspace?.logo_url, color: workspace?.brand_color }}
                   brandName={brand.name}
-                  branding={{}}
-                  who={{ name: '', email: '' }}
-                  designCount={designs.length}
-                  picked={null}
-                  startAt={page === 'pricing' ? 'review' : 'intro'}
-                  onOpenSite={() => setPage('website')}
-                  onResponse={() => true}
-                  peek={blocked && !DEMO_MODE ? undefined : site(preview.website_url, 'peek', 'Website preview')}
-                />
+                  page={page === 'pricing' ? 'pricing' : 'welcome'}
+                  onPage={setPage}
+                >
+                  <Landing
+                    key={`${page}-${api.doc.landing.addons.length}`}
+                    landing={api.doc.landing}
+                    theme={api.doc.theme}
+                    brandName={brand.name}
+                    branding={{}}
+                    who={{ name: '', email: '' }}
+                    designCount={designs.length}
+                    picked={null}
+                    embedded={customerBarShows(api.doc, designs.length)}
+                    startAt={page === 'pricing' ? 'review' : 'intro'}
+                    onOpenSite={() => setPage('website')}
+                    onStep={(st) => (st === 'review' ? setPage('pricing') : st === 'intro' ? setPage('welcome') : undefined)}
+                    onResponse={() => true}
+                    peek={blocked && !DEMO_MODE ? undefined : site(preview.website_url, 'peek', 'Website preview')}
+                  />
+                </BarFrame>
               </div>
             </Canvas>
           ) : mode === 'compare' ? (
@@ -598,6 +615,8 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   brandName={brand.name}
                   onPricing={() => landingHasPrices(api.doc) && setPage('pricing')}
                   onEditHeader={(id) => { setMode('design'); api.select(id) }}
+                  page="website"
+                  onPage={setPage}
                 >
                 <div className="relative size-full">
                 <Stage
