@@ -65,7 +65,7 @@ export function BuildPage() {
           ))}
         </div>
         {url && (
-          <Button size="sm" variant="ghost" onClick={() => window.open(url, '_blank', 'noopener')}>
+          <Button size="sm" variant="ghost" onClick={() => window.open(url, 'nwp-ai-studio')}>
             <ExternalLink size={14} /> <span className="hidden md:inline">New tab</span>
           </Button>
         )}
