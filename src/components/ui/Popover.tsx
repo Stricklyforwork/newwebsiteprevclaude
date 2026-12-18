@@ -33,7 +33,7 @@ export function Popover({
     <div
       ref={ref}
       role="menu"
-      className={cn('absolute z-30 min-w-56 rounded-md border border-line bg-surface p-1 shadow-pop', className)}
+      className={cn('absolute z-[310] min-w-56 rounded-md border border-line bg-surface p-1 shadow-pop', className)}
     >
       {children}
     </div>

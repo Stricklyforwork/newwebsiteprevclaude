@@ -56,7 +56,7 @@ export function Tooltip({
             role="tooltip"
             id={id}
             style={{ left: pos.x, top: pos.y, transform }}
-            className="pointer-events-none fixed z-50 rounded-[6px] bg-[#3c4043] px-2 py-1 text-xs font-medium text-white shadow-pop"
+            className="pointer-events-none fixed z-[320] rounded-[6px] bg-[#3c4043] px-2 py-1 text-xs font-medium text-white shadow-pop"
           >
             {label}
           </div>,

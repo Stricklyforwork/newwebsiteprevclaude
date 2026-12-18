@@ -5,7 +5,7 @@ import { cn } from '../lib/cn'
 import { normalizeUrl } from '../lib/url'
 import { Landing } from './Landing'
 import { VoiceNote } from './VoiceNote'
-import { HUB_ID } from './model'
+import { HUB_ID, barHeader, barName, withoutBarHeader } from './model'
 import { landingHasPrices } from './componentCatalog'
 import { MockSite } from './MockSite'
 import type { StudioDoc } from './model'
@@ -76,7 +76,8 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
     const t = window.setTimeout(() => setSplash(false), 1800)
     return () => window.clearTimeout(t)
   }, [splash])
-  const sender = branding.agencyName || brandName
+  const header = barHeader(doc)
+  const sender = barName(branding.agencyName, header, brandName)
 
   useEffect(() => {
     const onResize = () => setDevice(deviceFor(window.innerWidth))
@@ -100,7 +101,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
 
   const bar = doc.bar
   const canCompare = bar.compare && all.length > 1
-  const hasBar = bar.enabled && (designs.length > 1 || canCompare || bar.comments)
+  const hasBar = bar.enabled && (designs.length > 1 || canCompare || bar.comments || !!header)
   const inWidget = bar.position === 'widget' && doc.hub.enabled
   const vertical = bar.position === 'left' || bar.position === 'right'
 
@@ -221,7 +222,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
           <Columns2 size={14} className="shrink-0" /> {!compact && 'Compare'}
         </button>
       )}
-      {bar.comments && (
+      {bar.comments && compact && (
         <button
           role="tab"
           aria-selected={tab === 'comment'}
@@ -241,6 +242,14 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       {sender.charAt(0).toUpperCase()}
     </span>
   )
+  const ctaText = header?.content.buttonText?.trim()
+  const ctaAction = header?.content.action ?? 'none'
+  const cta = ctaText && (ctaAction !== 'pricing' || landingHasPrices(doc)) && !(ctaAction === 'url' && !header?.content.url) ? ctaText : ''
+  const ctaClick = () => {
+    if (ctaAction === 'pricing') showPricing()
+    else if (ctaAction === 'url' && header?.content.url) window.open(header.content.url, '_blank', 'noopener')
+    else if (ctaAction === 'open' && header?.content.targetId) setHubOpen((h) => ({ id: header.content.targetId!, n: h.n + 1 }))
+  }
   const barEl = topBar && (
     vertical && screen === 'site' ? (
       <div className="z-[70] flex w-14 shrink-0 flex-col items-center gap-2 bg-[#202124] px-1.5 py-3 text-white">
@@ -259,7 +268,24 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
           </div>
         </div>
         {tabs(false)}
-        <div className="flex min-w-0 justify-end">{screen === 'site' && pickBtn}</div>
+        <div className="flex min-w-0 items-center justify-end gap-1.5">
+          {screen === 'site' && pickBtn}
+          {cta && (
+            <button onClick={ctaClick} className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap text-[#202124] hover:bg-white/90">
+              {cta}
+            </button>
+          )}
+          {bar.comments && (
+            <button
+              onClick={() => { if (tab === 'comment') { setMode('browse') } else { setScreen('site'); setMode('comment'); setDraft(null) } }}
+              aria-pressed={tab === 'comment'}
+              className={cn('flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-bold whitespace-nowrap', tab === 'comment' ? 'bg-white text-[#202124]' : 'bg-[#FF6D01] text-white hover:brightness-110')}
+              title="Comment on the screen"
+            >
+              <MessageSquarePlus size={14} strokeWidth={2.4} className="shrink-0" /> <span className="hidden sm:inline">{tab === 'comment' ? 'Done' : 'Comment'}</span>
+            </button>
+          )}
+        </div>
       </div>
     )
   )
@@ -349,7 +375,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
             </div>
           </>
         ) : (
-          <Stage doc={doc} device={device} mode="customer" paused={mode === 'comment'} onResponse={onResponse} hubExtras={extras} openSignal={hubOpen} onPricing={showPricing} hubGate={gate}>
+          <Stage doc={topBar ? withoutBarHeader(doc, header) : doc} device={device} mode="customer" paused={mode === 'comment'} onResponse={onResponse} hubExtras={extras} openSignal={hubOpen} onPricing={showPricing} hubGate={gate}>
             {site(design)}
           </Stage>
         )}

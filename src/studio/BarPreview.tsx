@@ -1,7 +1,7 @@
-import { Columns2, Layers, MessageSquarePlus, Move } from 'lucide-react'
+import { Columns2, Home, Layers, MessageSquarePlus, Move } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
-import type { StudioDoc, ViewerBar } from './model'
+import { barHeader, barName, type StudioDoc, type ViewerBar } from './model'
 
 type Design = { key: string; label: string }
 
@@ -17,6 +17,10 @@ export function BarFrame({
   setBar,
   editable,
   onOpenSettings,
+  agency,
+  brandName,
+  onPricing,
+  onEditHeader,
   children,
 }: {
   doc: StudioDoc
@@ -26,21 +30,26 @@ export function BarFrame({
   setBar: (patch: Partial<ViewerBar>) => void
   editable: boolean
   onOpenSettings: () => void
+  agency?: { name?: string | null; logo?: string | null; color?: string | null }
+  brandName: string
+  onPricing?: () => void
+  onEditHeader?: (id: string) => void
   children: ReactNode
 }) {
   const bar = doc.bar
   const canCompare = bar.compare && (designs.length > 1 || !!doc.compareUrl.trim())
-  const has = bar.enabled && (designs.length > 1 || canCompare || bar.comments)
+  const header = barHeader(doc)
+  const has = bar.enabled && (designs.length > 1 || canCompare || bar.comments || !!header)
   const inWidget = bar.position === 'widget' && doc.hub.enabled
   const pos = inWidget ? 'widget' : bar.position === 'widget' ? 'top' : bar.position
   const vertical = pos === 'left' || pos === 'right'
   const [menu, setMenu] = useState(false)
 
   const mover = editable && (
-    <div className={cn('relative', vertical ? 'mt-auto' : 'ml-1')}>
+    <div className={cn('relative', !vertical && 'ml-1')}>
       <button
         onClick={() => setMenu((m) => !m)}
-        className="flex items-center gap-1.5 rounded-full bg-[#FBBC04] px-2.5 py-1 text-[11px] font-bold text-[#202124] shadow hover:brightness-95"
+        className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#FBBC04] px-2.5 py-1 text-[11px] font-bold whitespace-nowrap text-[#202124] shadow hover:brightness-95"
         title="Move the customer bar"
         aria-expanded={menu}
       >
@@ -80,30 +89,87 @@ export function BarFrame({
     )
   }
 
-  const btn = (on: boolean) =>
-    cn('flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium whitespace-nowrap', on ? 'bg-white text-[#202124]' : 'text-white/85 hover:bg-white/10')
+  const tabBtn = (on: boolean) =>
+    cn('flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold whitespace-nowrap', on ? 'bg-white text-[#202124] shadow-sm' : 'text-white/75 hover:bg-white/10 hover:text-white')
+  const name = barName(agency?.name, header, brandName)
+  const logo = agency?.logo ? (
+    <img src={agency.logo} alt={name} title={name} className="size-8 shrink-0 rounded-lg bg-white object-contain p-0.5" />
+  ) : (
+    <span className="grid size-8 shrink-0 place-items-center rounded-lg text-sm font-bold" style={{ background: agency?.color || 'rgba(255,255,255,0.15)' }} title={name}>
+      {name.charAt(0).toUpperCase()}
+    </span>
+  )
+  const tabs = (
+    <div role="tablist" aria-label="Views" className={cn('flex items-center gap-1', vertical ? 'flex-col' : 'min-w-0 overflow-x-auto rounded-full bg-white/[.08] p-1 [scrollbar-width:none]')}>
+      {doc.landing.enabled && !vertical && (
+        <span className={tabBtn(false)} title="Overview">
+          <Home size={13} /> Overview
+        </span>
+      )}
+      {designs.map((d) => (
+        <button key={d.key} role="tab" onClick={() => onDesign(d.key)} className={tabBtn(current === d.key)} title={d.label} aria-selected={current === d.key}>
+          {vertical ? d.key : designs.length > 1 ? d.label : 'Website'}
+        </button>
+      ))}
+      {canCompare && (
+        <span className={tabBtn(false)} title="Compare">
+          <Columns2 size={13} /> {!vertical && 'Compare'}
+        </span>
+      )}
+    </div>
+  )
+  const cta = header?.content.buttonText?.trim()
+  const actions = (
+    <div className={cn('flex items-center gap-1.5', vertical ? 'flex-col' : 'min-w-0 justify-end')}>
+      {cta && !vertical && (
+        <button
+          onClick={() => (header!.content.action === 'pricing' ? onPricing?.() : onEditHeader?.(header!.id))}
+          className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold whitespace-nowrap text-[#202124] hover:bg-white/90"
+          title={header!.content.action === 'pricing' ? 'Open the pricing page' : 'Edit this button'}
+        >
+          {cta}
+        </button>
+      )}
+      {bar.comments && (
+        <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#FF6D00] px-3 py-1.5 text-[12px] font-bold whitespace-nowrap text-white" title="Customers click this to comment">
+          <MessageSquarePlus size={13} strokeWidth={2.4} /> {!vertical && 'Comment'}
+        </span>
+      )}
+      {mover}
+    </div>
+  )
+  const brandBlock = (
+    <button
+      onClick={() => header && onEditHeader?.(header.id)}
+      disabled={!header || !onEditHeader}
+      className="flex min-w-0 items-center gap-2.5 rounded-lg text-left enabled:hover:bg-white/5"
+      title={header ? 'Edit the name and button' : name}
+    >
+      {logo}
+      {!vertical && (
+        <span className="hidden min-w-0 leading-tight sm:block">
+          <span className="block truncate text-[13px] font-semibold">{name}</span>
+          <span className="block truncate text-[11px] text-white/60">For {brandName}</span>
+        </span>
+      )}
+    </button>
+  )
   return (
     <div className={cn('flex size-full', vertical ? (pos === 'right' ? 'flex-row-reverse' : 'flex-row') : pos === 'bottom' ? 'flex-col-reverse' : 'flex-col')}>
-      <div className={cn('relative z-[46] flex shrink-0 items-center gap-1 bg-[#202124] text-white', vertical ? 'w-14 flex-col px-1.5 py-3' : 'min-h-11 flex-wrap px-3 py-1')}>
-        {designs.length > 1 &&
-          designs.map((d) => (
-            <button key={d.key} onClick={() => onDesign(d.key)} className={btn(current === d.key)} title={d.label} aria-pressed={current === d.key}>
-              <Layers size={13} /> {vertical ? d.key : d.label}
-            </button>
-          ))}
-        {canCompare && (
-          <span className={btn(false)}>
-            <Columns2 size={13} /> {!vertical && 'Compare'}
-          </span>
-        )}
-        {bar.comments && (
-          <span className={cn(btn(false), 'bg-[#FF6D00] text-white hover:bg-[#FF6D00]')}>
-            <MessageSquarePlus size={13} /> {!vertical && 'Comment'}
-          </span>
-        )}
-        {!vertical && <span className="flex-1" />}
-        {mover}
-      </div>
+      {vertical ? (
+        <div className="relative z-[46] flex w-14 shrink-0 flex-col items-center gap-2 bg-[#202124] px-1.5 py-3 text-white">
+          {brandBlock}
+          {tabs}
+          <span className="flex-1" />
+          {actions}
+        </div>
+      ) : (
+        <div className="relative z-[46] grid min-h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 bg-[#202124] px-3 py-1.5 text-white">
+          {brandBlock}
+          {tabs}
+          {actions}
+        </div>
+      )}
       <div className="relative min-h-0 min-w-0 flex-1">{children}</div>
     </div>
   )
