@@ -8,7 +8,6 @@ import type { AdminAgencyRow, BillingStatus, AgencyPlan, BrandPromptRow, Foundat
 import type { AdminBuildRow, BrandLoginRow, BuildRequestRow, BuildStatus, VaultViewRow } from '../lib/database.types'
 import { emptyDoc } from '../studio/model'
 import { SUPABASE_KEY, SUPABASE_URL } from '../lib/env'
-import { DEMO_MODE } from '../lib/env'
 import { supabase } from '../lib/supabase'
 import type { StudioComponent } from '../studio/model'
 import { hostOf } from '../lib/url'
@@ -121,7 +120,7 @@ export async function updateBrand(id: string, patch: Partial<Pick<BrandRow, 'nam
 }
 
 /** Agency name, logo and color. Admins only (RLS). Demo mode edits the in-memory row. */
-export async function updateWorkspace(id: string, patch: Partial<Pick<WorkspaceRow, 'name' | 'logo_url' | 'brand_color' | 'show_splash'>>) {
+export async function updateWorkspace(id: string, patch: Partial<Pick<WorkspaceRow, 'name' | 'logo_url' | 'brand_color' | 'show_splash' | 'mailing_address' | 'activity_alerts'>>) {
   if (!supabase) {
     const w = demoWorkspaces.find((x) => x.id === id)
     if (w) Object.assign(w, patch, { updated_at: nowIso() })
@@ -326,8 +325,8 @@ export async function createContact(
 
 /** The link a customer opens. Works without signing in once the preview is published. */
 export function shareUrl(shareSlug: string): string {
-  // On our own domain the app sits at the root, so links are short: domain.com/customer-name.
-  if (window.location.pathname === '/' && !DEMO_MODE && !/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)) return `${window.location.origin}/${shareSlug}`
+  // Always the direct form (domain.com/#/p/name). The short form (domain.com/name) still works,
+  // but it loads through the 404 page first, which link scanners in email can flag.
   return `${window.location.origin}${window.location.pathname}#/p/${shareSlug}`
 }
 
