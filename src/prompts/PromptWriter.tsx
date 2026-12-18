@@ -4,7 +4,7 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { VoiceTextarea } from '../components/ui/Voice'
 import { setPromptReference, uploadPromptImage } from '../data/api'
-import { TIER_INFO, addFact, assetUrl, creditSettings, expireStalled, generateConcepts, getSnapshot, guidePreviewUrl, latestSnapshot, listFacts, listGuideCards, myCredits, startScan, type CreditSettings, type CreditState, type Fact, type GuideCard, type RunDetail, type SiteSnapshot, type SnapshotAsset } from '../data/promptEngine'
+import { TIER_INFO, addFact, assetUrl, creditSettings, expireStalled, generateConcepts, getSnapshot, guidePreviewUrl, latestSnapshot, listFacts, listGuideCards, myCredits, startScan, type CreditSettings, type CreditState, type Dials, type Fact, type GuideCard, type RunDetail, type SiteSnapshot, type SnapshotAsset } from '../data/promptEngine'
 import type { BrandPromptRow, BrandRow, PromptTier } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
@@ -494,7 +494,7 @@ function ScanResult({ brand, snap, onRescan }: { brand: BrandRow; snap: SiteSnap
 
 type Palette = Array<{ hex: string; role: string }>
 type Preservation = 'preserve' | 'evolve' | 'reimagine'
-type Draft = { step: number; industry: string; style: string; secondary: string; preservation: Preservation; palette: Palette; direction: string; tier: PromptTier; count: number; notes: string }
+type Draft = { step: number; industry: string; style: string; secondary: string; preservation: Preservation; palette: Palette; direction: string; dials?: Dials; tier: PromptTier; count: number; notes: string }
 
 const draftKey = (brandId: string) => `nwp.writer.${brandId}`
 function readDraft(brandId: string): Partial<Draft> {
@@ -506,6 +506,47 @@ function readDraft(brandId: string): Partial<Draft> {
 }
 
 const directionIdeas = ['Lead with their real storefront photo', 'Feel like a neighborhood institution', 'Make booking the main action', 'Bold, modern and confident', 'Calm, premium and quiet', 'Warm and family run']
+
+const DIALS: Array<{ key: keyof Dials; label: string; less: string; more: string; levels: string[] }> = [
+  { key: 'creativity', label: 'Creativity', less: 'Polished and familiar', more: 'A bold, art-directed world', levels: ['Clean and conventional', 'A little extra polish', 'Normal: distinctive but safe', 'Strong concept, custom art', 'Go all in: an unforgettable world'] },
+  { key: 'abstraction', label: 'Abstraction', less: 'Literal and photographic', more: 'Surreal and illustrated', levels: ['Real photos, plain layouts', 'Mostly photos, light art', 'Normal: photos plus custom art', 'Illustrated and symbolic', 'Surreal, painterly, dreamlike'] },
+  { key: 'interactivity', label: 'Interactivity', less: 'Calm scrolling', more: 'Rich motion and play', levels: ['Simple scroll, no motion', 'Light hover effects', 'Normal: tasteful reveals', 'Scroll scenes and playful touches', 'Immersive, interactive moments'] },
+]
+
+/** Three sliders, 1 to 5, that start in the middle. They tell the writer how far to push. */
+function CreativeDials({ value, onChange }: { value: Dials; onChange: (d: Dials) => void }) {
+  return (
+    <section className="rounded-xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-base font-semibold">How far should it go?</h3>
+        <button type="button" onClick={() => onChange({ creativity: 3, abstraction: 3, interactivity: 3 })} className="text-xs text-action hover:underline">
+          Reset to normal
+        </button>
+      </div>
+      <p className="mb-3 text-sm text-ink-2">Every slider starts at normal. Slide left for less, right for more.</p>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {DIALS.map((d) => {
+          const v = value[d.key]
+          return (
+            <label key={d.key} className="block rounded-lg bg-app p-3">
+              <span className="flex items-baseline justify-between">
+                <span className="text-sm font-semibold">{d.label}</span>
+                <span className="text-xs tabular-nums text-ink-2">{v} of 5</span>
+              </span>
+              <input type="range" min={1} max={5} step={1} value={v} onChange={(e) => onChange({ ...value, [d.key]: Number(e.target.value) })} aria-valuetext={d.levels[v - 1]} className="mt-2 w-full accent-[#1A73E8]" />
+              <span className="flex justify-between text-[11px] text-ink-3">
+                <span>Less</span>
+                <span>Normal</span>
+                <span>More</span>
+              </span>
+              <span className={cn('mt-1.5 block text-[12.5px] font-medium', v === 3 ? 'text-ink-2' : 'text-action')}>{d.levels[v - 1]}</span>
+            </label>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
 
 /** A tiny picture of a site in the client's colors, drawn three ways for Keep, Evolve and Reimagine. */
 function BrandSketch({ kind, palette }: { kind: Preservation; palette: Palette }) {
@@ -609,6 +650,8 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
   const [preservation, setPreservation] = useState<Preservation>(draft.preservation ?? prefs.preservation ?? 'preserve')
   const [palette, setPalette] = useState<Palette>(draft.palette ?? prefs.palette ?? [])
   const [direction, setDirection] = useState(draft.direction ?? '')
+  const themes = (snap?.recommendation?.theme_ideas ?? []).filter((t) => t?.title && t?.idea).slice(0, 3)
+  const [dials, setDials] = useState<Dials>(draft.dials ?? { creativity: 3, abstraction: 3, interactivity: 3 })
   const [allStyles, setAllStyles] = useState(false)
   const [tier, setTier] = useState<PromptTier>(draft.tier ?? 'standard')
   const [count, setCount] = useState(draft.count ?? 2)
@@ -622,7 +665,7 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
   useEffect(() => {
     if (step < 0 || step > 3) return
     try {
-      localStorage.setItem(draftKey(brand.id), JSON.stringify({ step, industry, style, secondary, preservation, palette, direction, tier, count, notes } satisfies Draft))
+      localStorage.setItem(draftKey(brand.id), JSON.stringify({ step, industry, style, secondary, preservation, palette, direction, dials, tier, count, notes } satisfies Draft))
     } catch {
       /* storage full or blocked */
     }
@@ -668,11 +711,11 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
     try {
       const imagePaths: string[] = []
       for (const img of images) imagePaths.push(await uploadPromptImage(brand.workspace_id, brand.id, img.file))
-      const runId = await generateConcepts({ brandId: brand.id, brandName: brand.name, snapshotId: snap.id, tier, conceptCount: count, industry, style, secondaryStyle: secondary || null, palette, preservation, direction, notes, imagePaths, idempotencyKey: key.current })
+      const runId = await generateConcepts({ brandId: brand.id, brandName: brand.name, snapshotId: snap.id, tier, conceptCount: count, industry, style, secondaryStyle: secondary || null, palette, preservation, direction, dials, notes, imagePaths, idempotencyKey: key.current })
       key.current = crypto.randomUUID().replace(/-/g, '')
       // Next time, start again at the industry pick with the same choices, and empty notes.
       try {
-        localStorage.setItem(draftKey(brand.id), JSON.stringify({ step: 1, industry, style, secondary, preservation, palette, direction, tier, count, notes: '' } satisfies Draft))
+        localStorage.setItem(draftKey(brand.id), JSON.stringify({ step: 1, industry, style, secondary, preservation, palette, direction, dials, tier, count, notes: '' } satisfies Draft))
       } catch {
         /* ignore */
       }
@@ -805,7 +848,22 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
 
           <section className="rounded-xl border border-line bg-surface p-4">
             <h3 className="text-base font-semibold">Creative direction</h3>
-            <p className="mb-2 text-sm text-ink-2">Optional. The feeling you want. Tap an idea or say it in your own words.</p>
+            <p className="mb-3 text-sm text-ink-2">Optional. Pick a theme we spotted on their site, tap an idea, or say it in your own words.</p>
+            {themes.length > 0 && (
+              <div className="mb-3 grid gap-2 @2xl:grid-cols-3 sm:grid-cols-3">
+                {themes.map((t) => {
+                  const line = `${t.title}: ${t.idea}`
+                  const on = direction.includes(t.title)
+                  return (
+                    <button key={t.title} type="button" aria-pressed={on} onClick={() => setDirection((v) => (on ? v : `${line}${v ? ` ${v}` : ''}`).slice(0, 1500))} className={cn('rounded-lg border p-3 text-left transition-colors', on ? 'border-action bg-selected' : 'border-line bg-app hover:border-action')}>
+                      <span className="block text-[11px] font-medium text-action">Theme from their site</span>
+                      <span className="mt-0.5 block text-sm font-semibold">{t.title}</span>
+                      <span className="mt-1 block text-[12.5px] leading-snug text-ink-2">{t.idea}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
             <div className="mb-2 flex flex-wrap gap-1.5">
               {directionIdeas.map((d) => (
                 <button key={d} type="button" onClick={() => setDirection((v) => (v.includes(d) ? v : `${v ? `${v.trimEnd()} ` : ''}${d}.`).slice(0, 1500))} className="rounded-full border border-line bg-app px-3 py-1 text-[13px] hover:border-action hover:text-action">
@@ -815,6 +873,8 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
             </div>
             <VoiceTextarea value={direction} onChange={setDirection} maxLength={1500} rows={2} label="Creative direction" placeholder="Lead with their storefront. Feel like a neighborhood institution." />
           </section>
+
+          <CreativeDials value={dials} onChange={setDials} />
 
           <div className="flex justify-end">
             <Button onClick={() => setStep(2)} disabled={!industry || !style}>

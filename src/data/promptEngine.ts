@@ -52,7 +52,7 @@ export type Intelligence = {
   observed_colors?: Array<{ hex: string; count: number }>
   theme_color?: string | null
 }
-export type Recommendation = { industry: string; secondary_industry: string; style: string; secondary_style: string; palette: Array<{ hex: string; role: string; status: 'observed' | 'proposed'; reason: string }>; explanation_short: string; confidence: string; primary_cta: string; brand_constraints: string[] }
+export type Recommendation = { industry: string; secondary_industry: string; style: string; secondary_style: string; palette: Array<{ hex: string; role: string; status: 'observed' | 'proposed'; reason: string }>; explanation_short: string; confidence: string; primary_cta: string; brand_constraints: string[]; theme_ideas?: Array<{ title: string; idea: string }> }
 export type SnapshotStatus = 'scanning' | 'ready' | 'partial' | 'insufficient_data' | 'failed'
 export type SiteSnapshot = { id: string; brand_id: string; url: string | null; status: SnapshotStatus; stage: string; pages: Array<{ url: string; title: string; observed_at: string }>; assets: SnapshotAsset[]; intelligence: Intelligence | null; recommendation: Recommendation | null; error: string | null; created_at: string; updated_at: string }
 export type BrandFact = { id: string; field: string; value: string; created_at: string }
@@ -187,7 +187,7 @@ export async function startScan(brandId: string, brandName: string, websiteUrl: 
           observed_colors: [{ hex: '#1A3D5C', count: 14 }, { hex: '#C8A24A', count: 6 }],
           theme_color: '#1A3D5C',
         },
-        recommendation: { industry: 'jewelry', secondary_industry: '', style: 'quiet-luxury', secondary_style: '', palette: [{ hex: '#1A3D5C', role: 'primary', status: 'observed', reason: 'Used across the current site.' }, { hex: '#C8A24A', role: 'accent', status: 'observed', reason: 'Gold accent from the logo.' }, { hex: '#F7F3EC', role: 'canvas', status: 'proposed', reason: 'Warm light background for contrast.' }], explanation_short: 'A local jeweler with a navy and gold look. Quiet Luxury fits the product photos.', confidence: 'medium', primary_cta: 'Book a visit', brand_constraints: ['Keep the navy and gold logo as is.'] },
+        recommendation: { industry: 'jewelry', secondary_industry: '', style: 'quiet-luxury', secondary_style: '', palette: [{ hex: '#1A3D5C', role: 'primary', status: 'observed', reason: 'Used across the current site.' }, { hex: '#C8A24A', role: 'accent', status: 'observed', reason: 'Gold accent from the logo.' }, { hex: '#F7F3EC', role: 'canvas', status: 'proposed', reason: 'Warm light background for contrast.' }], explanation_short: 'A local jeweler with a navy and gold look. Quiet Luxury fits the product photos.', confidence: 'medium', primary_cta: 'Book a visit', brand_constraints: ['Keep the navy and gold logo as is.'], theme_ideas: [{ title: 'The Jeweler\'s Bench', idea: 'Macro shots of tools, loupes and gold filings on a worn walnut bench, lit like a museum case.' }, { title: 'Navy and Gold Heritage', idea: 'A 1950s downtown storefront revival with brass lettering, velvet trays and hand-inked ledgers.' }, { title: 'Light in the Stone', idea: 'Dark rooms where every section is lit by the sparkle of one gem, refracted across the page.' }] },
         updated_at: nowIso(),
       })
     }, 2200)
@@ -226,7 +226,8 @@ export async function addFact(workspaceId: string, brandId: string, field: strin
 
 /* ---------- Concepts ---------- */
 
-export type GenerateInput = { brandId: string; brandName: string; snapshotId: string; tier: PromptTier; conceptCount: number; industry: string; style: string; secondaryStyle: string | null; palette: Array<{ hex: string; role: string }>; preservation: 'preserve' | 'evolve' | 'reimagine'; direction: string; notes: string; imagePaths: string[]; idempotencyKey: string }
+export type Dials = { creativity: number; abstraction: number; interactivity: number }
+export type GenerateInput = { brandId: string; brandName: string; snapshotId: string; tier: PromptTier; conceptCount: number; industry: string; style: string; secondaryStyle: string | null; palette: Array<{ hex: string; role: string }>; preservation: 'preserve' | 'evolve' | 'reimagine'; direction: string; notes: string; imagePaths: string[]; dials?: Dials; idempotencyKey: string }
 
 export async function generateConcepts(input: GenerateInput): Promise<string> {
   if (!sb) {
