@@ -5,7 +5,7 @@ import { Button } from '../components/ui/Button'
 import { VoiceTextarea } from '../components/ui/Voice'
 import { getBrand, getStudioUrl, inspectUrl } from '../data/api'
 import { addDesignToPreview } from '../data/buildLink'
-import { listBuildNotes, listRuns, saveBuildNote, type BuildNote } from '../data/promptEngine'
+import { cleanSiteUrl, listBuildNotes, listRuns, saveBuildNote, type BuildNote } from '../data/promptEngine'
 import type { BrandPromptRow } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { DEMO_MODE } from '../lib/env'
@@ -156,10 +156,13 @@ function Rail({ c, note }: { c: Concept; note: BuildNote | null }) {
   }, [text])
 
   async function addLink() {
+    const url = cleanSiteUrl(link)
+    if (!url) return setLinkState({ busy: false, ok: false, msg: 'That is not a web address. Paste the live site link, like ivessence.com.' })
+    setLink(url)
     setLinkState({ busy: true, msg: null, ok: false })
     try {
-      await saveBuildNote({ prompt_id: c.main.id, workspace_id: c.main.workspace_id, brand_id: c.main.brand_id, notes: text, published_url: link.trim() || null })
-      const r = await addDesignToPreview(c.main.workspace_id, c.main.brand_id, c.label, link)
+      await saveBuildNote({ prompt_id: c.main.id, workspace_id: c.main.workspace_id, brand_id: c.main.brand_id, notes: text, published_url: url })
+      const r = await addDesignToPreview(c.main.workspace_id, c.main.brand_id, c.label, url)
       setLinkState({ busy: false, ok: r.ok, msg: r.ok ? (r.slot === 'already there' ? 'This link is already in the preview.' : `Added to the preview as ${r.slot}. Customers can compare it now.`) : r.reason })
     } catch (e) {
       setLinkState({ busy: false, ok: false, msg: e instanceof Error ? e.message : 'Could not add the link.' })

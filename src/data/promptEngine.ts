@@ -561,9 +561,25 @@ export async function listBuildNotes(brandId: string): Promise<BuildNote[]> {
   return (data ?? []) as BuildNote[]
 }
 
-export async function saveBuildNote(n: Omit<BuildNote, 'updated_at'>): Promise<void> {
+/** "ivessence.com" becomes "https://ivessence.com". Anything that is not a web address comes back null. */
+export function cleanSiteUrl(raw: string | null | undefined): string | null {
+  const t = (raw ?? '').trim()
+  if (!t) return null
+  try {
+    const u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`)
+    return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u.href : null
+  } catch {
+    return null
+  }
+}
+
+export async function saveBuildNote(raw: Omit<BuildNote, 'updated_at'>): Promise<void> {
+  // A half-typed link never blocks saving notes: we save a clean link, or keep the last good one.
+  const url = cleanSiteUrl(raw.published_url)
+  const { published_url: _typed, ...rest } = raw
+  const n = url || !raw.published_url?.trim() ? { ...rest, published_url: url } : rest
   if (!sb) {
-    demoNotes.set(n.prompt_id, { ...n, updated_at: nowIso() })
+    demoNotes.set(n.prompt_id, { published_url: demoNotes.get(n.prompt_id)?.published_url ?? null, ...n, updated_at: nowIso() })
     return
   }
   const { error } = await sb.from('prompt_build_notes').upsert({ ...n, updated_at: nowIso() })
