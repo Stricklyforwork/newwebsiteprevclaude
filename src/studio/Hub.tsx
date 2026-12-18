@@ -11,7 +11,7 @@ const icons: Partial<Record<Archetype, LucideIcon>> = {
   discount: Gift, button: MousePointerClick,
 }
 
-export type HubExtra = { id: string; label: string; icon: LucideIcon; render: (done: () => void) => ReactNode }
+export type HubExtra = { id: string; label: string; icon: LucideIcon; render: (done: () => void) => ReactNode; /** Unread count shown on the row and the button. */ badge?: number }
 
 type Props = {
   doc: StudioDoc
@@ -207,7 +207,7 @@ export function HubWidget({ doc, items: allItems, live, design, selected, lifted
                     })}
                     {shownExtras.map((e) => (
                       <li key={e.id}>
-                        <Row icon={e.icon} label={e.label} accent={accent} onClick={() => setView(e.id)} />
+                        <Row icon={e.icon} label={e.label} accent={accent} badge={e.badge} onClick={() => setView(e.id)} />
                       </li>
                     ))}
                   </ul>
@@ -235,18 +235,24 @@ export function HubWidget({ doc, items: allItems, live, design, selected, lifted
       >
         {hub.ring && hub.ring !== 'none' && <span aria-hidden className={cn('nwp-racetrack', hub.ring === 'fast' && 'nwp-racetrack-fast')} />}
         <SquareArrowRight size={16} /> {hub.label || 'Next step'}
+        {!showPanel && extras.some((e) => e.badge) && (
+          <span className="absolute -top-1.5 -right-1.5 grid min-w-5 place-items-center rounded-full bg-[#EA4335] px-1 text-[11px] leading-5 font-bold text-white" aria-label="New message">
+            {extras.reduce((n, e) => n + (e.badge ?? 0), 0)}
+          </span>
+        )}
       </button>
     </div>
   )
 }
 
-function Row({ icon: Icon, label, accent, onClick }: { icon: LucideIcon; label: string; accent: string; onClick: () => void }) {
+function Row({ icon: Icon, label, accent, onClick, badge }: { icon: LucideIcon; label: string; accent: string; onClick: () => void; badge?: number }) {
   return (
     <button onClick={onClick} className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-sm font-medium hover:bg-black/5">
       <span className="grid size-8 shrink-0 place-items-center rounded-full" style={{ background: `${accent}1A`, color: accent }}>
         <Icon size={16} />
       </span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
+      {!!badge && <span className="grid min-w-5 shrink-0 place-items-center rounded-full bg-[#EA4335] px-1 text-[11px] leading-5 font-bold text-white">{badge}</span>}
       <ChevronRight size={16} className="shrink-0 opacity-50" />
     </button>
   )

@@ -20,6 +20,7 @@ import { MenuItem, Popover } from '../components/ui/Popover'
 import { Tooltip } from '../components/ui/Tooltip'
 import { cn } from '../lib/cn'
 import { readPref, writePref } from '../lib/storage'
+import { useChat } from '../chat/ChatProvider'
 import { useWorkspace } from '../workspace/WorkspaceProvider'
 import { navSections, settingsItem, type NavItem } from './nav'
 
@@ -27,6 +28,8 @@ type Props = { collapsed: boolean; onToggle?: () => void; onNavigate?: () => voi
 
 export function Sidebar({ collapsed, onToggle, onNavigate }: Props) {
   const { isPlatformAdmin } = useWorkspace()
+  const { unread: chatUnread } = useChat()
+  const badges: Record<string, number> = { '/chat': chatUnread }
   const sections = navSections.filter((s) => !s.adminOnly || isPlatformAdmin)
   const [closedSections, setClosedSections] = useState<string[]>(() => readPref('closedSections', []))
 
@@ -102,7 +105,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: Props) {
                 <ul className="space-y-0.5">
                   {section.items.map((item) => (
                     <li key={item.path}>
-                      <NavRow item={item} collapsed={collapsed} onNavigate={onNavigate} />
+                      <NavRow item={item} collapsed={collapsed} onNavigate={onNavigate} badge={badges[item.path]} />
                     </li>
                   ))}
                 </ul>
@@ -136,10 +139,13 @@ function NavRow({ item, collapsed, onNavigate, badge }: { item: NavItem; collaps
           )
         }
       >
-        <Icon size={18} strokeWidth={1.9} className="shrink-0" aria-hidden />
+        <span className="relative shrink-0">
+          <Icon size={18} strokeWidth={1.9} aria-hidden />
+          {collapsed && !!badge && <span className="absolute -top-1 -right-1 size-2.5 rounded-full border-2 border-[#F0F4F9] bg-red" />}
+        </span>
         {!collapsed && <span className="truncate">{item.label}</span>}
         {!collapsed && !!badge && (
-          <span className="ml-auto rounded-full bg-red px-1.5 text-[11px] leading-[18px] font-semibold text-white">{badge}</span>
+          <span className="ml-auto rounded-full bg-red px-1.5 text-[11px] leading-[18px] font-semibold text-white" aria-label={`${badge} unread`}>{badge}</span>
         )}
       </NavLink>
     </Tooltip>

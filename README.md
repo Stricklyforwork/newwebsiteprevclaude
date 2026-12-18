@@ -4,6 +4,15 @@ A website presentation and sales platform for agencies. Paste a client's website
 
 ## What is in this build
 
+### Live chat
+
+- Chat in the left menu: every customer conversation from every preview link, across all brands, with an unread count. Each brand page has a Chat tab with only that brand's chats.
+- Available for chat switch. Customers see the Chat button (top bar, Next Step widget, or a floating button) only while someone on the team is switched on and has the app open. Closing the app takes you offline within about 3 minutes.
+- Customers chat without signing in and see only their own conversation (`chat_status`, `chat_send`, `chat_thread`, keyed by the share link and a random id in their browser). Replies show within a few seconds.
+- Platform admins can switch the inbox to All agencies and read every chat, read-only.
+- A Chat component placed in the Studio becomes the real chat on shared links. Messages left while nobody is online still trigger the email alert.
+- Tables `chat_conversations`, `chat_messages`, `chat_agents`. `handler` and the `ai` and `responder` sender kinds are reserved for an AI fallback and Remote Roster on-call people.
+
 ### Phase 7
 
 - Next Step widget: one floating button on every preview (on by default) with a main action (approve, open a link, or open a component) and any components placed in it. Each component lives in the widget, on the page, or both.

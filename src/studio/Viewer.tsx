@@ -1,5 +1,6 @@
-import { Check, Columns2, Home, Layers, MessageSquarePlus, MessageSquareText, MousePointer2, X } from 'lucide-react'
+import { Check, Columns2, Home, Layers, MessageCircle, MessageSquarePlus, MessageSquareText, MousePointer2, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
+import { LiveChatPanel, useLiveChat } from '../chat/LiveChat'
 import { DEMO_MODE } from '../lib/env'
 import { cn } from '../lib/cn'
 import { normalizeUrl } from '../lib/url'
@@ -286,6 +287,18 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
     else if (ctaAction === 'url' && header?.content.url) window.open(header.content.url, '_blank', 'noopener')
     else if (ctaAction === 'open' && header?.content.targetId) setHubOpen((h) => ({ id: header.content.targetId!, n: h.n + 1 }))
   }
+  // Live chat on a shared link, shown only while someone on the team is available
+  // (or the customer already has a chat). It sits in the top bar when there is one,
+  // otherwise in the Next Step widget, otherwise as a floating button.
+  // A Chat component placed in the Studio already covers it, so skip it then.
+  const live = useLiveChat()
+  const placedChat = doc.components.some((c) => c.enabled && c.archetype === 'chat')
+  const chatOption = !!live && live.visible && !placedChat
+  const chatLabel = live?.status.available ? 'Chat with us now' : 'Your chat'
+  const chatInBar = chatOption && topBar && !vertical
+  const chatInHub = chatOption && !chatInBar && doc.hub.enabled
+  const chatFloating = chatOption && !chatInBar && (!doc.hub.enabled || screen === 'landing') && mode !== 'comment'
+
   const barEl = topBar && (
     vertical && screen === 'site' ? (
       <div className="z-[70] flex w-14 shrink-0 flex-col items-center gap-2 bg-[#202124] px-1.5 py-3 text-white">
@@ -312,6 +325,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
               {cta}
             </button>
           )}
+          {chatInBar && <ChatPill accent={doc.theme.accent} label={chatLabel} />}
           {bar.comments && (
             <button
               onClick={() => { if (tab === 'comment') { setMode('browse') } else { setScreen('site'); setMode('comment'); setDraft(null) } }}
@@ -329,6 +343,9 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
   )
 
   const extras = [
+    ...(chatInHub && live
+      ? [{ id: 'chat', label: chatLabel, icon: MessageCircle, badge: live.status.unread, render: () => <LiveChatPanel chat={live} accent={doc.theme.accent} /> }]
+      : []),
     ...(hasBar && inWidget
       ? [
           {
@@ -385,6 +402,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       <div className={cn('flex h-full', screen === 'site' && vertical ? (bar.position === 'right' ? 'flex-row-reverse' : 'flex-row') : bar.position === 'bottom' && screen === 'site' ? 'flex-col-reverse' : 'flex-col')}>
       {barEl}
       <div className="relative min-h-0 min-w-0 flex-1">
+      {chatFloating && <FloatingChat accent={doc.theme.accent} label={chatLabel} />}
       {doc.landing.enabled && (
         <div className={cn('h-full', screen !== 'landing' && 'hidden')}>
           <Landing
@@ -638,3 +656,63 @@ export function CommentForm({ initial, onSend }: { initial: Who; onSend: (who: W
   )
 }
 
+
+/** Chat button for previews with the Next Step widget turned off. */
+function FloatingChat({ accent, label }: { accent: string; label: string }) {
+  const live = useLiveChat()
+  const [open, setOpen] = useState(false)
+  if (!live) return null
+  return (
+    <div className="absolute right-4 bottom-4 z-[66]">
+      {open && (
+        <div role="dialog" aria-label={label} className="nwp-anim-pop absolute right-0 bottom-[calc(100%+10px)] w-[min(340px,calc(100vw-32px))] rounded-[18px] border border-black/10 bg-white p-3 text-[#202124] shadow-[0_24px_56px_-16px_rgb(16_24_40/.38)]">
+          <div className="mb-2 flex items-center justify-between px-1">
+            <span className="text-sm font-semibold">{label}</span>
+            <button onClick={() => setOpen(false)} aria-label="Close chat" className="grid size-7 place-items-center rounded-full hover:bg-black/5">
+              <X size={16} />
+            </button>
+          </div>
+          <LiveChatPanel chat={live} accent={accent} />
+        </div>
+      )}
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="relative flex items-center gap-2 rounded-full px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.25)] transition-transform hover:scale-[1.03]" style={{ background: accent }}>
+        <MessageCircle size={18} /> Chat
+        {live.status.available && <span className="size-2 rounded-full bg-[#34A853] ring-2 ring-white" aria-label="Online" />}
+        {live.status.unread > 0 && <span className="absolute -top-1.5 -right-1.5 grid min-w-5 place-items-center rounded-full bg-[#EA4335] px-1 text-[11px] leading-5 font-bold text-white">{live.status.unread}</span>}
+      </button>
+    </div>
+  )
+}
+
+/** Chat button in the customer's top bar, with the chat opening under it. */
+function ChatPill({ accent, label }: { accent: string; label: string }) {
+  const live = useLiveChat()
+  const [open, setOpen] = useState(false)
+  if (!live) return null
+  return (
+    <div className="relative shrink-0">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className={cn('relative flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-bold whitespace-nowrap', open ? 'bg-white text-[#202124]' : 'bg-white/12 text-white hover:bg-white/20')}
+        title={label}
+      >
+        <MessageCircle size={14} strokeWidth={2.4} className="shrink-0" />
+        <span className="hidden @2xl:inline">Chat</span>
+        {live.status.available && <span className="size-2 rounded-full bg-[#34A853]" aria-label="Online" />}
+        {live.status.unread > 0 && <span className="absolute -top-1.5 -right-1.5 grid min-w-[18px] place-items-center rounded-full bg-[#EA4335] px-1 text-[10px] leading-[18px] font-bold text-white">{live.status.unread}</span>}
+      </button>
+      {open && (
+        <div role="dialog" aria-label={label} className="nwp-anim-pop fixed top-14 right-2 left-2 rounded-[18px] border border-black/10 bg-white p-3 text-[#202124] shadow-[0_24px_56px_-16px_rgb(16_24_40/.45)] sm:absolute sm:top-[calc(100%+10px)] sm:right-0 sm:left-auto sm:w-[340px]">
+          <div className="mb-2 flex items-center justify-between px-1">
+            <span className="text-sm font-semibold">{label}</span>
+            <button onClick={() => setOpen(false)} aria-label="Close chat" className="grid size-7 place-items-center rounded-full hover:bg-black/5">
+              <X size={16} />
+            </button>
+          </div>
+          <LiveChatPanel chat={live} accent={accent} />
+        </div>
+      )}
+    </div>
+  )
+}

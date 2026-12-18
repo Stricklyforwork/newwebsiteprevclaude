@@ -1,5 +1,6 @@
 import { Check, ChevronLeft, Copy, FileText, Gift, MessageCircle, Phone, Play, Send, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { LiveChatPanel, useLiveChat } from '../../chat/LiveChat'
 import { cn } from '../../lib/cn'
 import { videoSource, type PopupStyle, type StudioComponent, type Theme } from '../model'
 
@@ -906,7 +907,49 @@ function ApprovalW({ c, L, rt }: P) {
   )
 }
 
-function ChatW({ c, L, rt }: P) {
+function ChatW(props: P) {
+  const live = useLiveChat()
+  // On a customer's shared link the Chat component is a real chat with the agency.
+  return live && props.rt.live ? <LiveChatW {...props} /> : <DemoChatW {...props} />
+}
+
+function LiveChatW({ c, L, rt }: P) {
+  const live = useLiveChat()!
+  const [open, setOpen] = useState(!!rt.embedded)
+  const { send } = useSend(rt)
+  if (!open)
+    return (
+      <button onClick={() => setOpen(true)} className="relative flex items-center gap-2 px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(0_0_0/0.2)]" style={{ background: L.accent, borderRadius: 999, fontFamily: L.font }}>
+        <MessageCircle size={18} /> {c.content.buttonText || 'Chat'}
+        {live.status.available && <span className="size-2 rounded-full bg-[#34A853] ring-2 ring-white" aria-label="Online" />}
+        {live.status.unread > 0 && <span className="absolute -top-1.5 -right-1.5 grid min-w-5 place-items-center rounded-full bg-[#EA4335] px-1 text-[11px] leading-5 font-bold text-white">{live.status.unread}</span>}
+      </button>
+    )
+  return (
+    <div className={rt.embedded ? 'w-full' : 'w-80 overflow-hidden shadow-[0_12px_40px_rgb(0_0_0/0.25)]'} style={{ background: '#FFFFFF', color: '#202124', borderRadius: Math.min(L.radius, 16), fontFamily: L.font, border: rt.embedded ? undefined : `1px solid ${L.line}` }}>
+      {!rt.embedded && (
+        <div className="flex items-center justify-between px-4 py-3" style={{ background: L.accent, color: L.onAccent }}>
+          <span className="font-semibold">{c.content.heading || 'Chat'}</span>
+          <button onClick={() => setOpen(false)} aria-label="Close chat">
+            <X size={18} />
+          </button>
+        </div>
+      )}
+      <div className={rt.embedded ? '' : 'p-3'}>
+        <LiveChatPanel
+          chat={live}
+          accent={L.accent === '#FFFFFF' ? L.onAccent : L.accent}
+          greeting={c.content.greeting}
+          // Messages left while nobody is online also go to the agency's email alerts, as before.
+          onOfflineMessage={(text, w) => void send('chat', { message: text, ...(w.email ? { email: w.email } : {}) }, w.email ? { email: w.email, ...(w.name ? { name: w.name } : {}) } : undefined)}
+        />
+      </div>
+    </div>
+  )
+}
+
+/** In the Studio and Preview as customer: a stand-in that shows how the chat looks. */
+function DemoChatW({ c, L, rt }: P) {
   const [open, setOpen] = useState(!!rt.embedded)
   const [msgs, setMsgs] = useState<Array<{ me: boolean; text: string }>>([{ me: false, text: c.content.greeting || 'Hi! How can we help?' }])
   const [draft, setDraft] = useState('')
