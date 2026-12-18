@@ -1,11 +1,11 @@
-import { AlertTriangle, Check, ExternalLink, Hammer, KeyRound, Loader2, PenLine, RotateCcw } from 'lucide-react'
+import { AlertTriangle, Check, ExternalLink, Hammer, KeyRound, Loader2, PenLine, RotateCcw, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BuildButton, BuildRequests } from '../components/BuildRequests'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { getStudioUrl } from '../data/api'
-import { COVERAGE_LABEL, TIER_INFO, continueConcept, creditSettings, listRuns, myCredits, retryConcept, type ConceptRow, type CreditSettings, type CreditState, type RunDetail } from '../data/promptEngine'
+import { COVERAGE_LABEL, TIER_INFO, continueConcept, creditSettings, listRuns, myCredits, renameConcept, retryConcept, type ConceptRow, type CreditSettings, type CreditState, type RunDetail } from '../data/promptEngine'
 import type { BrandPromptRow, BrandRow } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { timeAgo } from '../lib/time'
@@ -40,6 +40,84 @@ export function openStudio(studioUrl: string, besidePanel: boolean) {
   const left = 440
   const w = Math.max(800, window.screen.availWidth - left)
   window.open(studioUrl, 'nwp-ai-studio', `popup,width=${w},height=${window.screen.availHeight},left=${left},top=0,noopener`)
+}
+
+/** A concept's name with a Rename button. Saving updates the concept and its prompt together. */
+function ConceptName({ name, conceptId, promptId, className, onRenamed }: { name: string; conceptId?: string | null; promptId?: string | null; className?: string; onRenamed?: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState(name)
+  const [shown, setShown] = useState(name)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => setShown(name), [name])
+  const canRename = Boolean(conceptId || promptId)
+
+  async function save() {
+    const next = value.replace(/\s+/g, ' ').trim()
+    if (!next) return setError('Give the concept a name')
+    if (next === shown) return setEditing(false)
+    setSaving(true)
+    setError(null)
+    try {
+      setShown(await renameConcept({ conceptId, promptId }, next))
+      setEditing(false)
+      onRenamed?.()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not rename it.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!editing)
+    return (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className={cn('truncate', className)}>{shown}</span>
+        {canRename && (
+          <button
+            type="button"
+            onClick={() => {
+              setValue(shown)
+              setError(null)
+              setEditing(true)
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-ink-2 hover:bg-hover hover:text-action"
+            aria-label={`Rename ${shown}`}
+          >
+            <PenLine size={13} /> Rename
+          </button>
+        )}
+      </span>
+    )
+  return (
+    <span className="block">
+      <form
+        className="flex min-w-0 items-center gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save()
+        }}
+      >
+        <input
+          autoFocus
+          value={value}
+          maxLength={80}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && setEditing(false)}
+          aria-label="Concept name"
+          placeholder="Name this concept"
+          className="h-8 min-w-0 flex-1 rounded-md border border-action bg-surface px-2 text-sm font-semibold outline-none ring-2 ring-action/20"
+        />
+        <Button size="sm" type="submit" disabled={saving}>
+          {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save
+        </Button>
+        <button type="button" onClick={() => setEditing(false)} className="grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:bg-hover" aria-label="Cancel rename">
+          <X size={15} />
+        </button>
+      </form>
+      {error && <span className="mt-1 block text-xs text-red-ink">{error}</span>}
+    </span>
+  )
 }
 
 /** Prompt generated, website built and website verified are three different things. Only the first is ours to claim. */
@@ -328,8 +406,18 @@ export function PromptReader({ runs, compact, brand, onChange, variant: wanted }
           )}
         </Card>
       ) : cur.c && cur.c.status !== 'complete' ? (
-        <Card className="flex items-center gap-3 px-4 py-3 text-sm">
-          <Loader2 size={18} className="animate-spin text-action" /> {cur.c.status === 'validating' ? 'Checking quality and length' : 'Writing this concept'}
+        <Card className="space-y-2 px-4 py-3 text-sm">
+          {!compact && (
+            <div className="flex items-center gap-3">
+              <ConceptDot v={cur.v} />
+              <span className="min-w-0 flex-1">
+                <ConceptName key={cur.c.id} name={cur.c.label} conceptId={cur.c.id} className="text-base font-semibold" onRenamed={onChange} />
+              </span>
+            </div>
+          )}
+          <p className="flex items-center gap-3">
+            <Loader2 size={18} className="animate-spin text-action" /> {cur.c.status === 'validating' ? 'Checking quality and length' : 'Writing this concept'}. You can rename it now. Your name is kept when it is ready.
+          </p>
         </Card>
       ) : p ? (
         <>
@@ -337,7 +425,7 @@ export function PromptReader({ runs, compact, brand, onChange, variant: wanted }
             <div className="flex flex-wrap items-center gap-3 border-b border-line bg-[#F8FAFF] px-4 py-3">
               <ConceptDot v={cur.v} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-base font-semibold">{p.title}</span>
+                {compact ? <span className="block truncate text-base font-semibold">{p.title}</span> : <ConceptName key={p.id} name={p.title} conceptId={cur.c?.id} promptId={p.id} className="text-base font-semibold" onRenamed={onChange} />}
                 <span className="block text-xs text-ink-2">
                   {(p.char_count ?? [...p.body].length).toLocaleString()} of 50,000 characters. {tierName(run.run.tier)} depth.
                 </span>

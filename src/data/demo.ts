@@ -86,7 +86,7 @@ export const demoContacts: ContactRow[] = [
 function response(id: string, previewId: string, kind: ResponseRow['kind'], h: number, extra: Partial<ResponseRow> = {}): ResponseRow {
   return {
     id, workspace_id: 'ws-1', preview_id: previewId, kind, component_id: null, component_name: null, visitor_id: 'v-1',
-    visitor_name: null, visitor_email: null, data: {}, status: 'new', created_at: ago(h), ...extra,
+    visitor_name: null, visitor_email: null, data: {}, status: 'new', created_at: ago(h), seen_at: kind === 'view' || extra.status === 'resolved' || h > 24 ? ago(h) : null, ...extra,
   }
 }
 

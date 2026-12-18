@@ -1,4 +1,5 @@
 import { Check, CheckCheck, Eye, FileSignature, FormInput, Gift, Image, type LucideIcon, Mail, MessageCircle, MessageSquareText, Package, PencilLine, Calculator, RotateCcw, Trash2 } from 'lucide-react'
+import { cn } from '../lib/cn'
 import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { deleteResponse, feedbackImageUrls, replyToResponse, setResponseStatus, type ResponseWithPreview } from '../data/api'
@@ -160,7 +161,7 @@ function ReplyBox({ r, onSaved }: { r: ResponseWithPreview; onSaved: () => void 
 }
 
 /** Customer responses with resolve, reopen, reply and delete. */
-export function ResponseList({ items, onChanged, showPreview }: { items: ResponseWithPreview[]; onChanged: () => void; showPreview?: boolean }) {
+export function ResponseList({ items, onChanged, showPreview, fresh }: { items: ResponseWithPreview[]; onChanged: () => void; showPreview?: boolean; fresh?: Set<string> }) {
   async function act(fn: () => Promise<void>) {
     await fn().catch(() => {})
     onChanged()
@@ -171,12 +172,13 @@ export function ResponseList({ items, onChanged, showPreview }: { items: Respons
         const k = kindInfo[r.kind]
         const done = r.status === 'resolved'
         return (
-          <li key={r.id} className="flex gap-3 px-5 py-4">
+          <li key={r.id} className={cn('flex gap-3 px-5 py-4', fresh?.has(r.id) && 'bg-[#F8FAFF]')}>
             <div className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full" style={{ backgroundColor: `${k.color}1A`, color: k.color }}>
               <k.icon size={17} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                {fresh?.has(r.id) && <span className="rounded-full bg-[#EA4335] px-2 py-0.5 text-[11px] font-bold text-white">New</span>}
                 <span className="text-sm font-semibold text-ink">{r.visitor_name || r.visitor_email || 'Visitor'}</span>
                 <span className="rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ backgroundColor: `${k.color}1A`, color: k.color }}>{k.label}</span>
                 {done && (

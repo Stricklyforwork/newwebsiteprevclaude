@@ -155,6 +155,8 @@ export type ResponseRow = {
   reply?: string | null
   replied_at?: string | null
   replied_by?: string | null
+  seen_at?: string | null
+  from_team?: boolean
   created_at: string
 }
 

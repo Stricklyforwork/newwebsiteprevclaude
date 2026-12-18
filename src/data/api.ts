@@ -527,6 +527,18 @@ export async function setResponseStatus(id: string, status: ResponseRow['status'
   fail(error)
 }
 
+/** Marks feedback as looked at, so it no longer counts toward the unread badge. */
+export async function markResponsesSeen(ids: string[]) {
+  if (!ids.length) return
+  const at = new Date().toISOString()
+  if (!supabase) {
+    for (const r of demo.responses) if (ids.includes(r.id) && !r.seen_at) r.seen_at = at
+    return
+  }
+  const { error } = await supabase.from('preview_responses').update({ seen_at: at }).in('id', ids).is('seen_at', null)
+  fail(error)
+}
+
 /** Saves the team's reply. The customer sees it under "Your comments" on their link. */
 export async function replyToResponse(id: string, reply: string) {
   const text = reply.trim().slice(0, 2000) || null
