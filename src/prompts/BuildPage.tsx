@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { VoiceTextarea } from '../components/ui/Voice'
 import { getBrand, getStudioUrl, inspectUrl } from '../data/api'
-import { addDesignToPreview } from '../data/buildLink'
+import { addDesignToPreview, findBuiltSite, listBuildTargets } from '../data/buildLink'
 import { cleanSiteUrl, listBuildNotes, listRuns, saveBuildNote, type BuildNote } from '../data/promptEngine'
 import type { BrandPromptRow } from '../lib/database.types'
 import { cn } from '../lib/cn'
@@ -136,7 +136,11 @@ function Rail({ c, note }: { c: Concept; note: BuildNote | null }) {
   const [text, setText] = useState(note?.notes ?? '')
   const [link, setLink] = useState(note?.published_url ?? '')
   const [saved, setSaved] = useState<'idle' | 'saving' | 'saved'>('idle')
-  const [linkState, setLinkState] = useState<{ busy: boolean; msg: string | null; ok: boolean }>({ busy: false, msg: null, ok: false })
+  const [linkState, setLinkState] = useState<{ busy: boolean; msg: string | null; ok: boolean; previewId?: string }>({ busy: false, msg: null, ok: false })
+  const targets = useAsync(() => listBuildTargets(c.main.workspace_id, c.main.brand_id), [c.main.brand_id, linkState.previewId])
+  const placed = useAsync(() => findBuiltSite(c.main.workspace_id, c.main.brand_id, c.main.id, note?.published_url ?? null), [c.main.id, linkState.previewId])
+  const [target, setTarget] = useState<string>('')
+  const chosen = target || targets.data?.[0]?.previewId || 'new'
   const first = useRef(true)
 
   // Notes save a moment after you stop typing.
@@ -162,8 +166,12 @@ function Rail({ c, note }: { c: Concept; note: BuildNote | null }) {
     setLinkState({ busy: true, msg: null, ok: false })
     try {
       await saveBuildNote({ prompt_id: c.main.id, workspace_id: c.main.workspace_id, brand_id: c.main.brand_id, notes: text, published_url: url })
-      const r = await addDesignToPreview(c.main.workspace_id, c.main.brand_id, c.label, url)
-      setLinkState({ busy: false, ok: r.ok, msg: r.ok ? (r.slot === 'already there' ? 'This link is already in the preview.' : `Added to the preview as ${r.slot}. Customers can compare it now.`) : r.reason })
+      const r = await addDesignToPreview(c.main.workspace_id, c.main.brand_id, c.label, url, chosen, c.main.id)
+      setLinkState(
+        r.ok
+          ? { busy: false, ok: true, previewId: r.previewId, msg: r.slot === 'already there' ? `This site is already in ${r.projectName}.` : r.slot === 'its main design' ? `Started a new project, ${r.projectName}, with this site as its main design.` : `Added to ${r.projectName} as ${r.slot}. Customers can compare it on the share link.` }
+          : { busy: false, ok: false, msg: r.reason },
+      )
     } catch (e) {
       setLinkState({ busy: false, ok: false, msg: e instanceof Error ? e.message : 'Could not add the link.' })
     }
@@ -185,11 +193,17 @@ function Rail({ c, note }: { c: Concept; note: BuildNote | null }) {
 
       <section className="rounded-lg border border-line bg-app p-3">
         <p className="flex items-center gap-2 text-sm font-semibold">
-          <Link2 size={15} /> Published site
+          <Link2 size={15} /> Add to a project
         </p>
-        <p className="mt-0.5 text-xs text-ink-2">When the site is live, paste its link. We add it to the brand's preview so customers can compare it.</p>
-        <div className="mt-2 flex gap-1.5">
-          <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://their-new-site.com" aria-label="Published site link" className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 text-sm focus:border-action focus:outline-none" />
+        <p className="mt-0.5 text-xs text-ink-2">When the site is live, paste its link and pick a project. It shows up there as a design customers can open and compare.</p>
+        <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://their-new-site.com" aria-label="Published site link" className="mt-2 h-9 w-full rounded-lg border border-line bg-surface px-2.5 text-sm focus:border-action focus:outline-none" />
+        <div className="mt-1.5 flex gap-1.5">
+          <select value={chosen} onChange={(e) => setTarget(e.target.value)} aria-label="Project" className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 text-sm focus:border-action focus:outline-none">
+            {(targets.data ?? []).map((t) => (
+              <option key={t.previewId} value={t.previewId}>{t.name}</option>
+            ))}
+            <option value="new">New project</option>
+          </select>
           <Button size="sm" onClick={addLink} disabled={!link.trim() || linkState.busy}>
             {linkState.busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Add
           </Button>
@@ -197,6 +211,14 @@ function Rail({ c, note }: { c: Concept; note: BuildNote | null }) {
         {linkState.msg && (
           <p className={cn('mt-2 flex items-start gap-1.5 text-xs', linkState.ok ? 'text-[#137333]' : 'text-red-ink')}>
             {linkState.ok ? <Check size={13} className="mt-0.5 shrink-0" /> : <AlertTriangle size={13} className="mt-0.5 shrink-0" />} {linkState.msg}
+          </p>
+        )}
+              {(linkState.previewId || placed.data) && (
+          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            {!linkState.msg && placed.data && <span className="text-ink-2">In {placed.data.projectName} as {placed.data.slot}.</span>}
+            <Link to={`/studio/${linkState.previewId ?? placed.data?.previewId}`} className="inline-flex items-center gap-1 font-semibold text-action hover:underline">
+              <ExternalLink size={12} /> Open in Studio
+            </Link>
           </p>
         )}
       </section>
