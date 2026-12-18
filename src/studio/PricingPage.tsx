@@ -177,7 +177,7 @@ export function PricingPage({
       {/* Packages */}
       {packages.length > 1 && (
         <Accordion title="Pick your package" sub="Change it any time before you accept." open={open === 'pkg'} onToggle={() => toggle('pkg')} badge={<span className="rounded-full bg-[#E6F4EA] px-2 py-0.5 text-[11px] font-bold text-[#137333]">{packages.find((p) => p.id === pkg)?.name ?? 'Pick one'}</span>}>
-          <div className={cn('grid gap-2', packages.length >= 3 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2')}>
+          <div className={cn('grid gap-2', packages.length >= 3 ? 'grid-cols-2 @xl:grid-cols-3' : 'grid-cols-2')}>
             {packages.map((p: PricePackage) => {
               const on = p.id === pkg
               return (
@@ -245,7 +245,7 @@ export function PricingPage({
             </span>
           }
         >
-          <div className="grid gap-4 text-sm sm:grid-cols-2">
+          <div className="grid gap-4 text-sm @xl:grid-cols-2">
             <div>
               <p className="text-xs font-bold tracking-wider text-[#B3261E] uppercase">On your own</p>
               <ul className="mt-2 space-y-1">
@@ -304,7 +304,7 @@ export function PricingPage({
         }
       >
         <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 @xl:grid-cols-2">
             <input required value={name} onChange={(e) => onName(e.target.value)} placeholder="Your full name" aria-label="Your full name" className={field} />
             <input required type="email" value={email} onChange={(e) => onEmail(e.target.value)} placeholder="Email" aria-label="Email" className={field} />
           </div>

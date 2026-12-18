@@ -259,15 +259,16 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
         {pickBtn}
       </div>
     ) : (
-      <div className="z-[70] grid min-h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 bg-[#202124] px-3 py-1.5 text-white">
+      <div className="@container z-[70] shrink-0 bg-[#202124] text-white">
+      <div className="grid min-h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 @3xl:grid-cols-[1fr_auto_1fr] @3xl:gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
           {logo}
-          <div className="hidden min-w-0 leading-tight sm:block">
+          <div className="hidden min-w-0 leading-tight @3xl:block">
             <div className="truncate text-[13px] font-semibold">{sender}</div>
             <div className="truncate text-[11px] text-white/60">For {brandName}{place ? ` · ${place}` : ''}</div>
           </div>
         </div>
-        {tabs(false)}
+        <div className="flex min-w-0 justify-center">{tabs(false)}</div>
         <div className="flex min-w-0 items-center justify-end gap-1.5">
           {screen === 'site' && pickBtn}
           {cta && (
@@ -282,10 +283,11 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
               className={cn('flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-bold whitespace-nowrap', tab === 'comment' ? 'bg-white text-[#202124]' : 'bg-[#FF6D01] text-white hover:brightness-110')}
               title="Comment on the screen"
             >
-              <MessageSquarePlus size={14} strokeWidth={2.4} className="shrink-0" /> <span className="hidden sm:inline">{tab === 'comment' ? 'Done' : 'Comment'}</span>
+              <MessageSquarePlus size={14} strokeWidth={2.4} className="shrink-0" /> <span className="hidden @2xl:inline">{tab === 'comment' ? 'Done' : 'Comment'}</span>
             </button>
           )}
         </div>
+      </div>
       </div>
     )
   )
