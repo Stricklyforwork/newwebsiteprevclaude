@@ -352,3 +352,44 @@ export async function hashOf(value: unknown) {
   const buf = await crypto.subtle.digest('SHA-256', data)
   return [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, 32)
 }
+
+// ---------- JSON replies ----------
+
+/** Pulls one JSON object out of a model reply. Code fences and text around it are ignored. */
+export function parseJsonLoose(raw: string): unknown {
+  const t = raw.replace(/^\s*```[a-z]*\s*/i, '').replace(/\s*```\s*$/, '')
+  try {
+    return JSON.parse(t)
+  } catch {
+    const a = t.indexOf('{')
+    const b = t.lastIndexOf('}')
+    if (a < 0 || b <= a) throw new Error('The writer did not return JSON.')
+    return JSON.parse(t.slice(a, b + 1))
+  }
+}
+
+type Schema = { type?: string; properties?: Record<string, Schema>; items?: Schema; enum?: unknown[]; required?: string[] }
+
+/** Makes a value fit a JSON schema: fills missing fields, drops unknown ones, fixes types and enums. Never invents content. */
+export function conform(schema: Schema, value: unknown): unknown {
+  if (schema.enum) return schema.enum.includes(value) ? value : schema.enum.includes('') ? '' : schema.enum.includes('unknown') ? 'unknown' : schema.enum[0]
+  switch (schema.type) {
+    case 'object': {
+      const src = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+      const out: Record<string, unknown> = {}
+      for (const [k, s] of Object.entries(schema.properties ?? {})) out[k] = conform(s, src[k])
+      return out
+    }
+    case 'array':
+      return Array.isArray(value) ? value.map((v) => conform(schema.items ?? {}, v)) : []
+    case 'string':
+      return typeof value === 'string' ? value : value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+    case 'boolean':
+      return value === true || value === 'true'
+    case 'number':
+    case 'integer':
+      return Number.isFinite(Number(value)) ? Number(value) : 0
+    default:
+      return value ?? null
+  }
+}

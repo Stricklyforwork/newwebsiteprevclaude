@@ -1,7 +1,7 @@
 // Run with: node --test tests/
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyEdits, checkPrompt, claudeCost, conceptDifferences, countChars, creditCost, findAssets, findLeaks, imageSize, isPrivateHost, missingPages, pickInnerLinks, safeUrl, svgIsSafe, tidyPrompt, topColors, untrusted, withinCap } from '../supabase/functions/write-prompts/rules.ts'
+import { applyEdits, checkPrompt, claudeCost, conceptDifferences, countChars, creditCost, findAssets, findLeaks, imageSize, isPrivateHost, missingPages, pickInnerLinks, safeUrl, svgIsSafe, tidyPrompt, topColors, untrusted, withinCap, parseJsonLoose, conform } from '../supabase/functions/write-prompts/rules.ts'
 
 const tierCredits = { standard: 1, advanced: 2, premium: 5 }
 
@@ -139,4 +139,13 @@ test('checkPrompt flags budget, cap and leaks', () => {
 test('costs: known model priced, unknown stays null', () => {
   assert.equal(claudeCost('claude-opus-5-5', 1_000_000, 100_000).usd, 6)
   assert.equal(claudeCost('claude-opus-5', 1000, 1000).usd, null)
+})
+
+test('loose JSON parsing and schema fitting', () => {
+  assert.deepEqual(parseJsonLoose('```json\n{"a":1}\n```'), { a: 1 })
+  assert.deepEqual(parseJsonLoose('Here you go: {"a":{"b":2}} thanks'), { a: { b: 2 } })
+  assert.throws(() => parseJsonLoose('no json here'))
+  const schema = { type: 'object', properties: { name: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, kind: { type: 'string', enum: ['', 'a', 'b'] }, status: { type: 'string', enum: ['ok', 'unknown'] }, ok: { type: 'boolean' }, inner: { type: 'object', properties: { n: { type: 'number' } } } } }
+  const out = conform(schema, { name: 5, tags: 'x', kind: 'zzz', status: 'weird', extra: 'drop me' }) as Record<string, unknown>
+  assert.deepEqual(out, { name: '5', tags: [], kind: '', status: 'unknown', ok: false, inner: { n: 0 } })
 })
