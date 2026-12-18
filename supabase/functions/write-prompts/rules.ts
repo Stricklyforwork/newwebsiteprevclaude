@@ -430,3 +430,20 @@ export function cleanChatEmbed(raw: string | null | undefined): string | null {
   }
   return out.join('\n')
 }
+
+/** Social and link-in-bio pages we cannot read: they sit behind logins and their terms forbid scraping. Returns the platform name. */
+export function socialPlatform(raw: string | null | undefined): string | null {
+  const s = String(raw ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\.|^m\.|^web\./, '')
+  const host = s.split(/[/?#]/)[0]
+  const map: Array<[RegExp, string]> = [
+    [/^(instagram\.com|instagr\.am)$/, 'Instagram'],
+    [/^(facebook\.com|fb\.com|fb\.me|business\.facebook\.com)$/, 'Facebook'],
+    [/^tiktok\.com$/, 'TikTok'],
+    [/^(x\.com|twitter\.com)$/, 'X'],
+    [/^(linkedin\.com)$/, 'LinkedIn'],
+    [/^(threads\.net|threads\.com)$/, 'Threads'],
+    [/^(yelp\.com)$/, 'Yelp'],
+  ]
+  for (const [re, name] of map) if (re.test(host)) return name
+  return null
+}

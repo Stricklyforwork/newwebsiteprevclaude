@@ -164,3 +164,14 @@ test('chat embed keeps plain https script tags and refuses anything else', () =>
   assert.equal(cleanChatEmbed('<script src="https://localhost/a.js"></script>'), null)
   assert.equal(cleanChatEmbed(''), null)
 })
+
+test('social pages are refused as a website', async () => {
+  const { socialPlatform } = await import('../supabase/functions/write-prompts/rules.ts')
+  assert.equal(socialPlatform('https://www.instagram.com/larosa'), 'Instagram')
+  assert.equal(socialPlatform('facebook.com/larosa'), 'Facebook')
+  assert.equal(socialPlatform('m.facebook.com/pages/x'), 'Facebook')
+  assert.equal(socialPlatform('tiktok.com/@shop'), 'TikTok')
+  assert.equal(socialPlatform('larosabeauty.com'), null)
+  assert.equal(socialPlatform('myinstagram.com.example.org'), null)
+  assert.equal(socialPlatform(''), null)
+})
