@@ -180,6 +180,24 @@ function Rail({ c, note }: { c: Concept; note: BuildNote | null }) {
         </ol>
       </div>
 
+      <section className="rounded-lg border border-line bg-app p-3">
+        <p className="flex items-center gap-2 text-sm font-semibold">
+          <Link2 size={15} /> Published site
+        </p>
+        <p className="mt-0.5 text-xs text-ink-2">When the site is live, paste its link. We add it to the brand's preview so customers can compare it.</p>
+        <div className="mt-2 flex gap-1.5">
+          <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://their-new-site.com" aria-label="Published site link" className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 text-sm focus:border-action focus:outline-none" />
+          <Button size="sm" onClick={addLink} disabled={!link.trim() || linkState.busy}>
+            {linkState.busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Add
+          </Button>
+        </div>
+        {linkState.msg && (
+          <p className={cn('mt-2 flex items-start gap-1.5 text-xs', linkState.ok ? 'text-[#137333]' : 'text-red-ink')}>
+            {linkState.ok ? <Check size={13} className="mt-0.5 shrink-0" /> : <AlertTriangle size={13} className="mt-0.5 shrink-0" />} {linkState.msg}
+          </p>
+        )}
+      </section>
+
       <section className="space-y-2">
         {prompts.map((p, i) => {
           const isOpen = open === p.id
@@ -215,23 +233,6 @@ function Rail({ c, note }: { c: Concept; note: BuildNote | null }) {
         <VoiceTextarea value={text} onChange={setText} maxLength={4000} rows={4} label="Notes for this build" placeholder="Tasks, logins used, what is left to fix." />
       </section>
 
-      <section className="rounded-lg border border-line bg-app p-3">
-        <p className="flex items-center gap-2 text-sm font-semibold">
-          <Link2 size={15} /> Published site
-        </p>
-        <p className="mt-0.5 text-xs text-ink-2">When the site is live, paste its link. We add it to the brand's preview so customers can compare it.</p>
-        <div className="mt-2 flex gap-1.5">
-          <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://their-new-site.com" aria-label="Published site link" className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 text-sm focus:border-action focus:outline-none" />
-          <Button size="sm" onClick={addLink} disabled={!link.trim() || linkState.busy}>
-            {linkState.busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Add
-          </Button>
-        </div>
-        {linkState.msg && (
-          <p className={cn('mt-2 flex items-start gap-1.5 text-xs', linkState.ok ? 'text-[#137333]' : 'text-red-ink')}>
-            {linkState.ok ? <Check size={13} className="mt-0.5 shrink-0" /> : <AlertTriangle size={13} className="mt-0.5 shrink-0" />} {linkState.msg}
-          </p>
-        )}
-      </section>
     </div>
   )
 }

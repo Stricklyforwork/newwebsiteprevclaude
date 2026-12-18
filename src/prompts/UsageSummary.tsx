@@ -97,7 +97,7 @@ export function AgencyUsage({ workspaceId }: { workspaceId: string }) {
 
 /** One line of usage for a single business, shown on its Prompts tab. */
 export function BrandUsage({ workspaceId, brandId, tick }: { workspaceId: string; brandId: string; tick?: number }) {
-  const u = useAsync(() => promptUsage(workspaceId, brandId).catch(() => null), [workspaceId, brandId, tick])
+  const u = useAsync(() => promptUsage(workspaceId, brandId).catch(() => null), [workspaceId, brandId, tick], { keep: true })
   if (!u.data || !u.data.totals.runs) return null
   const t = u.data.totals
   const margin = (t.worth_usd ?? 0) - (t.cost_usd ?? 0)
