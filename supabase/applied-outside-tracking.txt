@@ -1,3 +1,4 @@
 # Migrations that were run by hand in the SQL editor, so Supabase has no record of them.
 # The deploy workflow skips these names. One name per line (the part after the timestamp).
 launch_footer_alerts_team_visits
+offer_clocks
