@@ -393,3 +393,40 @@ export function conform(schema: Schema, value: unknown): unknown {
       return value ?? null
   }
 }
+
+// ---------- Chat widget embed ----------
+
+const SCRIPT_TAG = /<script\b([^>]*)>\s*<\/script>/gi
+const SCRIPT_ATTR = /\s+([a-z][a-z0-9-]*)(?:\s*=\s*"([^"<>]*)")?/gi
+
+/** An agency's chat widget embed: only script tags that load from a public https address, with plain attributes.
+ * Inline code, event handlers and other tags are refused. Returns the cleaned code or null. */
+export function cleanChatEmbed(raw: string | null | undefined): string | null {
+  const s = String(raw ?? '').trim()
+  if (!s || s.length > 1500) return null
+  const tags = [...s.matchAll(SCRIPT_TAG)]
+  if (!tags.length || tags.length > 3) return null
+  // Nothing but script tags and whitespace.
+  if (s.replace(SCRIPT_TAG, '').trim()) return null
+  const out: string[] = []
+  for (const t of tags) {
+    const attrs = t[1]
+    if (attrs.replace(SCRIPT_ATTR, '').trim()) return null
+    let src: string | null = null
+    const parts: string[] = []
+    for (const a of attrs.matchAll(SCRIPT_ATTR)) {
+      const name = a[1].toLowerCase()
+      const value = a[2]
+      if (name.startsWith('on')) return null
+      if (name === 'src') {
+        if (value === undefined || !/^https:\/\//i.test(value) || !safeUrl(value)) return null
+        src = value
+      }
+      if (value !== undefined && /javascript:/i.test(value)) return null
+      parts.push(value === undefined ? name : `${name}="${value}"`)
+    }
+    if (!src) return null
+    out.push(`<script ${parts.join(' ')}></script>`)
+  }
+  return out.join('\n')
+}

@@ -226,8 +226,19 @@ export async function addFact(workspaceId: string, brandId: string, field: strin
 
 /* ---------- Concepts ---------- */
 
+/** Quick check of a pasted chat widget embed. The server checks again. Script tags from https addresses only. */
+export function chatEmbedProblem(raw: string): string | null {
+  const s = raw.trim()
+  if (!s) return null
+  if (s.length > 1500) return 'That code is too long. Paste only the chat script tag.'
+  const tags = s.match(/<script\b[^>]*>\s*<\/script>/gi) ?? []
+  if (!tags.length || s.replace(/<script\b[^>]*>\s*<\/script>/gi, '').trim()) return 'Paste only the script tag from your chat provider, like <script src="https://..." async></script>.'
+  if (tags.some((t) => !/\ssrc\s*=\s*"https:\/\//i.test(t) || /\son[a-z]+\s*=/i.test(t))) return 'The script must load from an https address and have no extra code.'
+  return null
+}
+
 export type Dials = { creativity: number; abstraction: number; interactivity: number }
-export type GenerateInput = { brandId: string; brandName: string; snapshotId: string; tier: PromptTier; conceptCount: number; industry: string; style: string; secondaryStyle: string | null; palette: Array<{ hex: string; role: string }>; preservation: 'preserve' | 'evolve' | 'reimagine'; direction: string; notes: string; imagePaths: string[]; dials?: Dials; idempotencyKey: string }
+export type GenerateInput = { brandId: string; brandName: string; snapshotId: string; tier: PromptTier; conceptCount: number; industry: string; style: string; secondaryStyle: string | null; palette: Array<{ hex: string; role: string }>; preservation: 'preserve' | 'evolve' | 'reimagine'; direction: string; notes: string; imagePaths: string[]; dials?: Dials; chatWidget?: string; siteScreenshot?: string; idempotencyKey: string }
 
 export async function generateConcepts(input: GenerateInput): Promise<string> {
   if (!sb) {
