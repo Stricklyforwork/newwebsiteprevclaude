@@ -149,3 +149,18 @@ test('loose JSON parsing and schema fitting', () => {
   const out = conform(schema, { name: 5, tags: 'x', kind: 'zzz', status: 'weird', extra: 'drop me' }) as Record<string, unknown>
   assert.deepEqual(out, { name: '5', tags: [], kind: '', status: 'unknown', ok: false, inner: { n: 0 } })
 })
+
+import { cleanChatEmbed } from '../supabase/functions/write-prompts/rules.ts'
+
+test('chat embed keeps plain https script tags and refuses anything else', () => {
+  const ghl = '<script src="https://www.ghlchat.com/api/public/loader/c5978894-8c23-4ad8-8546-422e084a38ca" async></script>'
+  assert.equal(cleanChatEmbed(ghl), ghl)
+  const lc = '<script src="https://widgets.leadconnectorhq.com/loader.js" data-resources-url="https://widgets.leadconnectorhq.com/chat-widget/loader.js" data-widget-id="abc123"></script>'
+  assert.equal(cleanChatEmbed(lc), lc)
+  assert.equal(cleanChatEmbed('<script>alert(1)</script>'), null)
+  assert.equal(cleanChatEmbed('<script src="http://x.com/a.js"></script>'), null)
+  assert.equal(cleanChatEmbed('<script src="https://x.com/a.js" onload="steal()"></script>'), null)
+  assert.equal(cleanChatEmbed('<img src=x onerror=alert(1)><script src="https://x.com/a.js"></script>'), null)
+  assert.equal(cleanChatEmbed('<script src="https://localhost/a.js"></script>'), null)
+  assert.equal(cleanChatEmbed(''), null)
+})

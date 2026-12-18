@@ -4,7 +4,7 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { VoiceTextarea } from '../components/ui/Voice'
 import { setPromptReference, uploadPromptImage } from '../data/api'
-import { TIER_INFO, addFact, assetUrl, creditSettings, expireStalled, generateConcepts, getSnapshot, guidePreviewUrl, latestSnapshot, listFacts, listGuideCards, myCredits, startScan, type CreditSettings, type CreditState, type Dials, type Fact, type GuideCard, type RunDetail, type SiteSnapshot, type SnapshotAsset } from '../data/promptEngine'
+import { TIER_INFO, addFact, assetUrl, chatEmbedProblem, creditSettings, expireStalled, generateConcepts, getSnapshot, guidePreviewUrl, latestSnapshot, listFacts, listGuideCards, myCredits, startScan, type CreditSettings, type CreditState, type Dials, type Fact, type GuideCard, type RunDetail, type SiteSnapshot, type SnapshotAsset } from '../data/promptEngine'
 import type { BrandPromptRow, BrandRow, PromptTier } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
@@ -494,7 +494,22 @@ function ScanResult({ brand, snap, onRescan }: { brand: BrandRow; snap: SiteSnap
 
 type Palette = Array<{ hex: string; role: string }>
 type Preservation = 'preserve' | 'evolve' | 'reimagine'
-type Draft = { step: number; industry: string; style: string; secondary: string; preservation: Preservation; palette: Palette; direction: string; dials?: Dials; tier: PromptTier; count: number; notes: string }
+/** Fits a screenshot under the 4 MB upload limit: at most 1600 px wide and 7800 px tall, saved as JPEG. */
+async function shrinkImage(file: File): Promise<File> {
+  const bmp = await createImageBitmap(file)
+  const scale = Math.min(1, 1600 / bmp.width, 7800 / bmp.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bmp.width * scale)
+  canvas.height = Math.round(bmp.height * scale)
+  canvas.getContext('2d')?.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+  for (const q of [0.85, 0.7, 0.55]) {
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', q))
+    if (blob && blob.size <= 4 * 1024 * 1024) return new File([blob], 'site-screenshot.jpg', { type: 'image/jpeg' })
+  }
+  throw new Error('Too large')
+}
+
+type Draft = { step: number; industry: string; style: string; secondary: string; preservation: Preservation; palette: Palette; direction: string; dials?: Dials; chat?: string; tier: PromptTier; count: number; notes: string }
 
 const draftKey = (brandId: string) => `nwp.writer.${brandId}`
 function readDraft(brandId: string): Partial<Draft> {
@@ -639,7 +654,7 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
   const settings = useAsync(() => creditSettings().catch(() => null as CreditSettings | null), [])
   const [creditTick, setCreditTick] = useState(0)
   const credits = useAsync(() => myCredits(brand.workspace_id).catch(() => null as CreditState | null), [brand.workspace_id, creditTick])
-  const prefs = ((brand as BrandRow & { prompt_prefs?: Record<string, unknown> }).prompt_prefs ?? {}) as { industry?: string; style?: string; secondary_style?: string | null; preservation?: Preservation; palette?: Palette }
+  const prefs = ((brand as BrandRow & { prompt_prefs?: Record<string, unknown> }).prompt_prefs ?? {}) as { industry?: string; style?: string; secondary_style?: string | null; preservation?: Preservation; palette?: Palette; chat_widget?: string | null }
   const [draft] = useState(() => readDraft(brand.id))
   const [step, setStep] = useState(draft.step ?? -1)
   const [snap, setSnap] = useState<SiteSnapshot | null>(null)
@@ -656,7 +671,10 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
   const [tier, setTier] = useState<PromptTier>(draft.tier ?? 'standard')
   const [count, setCount] = useState(draft.count ?? 2)
   const [notes, setNotes] = useState(draft.notes ?? '')
+  const [chat, setChat] = useState(draft.chat ?? prefs.chat_widget ?? '')
+  const chatProblem = chatEmbedProblem(chat)
   const [images, setImages] = useState<Array<{ file: File; url: string }>>([])
+  const [shot, setShot] = useState<{ file: File; url: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const key = useRef(crypto.randomUUID().replace(/-/g, ''))
@@ -665,11 +683,11 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
   useEffect(() => {
     if (step < 0 || step > 3) return
     try {
-      localStorage.setItem(draftKey(brand.id), JSON.stringify({ step, industry, style, secondary, preservation, palette, direction, dials, tier, count, notes } satisfies Draft))
+      localStorage.setItem(draftKey(brand.id), JSON.stringify({ step, industry, style, secondary, preservation, palette, direction, dials, chat, tier, count, notes } satisfies Draft))
     } catch {
       /* storage full or blocked */
     }
-  }, [brand.id, step, industry, style, secondary, preservation, palette, direction, tier, count, notes])
+  }, [brand.id, step, industry, style, secondary, preservation, palette, direction, dials, chat, tier, count, notes])
 
   // Reuse the last scan for this brand. A fresh scan skips straight to the industry pick.
   useEffect(() => {
@@ -711,11 +729,12 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
     try {
       const imagePaths: string[] = []
       for (const img of images) imagePaths.push(await uploadPromptImage(brand.workspace_id, brand.id, img.file))
-      const runId = await generateConcepts({ brandId: brand.id, brandName: brand.name, snapshotId: snap.id, tier, conceptCount: count, industry, style, secondaryStyle: secondary || null, palette, preservation, direction, dials, notes, imagePaths, idempotencyKey: key.current })
+      const siteScreenshot = shot ? await uploadPromptImage(brand.workspace_id, brand.id, shot.file) : undefined
+      const runId = await generateConcepts({ brandId: brand.id, brandName: brand.name, snapshotId: snap.id, tier, conceptCount: count, industry, style, secondaryStyle: secondary || null, palette, preservation, direction, dials, chatWidget: chat.trim() || undefined, siteScreenshot, notes, imagePaths, idempotencyKey: key.current })
       key.current = crypto.randomUUID().replace(/-/g, '')
       // Next time, start again at the industry pick with the same choices, and empty notes.
       try {
-        localStorage.setItem(draftKey(brand.id), JSON.stringify({ step: 1, industry, style, secondary, preservation, palette, direction, dials, tier, count, notes: '' } satisfies Draft))
+        localStorage.setItem(draftKey(brand.id), JSON.stringify({ step: 1, industry, style, secondary, preservation, palette, direction, dials, chat, tier, count, notes: '' } satisfies Draft))
       } catch {
         /* ignore */
       }
@@ -957,6 +976,60 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
             <VoiceTextarea id="pw-notes" value={notes} onChange={setNotes} maxLength={4000} rows={4} placeholder="They want online booking front and center. Their storefront photo is their best asset." />
           </section>
           <section>
+            <label htmlFor="pw-chat" className="text-base font-semibold">
+              Chat widget
+            </label>
+            <p className="mb-2 text-sm text-ink-2">Optional. Paste your chat embed code, like your HighLevel chat script. The prompt tells AI Studio to install this exact code in the bottom right corner.</p>
+            <textarea
+              id="pw-chat"
+              value={chat}
+              onChange={(e) => setChat(e.target.value)}
+              rows={2}
+              maxLength={1500}
+              spellCheck={false}
+              placeholder={'<script src="https://..." async></script>'}
+              aria-invalid={!!chatProblem}
+              aria-describedby={chatProblem ? 'pw-chat-err' : undefined}
+              className="w-full rounded-lg border border-line bg-white px-3 py-2 font-mono text-[13px] focus:border-action focus:outline-none"
+            />
+            {chatProblem && (
+              <p id="pw-chat-err" className="mt-1 text-sm text-[#C5221F]">
+                {chatProblem}
+              </p>
+            )}
+          </section>
+          <section>
+            <span className="block text-base font-semibold">Screenshot of their current website</span>
+            <p className="mb-2 text-sm text-ink-2">Optional. A full-page screenshot of their homepage helps the writer see their look, photos and what to improve. We still read the site.</p>
+            {shot ? (
+              <div className="relative h-32 w-48 overflow-hidden rounded-lg border border-line bg-surface-2">
+                <img src={shot.url} alt="Current website screenshot" className="size-full object-cover object-top" />
+                <button aria-label="Remove screenshot" onClick={() => setShot(null)} className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-black/60 text-white">
+                  <X size={12} />
+                </button>
+              </div>
+            ) : (
+              <label className="grid h-32 w-48 cursor-pointer place-items-center rounded-lg border border-dashed border-line text-center text-ink-2 hover:border-action hover:text-action">
+                <span className="flex flex-col items-center gap-1 text-[12px] font-medium">
+                  <ImagePlus size={20} /> Upload screenshot
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!f || !/image\/(jpeg|png|webp)/.test(f.type)) return
+                    const small = await shrinkImage(f).catch(() => null)
+                    if (!small) return setError('That screenshot could not be read. Try a PNG or JPG.')
+                    setShot({ file: small, url: URL.createObjectURL(small) })
+                  }}
+                />
+              </label>
+            )}
+          </section>
+          <section>
             <span className="block text-base font-semibold">Reference images</span>
             <p className="mb-2 text-sm text-ink-2">Optional, up to 3. Designs you like. We take mood and layout cues only, never copy them.</p>
             <div className="flex flex-wrap gap-2">
@@ -998,7 +1071,7 @@ export function PromptWriter({ brand, onBack, onStarted }: { brand: BrandRow; on
             </ul>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
               <CreditLine credits={credits.data} cost={cost} />
-              <Button onClick={write} disabled={!enough || busy}>
+              <Button onClick={write} disabled={!enough || busy || !!chatProblem}>
                 {busy ? <Loader2 size={16} className="animate-spin" /> : <PenLine size={16} />} Write {count} concept{count > 1 ? 's' : ''}
               </Button>
             </div>
