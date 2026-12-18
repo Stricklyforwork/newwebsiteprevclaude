@@ -630,3 +630,76 @@ export async function promptUsage(workspaceId: string, brandId?: string): Promis
   fail(error)
   return data as PromptUsage
 }
+
+/* ---------- The business's own logo and photos ---------- */
+
+export type UploadRole = 'logo' | 'photo' | 'team' | 'product' | 'interior' | 'exterior' | 'work'
+export type UploadUse = 'as_is' | 'regenerate'
+export type BrandUpload = { id: string; workspace_id: string; brand_id: string; storage_path: string; role: UploadRole; use: UploadUse; note: string; width: number | null; height: number | null; created_at: string; url?: string }
+export const UPLOAD_ROLES: Array<[UploadRole, string]> = [['logo', 'Logo'], ['photo', 'Photo'], ['work', 'Their work'], ['team', 'Owner or team'], ['product', 'Product'], ['interior', 'Inside'], ['exterior', 'Outside']]
+export const MAX_UPLOADS = 12
+const demoUploads: BrandUpload[] = []
+
+export async function listUploads(brandId: string): Promise<BrandUpload[]> {
+  if (!sb) return demoUploads.filter((u) => u.brand_id === brandId)
+  const { data, error } = await sb.from('brand_uploads').select('*').eq('brand_id', brandId).order('created_at')
+  if (error) throw new Error(error.message)
+  const rows = (data ?? []) as BrandUpload[]
+  if (!rows.length) return rows
+  const { data: signed } = await sb.storage.from('prompt-images').createSignedUrls(rows.map((r) => r.storage_path), 3600)
+  return rows.map((r, i) => ({ ...r, url: signed?.[i]?.signedUrl ?? undefined }))
+}
+
+/** Shrinks big photos so they fit the 4 MB limit. Logos and small PNGs stay as they are, so transparency survives. */
+async function fitImage(file: File): Promise<{ file: File; width: number; height: number }> {
+  const bmp = await createImageBitmap(file)
+  const { width, height } = bmp
+  if (file.size <= 3.5 * 1024 * 1024 && width <= 3000 && height <= 3000) return { file, width, height }
+  const scale = Math.min(1, 2400 / width, 2400 / height)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(width * scale)
+  canvas.height = Math.round(height * scale)
+  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+  for (const q of [0.88, 0.75, 0.6]) {
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', q))
+    if (blob && blob.size <= 3.8 * 1024 * 1024) return { file: new File([blob], file.name.replace(/\.\w+$/, '.jpg'), { type: 'image/jpeg' }), width: canvas.width, height: canvas.height }
+  }
+  throw new Error('That image is too large. Try one under 4 MB.')
+}
+
+export async function addUpload(workspaceId: string, brandId: string, raw: File, role: UploadRole): Promise<BrandUpload> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(raw.type)) throw new Error('Use a JPG, PNG or WebP image.')
+  const { file, width, height } = await fitImage(raw)
+  const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'
+  const path = `${workspaceId}/${brandId}/uploads/${uid()}.${ext}`
+  if (!sb) {
+    const row: BrandUpload = { id: uid(), workspace_id: workspaceId, brand_id: brandId, storage_path: path, role, use: 'as_is', note: '', width, height, created_at: nowIso(), url: URL.createObjectURL(file) }
+    demoUploads.push(row)
+    return row
+  }
+  const up = await sb.storage.from('prompt-images').upload(path, file, { contentType: file.type, upsert: false })
+  if (up.error) throw new Error(up.error.message)
+  const { data, error } = await sb.from('brand_uploads').insert({ workspace_id: workspaceId, brand_id: brandId, storage_path: path, role, width, height }).select('*').single()
+  if (error) throw new Error(error.message)
+  return { ...(data as BrandUpload), url: URL.createObjectURL(file) }
+}
+
+export async function updateUpload(id: string, patch: Partial<Pick<BrandUpload, 'role' | 'use' | 'note'>>) {
+  if (!sb) {
+    const u = demoUploads.find((x) => x.id === id)
+    if (u) Object.assign(u, patch)
+    return
+  }
+  const { error } = await sb.from('brand_uploads').update(patch).eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+export async function removeUpload(id: string) {
+  if (!sb) {
+    const i = demoUploads.findIndex((x) => x.id === id)
+    if (i >= 0) demoUploads.splice(i, 1)
+    return
+  }
+  const { error } = await sb.from('brand_uploads').delete().eq('id', id)
+  if (error) throw new Error(error.message)
+}

@@ -139,7 +139,7 @@ export function NewPreview() {
         label="Do you have the website yet?"
         value={mode}
         options={[
-          ['url', 'I have the website'],
+          ['url', 'I built the new site'],
           ['prompts', 'Write prompts first'],
         ]}
         onChange={setMode}
@@ -171,10 +171,10 @@ export function NewPreview() {
       <StepIndicator active={0} />
       <form onSubmit={submit} className="mt-8 rounded-lg border border-line bg-surface p-6 shadow-card sm:p-8">
         <h1 className="text-page">Create a new website preview</h1>
-        <p className="mt-2 text-[15px] text-ink-2">Enter the website you would like to present to your customer.</p>
+        <p className="mt-2 text-[15px] text-ink-2">Enter the new website you built for them. Their old website is optional. Some businesses have none.</p>
 
         <label className="mt-6 block text-[13px] font-medium" htmlFor="url">
-          Website URL
+          New website URL
         </label>
         <div className="relative mt-1.5">
           <Globe size={18} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-3" />
@@ -188,12 +188,21 @@ export function NewPreview() {
             onBlur={check}
             autoFocus
             inputMode="url"
-            placeholder="yourclientsite.com"
+            placeholder="the site you built, like newsite.lovable.app"
             required
             className="h-12 w-full rounded-sm border border-line bg-surface pr-3 pl-11 text-[15px] placeholder:text-ink-3 hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none"
           />
         </div>
         <SiteCheck checking={checking} site={site} />
+        {canPrompt && (
+          <p className="mt-1 text-xs text-ink-2">
+            Not built yet?{' '}
+            <button type="button" onClick={() => setMode('prompts')} className="font-semibold text-action hover:underline">
+              Write prompts first
+            </button>
+            . No website needed.
+          </p>
+        )}
 
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <div>
@@ -228,7 +237,7 @@ export function NewPreview() {
             <div className="hidden sm:block" />
           )}
           <Field
-            label="Their current website (optional)"
+            label="Their old website (optional, leave empty if they have none)"
             value={oldSite}
             onChange={(e) => {
               setOldSite(e.target.value)
@@ -337,7 +346,7 @@ function PromptFlow({ workspaceId, brands, initialBrand, onBack, onBuilt }: { wo
   return (
     <form onSubmit={next} className="mx-auto w-full max-w-2xl rounded-lg border border-line bg-surface p-6 shadow-card sm:p-8">
       <h1 className="text-page">Which business is this for?</h1>
-      <p className="mt-2 text-[15px] text-ink-2">We read their current website and write three prompts for your website builder.</p>
+      <p className="mt-2 text-[15px] text-ink-2">We write prompts for your website builder. If they have a website, we read it. If not, leave it empty and add their facts on the next step.</p>
       <label htmlFor="pbrand" className="mt-6 mb-1.5 block text-[13px] font-medium">
         Brand
       </label>
@@ -352,7 +361,7 @@ function PromptFlow({ workspaceId, brands, initialBrand, onBack, onBuilt }: { wo
       {pick === NEW_BRAND && (
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Field label="Business name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Diamond & Jewelry Gallery" />
-          <Field label="Their current website" value={site} onChange={(e) => setSite(e.target.value)} placeholder="Optional" inputMode="url" />
+          <Field label="Their current website (optional)" value={site} onChange={(e) => setSite(e.target.value)} placeholder="Leave empty if they have none" inputMode="url" />
         </div>
       )}
       {error && <p role="alert" className="mt-4 rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}

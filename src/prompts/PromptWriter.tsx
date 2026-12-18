@@ -4,7 +4,7 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { VoiceTextarea } from '../components/ui/Voice'
 import { setPromptReference, uploadPromptImage } from '../data/api'
-import { TIER_INFO, addFact, assetUrl, chatEmbedProblem, creditSettings, expireStalled, generateConcepts, getSnapshot, guidePreviewUrl, latestSnapshot, listFacts, listGuideCards, myCredits, socialPlatform, startScan, type CreditSettings, type CreditState, type Dials, type Fact, type GuideCard, type RunDetail, type SiteSnapshot, type SnapshotAsset } from '../data/promptEngine'
+import { TIER_INFO, addFact, assetUrl, chatEmbedProblem, creditSettings, expireStalled, generateConcepts, getSnapshot, guidePreviewUrl, latestSnapshot, listFacts, listGuideCards, listUploads, addUpload, updateUpload, removeUpload, MAX_UPLOADS, UPLOAD_ROLES, myCredits, socialPlatform, startScan, type UploadRole, type UploadUse, type CreditSettings, type CreditState, type Dials, type Fact, type GuideCard, type RunDetail, type SiteSnapshot, type SnapshotAsset } from '../data/promptEngine'
 import type { BrandPromptRow, BrandRow, PromptTier } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { useAsync } from '../lib/useAsync'
@@ -495,7 +495,98 @@ function ScanResult({ brand, snap, onRescan }: { brand: BrandRow; snap: SiteSnap
           </div>
         </Card>
       </div>
+      <BusinessPhotos brand={brand} />
     </div>
+  )
+}
+
+/** The business's own logo and photos. Each one is used as is, or as the source for a new generated image. */
+function BusinessPhotos({ brand }: { brand: BrandRow }) {
+  const [tick, setTick] = useState(0)
+  const list = useAsync(() => listUploads(brand.id), [brand.id, tick], { keep: true })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const rows = list.data ?? []
+  const room = MAX_UPLOADS - rows.length
+
+  async function add(files: FileList | null) {
+    if (!files?.length) return
+    setError(null)
+    setBusy(true)
+    try {
+      for (const f of Array.from(files).slice(0, room)) {
+        await addUpload(brand.workspace_id, brand.id, f, rows.length === 0 && /logo/i.test(f.name) ? 'logo' : 'photo')
+      }
+      if (files.length > room) setError(`Only ${MAX_UPLOADS} images per business. We added the first ${room}.`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not upload that image.')
+    }
+    setBusy(false)
+    setTick((t) => t + 1)
+  }
+
+  async function change(id: string, patch: Parameters<typeof updateUpload>[1]) {
+    setError(null)
+    try {
+      await updateUpload(id, patch)
+      setTick((t) => t + 1)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save that change.')
+    }
+  }
+
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h4 className="text-sm font-semibold">Their logo and photos</h4>
+          <p className="text-xs text-ink-2">Upload what the business gave you. Pick how each one is used. Only upload images they own or have the rights to.</p>
+        </div>
+        {room > 0 && (
+          <label className={cn('inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-sm font-medium hover:bg-hover', busy && 'pointer-events-none opacity-60')}>
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />} Upload images
+            <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" onChange={(e) => { add(e.target.files); e.target.value = '' }} />
+          </label>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-2 rounded-sm bg-[#FCE8E6] px-3 py-2 text-xs text-red-ink">{error}</p>}
+      {rows.length > 0 && (
+        <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {rows.map((u) => (
+            <li key={u.id} className="flex gap-3 rounded-lg border border-line p-2">
+              <div className={cn('size-20 shrink-0 overflow-hidden rounded-md border border-line', u.role === 'logo' ? 'bg-app' : 'bg-[#202124]')}>
+                {u.url ? <img src={u.url} alt={UPLOAD_ROLES.find((r) => r[0] === u.role)?.[1] ?? 'Upload'} className={cn('size-full', u.role === 'logo' ? 'object-contain p-1' : 'object-cover')} /> : <ImageOff className="m-auto mt-6 text-ink-3" size={18} />}
+              </div>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex items-center gap-1">
+                  <select aria-label="What it shows" value={u.role} onChange={(e) => change(u.id, { role: e.target.value as UploadRole })} className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-1.5 text-xs">
+                    {UPLOAD_ROLES.map(([id, label]) => (
+                      <option key={id} value={id}>{label}</option>
+                    ))}
+                  </select>
+                  <button type="button" aria-label="Remove image" onClick={() => removeUpload(u.id).then(() => setTick((t) => t + 1))} className="grid size-8 place-items-center rounded-md text-ink-3 hover:bg-hover hover:text-ink">
+                    <X size={14} />
+                  </button>
+                </div>
+                {u.role === 'logo' ? (
+                  <p className="text-[11px] text-ink-3">Used as is. Never redrawn.</p>
+                ) : (
+                  <div role="radiogroup" aria-label="How to use it" className="flex rounded-md border border-line text-[11px]">
+                    {([['as_is', 'Use as is'], ['regenerate', 'New image from it']] as Array<[UploadUse, string]>).map(([id, label]) => (
+                      <button key={id} type="button" role="radio" aria-checked={u.use === id} onClick={() => change(u.id, { use: id })} className={cn('flex-1 px-1.5 py-1', u.use === id ? 'bg-selected font-semibold text-action' : 'text-ink-2 hover:bg-hover')}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <input aria-label="Note" defaultValue={u.note} maxLength={300} placeholder="Note (optional)" onBlur={(e) => e.target.value !== u.note && change(u.id, { note: e.target.value })} className="h-7 w-full rounded-md border border-line bg-surface px-1.5 text-[11px]" />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {rows.length > 0 && <p className="mt-2 text-[11px] text-ink-3">"New image from it" means the prompt asks for a fresh image with the same subject and feel. The original is not published.</p>}
+    </Card>
   )
 }
 

@@ -52,7 +52,7 @@ export function BrandDetail() {
   const [contactOpen, setContactOpen] = useState(false)
 
   const b = brand.data
-  const newProject = () => navigate(`/new?brand=${brandId}${b?.website_url ? `&url=${encodeURIComponent(b.website_url)}` : ''}`)
+  const newProject = () => navigate(`/new?brand=${brandId}`)
   const firstContact = contacts.data?.[0]
   const favicon = projects.data?.find((p) => p.previews[0]?.favicon_url)?.previews[0]?.favicon_url
 
