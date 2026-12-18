@@ -1,4 +1,4 @@
-import { ArrowRight, Loader2, Search } from 'lucide-react'
+import { ArrowRight, Loader2, Pencil, Plus, Search, Trash2, UserRoundCog } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { SavedViewBar } from '../components/SavedViews'
@@ -7,7 +7,9 @@ import { Card } from '../components/ui/Card'
 import { Dialog } from '../components/ui/Dialog'
 import { Field } from '../components/ui/Field'
 import { Skeleton } from '../components/ui/Skeleton'
-import { adminAgencies, getDailyPromptCap, setDailyPromptCap, adminBuildQueue, completeBuild, setBuildStatus, setAgencyBilling } from '../data/api'
+import { MoreMenu, TrashDialog, notify } from '../components/ManageActions'
+import { TrashList } from '../pages/Trash'
+import { adminAgencies, adminCreateAgency, adminSetAgencyOwner, updateWorkspace, getDailyPromptCap, setDailyPromptCap, adminBuildQueue, completeBuild, setBuildStatus, setAgencyBilling } from '../data/api'
 import { CostsAdmin, CreditsAdmin, FoundationAdmin, GuideLibrary } from './PromptAdmin'
 import type { AdminAgencyRow, AdminBuildRow, AgencyPlan, BillingStatus, BuildStatus } from '../lib/database.types'
 import { cn } from '../lib/cn'
@@ -23,6 +25,7 @@ const tabs = [
   ['guides', 'Guide library'],
   ['credits', 'Credits'],
   ['costs', 'Costs'],
+  ['trash', 'Trash'],
 ] as const
 type Tab = (typeof tabs)[number][0]
 
@@ -62,6 +65,7 @@ export function Admin() {
         {active === 'guides' && <GuideLibrary />}
         {active === 'credits' && <CreditsAdmin />}
         {active === 'costs' && <CostsAdmin />}
+        {active === 'trash' && <TrashList workspaceId={null} />}
       </div>
     </Page>
   )
@@ -83,6 +87,11 @@ function Agencies() {
   const navigate = useNavigate()
   const [f, setF] = useState<AgencyFilters>(allFilters)
   const [error, setError] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'new' | 'rename' | 'owner' | 'trash'; agency?: AdminAgencyRow } | null>(null)
+  const refresh = () => {
+    rows.reload()
+    reload()
+  }
 
   const shown = useMemo(
     () =>
@@ -147,8 +156,11 @@ function Agencies() {
             Clear
           </button>
         )}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
           <SavedViewBar storageKey="admin-agencies" filters={f} onApply={setF} isActive={(v) => JSON.stringify(v) === JSON.stringify(f)} />
+          <Button size="sm" onClick={() => setDialog({ kind: 'new' })}>
+            <Plus size={16} /> New agency
+          </Button>
         </div>
       </div>
 
@@ -222,16 +234,26 @@ function Agencies() {
                   </td>
                   <td className="px-4 py-2.5 text-ink-2">{a.last_activity ? timeAgo(a.last_activity) : 'Never'}</td>
                   <td className="px-4 py-2.5 text-right">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        select(a.id)
-                        navigate('/brands')
-                      }}
-                    >
-                      Open brands <ArrowRight size={14} />
-                    </Button>
+                    <div className="inline-flex items-center gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          select(a.id)
+                          navigate('/brands')
+                        }}
+                      >
+                        Open brands <ArrowRight size={14} />
+                      </Button>
+                      <MoreMenu
+                        label={`More for ${a.name}`}
+                        actions={[
+                          { label: 'Rename', icon: Pencil, onClick: () => setDialog({ kind: 'rename', agency: a }) },
+                          { label: 'Change owner', icon: UserRoundCog, onClick: () => setDialog({ kind: 'owner', agency: a }) },
+                          { label: 'Move to Trash', icon: Trash2, onClick: () => setDialog({ kind: 'trash', agency: a }), danger: true },
+                        ]}
+                      />
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -246,7 +268,75 @@ function Agencies() {
           </table>
         )}
       </Card>
+      <AgencyDialogs dialog={dialog} onClose={() => setDialog(null)} onDone={refresh} />
     </div>
+  )
+}
+
+/** New agency, rename, change owner and Move to Trash. */
+function AgencyDialogs({ dialog, onClose, onDone }: { dialog: { kind: 'new' | 'rename' | 'owner' | 'trash'; agency?: AdminAgencyRow } | null; onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    setName(dialog?.agency?.name ?? '')
+    setEmail('')
+    setError(null)
+  }, [dialog])
+  if (!dialog) return null
+  const a = dialog.agency
+  if (dialog.kind === 'trash' && a) return <TrashDialog open onClose={onClose} kind="agency" id={a.id} name={a.name} onDone={onDone} />
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      if (dialog!.kind === 'new') {
+        await adminCreateAgency(name, email)
+        notify(`${name.trim()} created.`)
+      } else if (dialog!.kind === 'rename' && a) {
+        await updateWorkspace(a.id, { name: name.trim() })
+        notify('Agency renamed.')
+      } else if (dialog!.kind === 'owner' && a) {
+        await adminSetAgencyOwner(a.id, email)
+        notify(`${a.name} has a new owner.`)
+      }
+      onClose()
+      onDone()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const titles = { new: 'New agency', rename: `Rename ${a?.name ?? ''}`, owner: `Change owner of ${a?.name ?? ''}`, trash: '' }
+  const notes = {
+    new: 'The owner signs in with this email and sees the agency in their switcher. Leave the email empty to own it yourself and hand it over later.',
+    rename: 'Customers see the new name on every share link right away.',
+    owner: `The new owner needs an account already. ${a?.owner_name ?? 'The current owner'} stays on the team as a manager.`,
+    trash: '',
+  }
+  return (
+    <Dialog open onClose={onClose} title={titles[dialog.kind]} description={notes[dialog.kind]}>
+      <form onSubmit={submit} className="space-y-4">
+        {dialog.kind !== 'owner' && <Field label="Agency name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} />}
+        {dialog.kind !== 'rename' && (
+          <Field label={dialog.kind === 'new' ? 'Owner email (optional)' : 'New owner email'} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required={dialog.kind === 'owner'} />
+        )}
+        {error && <p role="alert" className="rounded-sm bg-[#FCE8E6] px-3 py-2 text-sm text-red-ink">{error}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy || (dialog.kind !== 'owner' && !name.trim()) || (dialog.kind === 'owner' && !email.trim())}>
+            {busy ? 'Saving…' : dialog.kind === 'new' ? 'Create agency' : 'Save'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   )
 }
 

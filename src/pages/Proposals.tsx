@@ -1,4 +1,4 @@
-import { Copy, FileSignature, Mail, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Copy, CopyPlus, FileSignature, Mail, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
@@ -184,6 +184,12 @@ export function Proposals({ toggle }: { toggle?: ReactNode }) {
                       </IconBtn>
                       <IconBtn label={`Edit ${p.title}`} onClick={() => setEditing(p)}>
                         <Pencil size={15} />
+                      </IconBtn>
+                      <IconBtn
+                        label={`Duplicate ${p.title}`}
+                        onClick={() => saveProposal(p.workspace_id, { brand_id: p.brand_id, title: `${p.title} (copy)`, items: p.items, discount: p.discount, notes: p.notes }).then(proposals.reload, () => {})}
+                      >
+                        <CopyPlus size={15} />
                       </IconBtn>
                       <IconBtn label={`Delete ${p.title}`} onClick={() => setRemoving(p.id)}>
                         <Trash2 size={15} />

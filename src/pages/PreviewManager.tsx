@@ -1,7 +1,8 @@
-import { ArrowLeft, Check, Copy, ExternalLink, Eye, Mail, MessageSquareText, PencilRuler, Send, Share2, Trash2, Users } from 'lucide-react'
+import { ArrowLeft, Check, Copy, CopyPlus, ExternalLink, RotateCcw, Eye, Mail, MessageSquareText, PencilRuler, Send, Share2, Trash2, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { EmailList } from '../components/EmailList'
+import { CopyProjectDialog, TrashDialog, notify } from '../components/ManageActions'
 import { ResponseList, describe, kindInfo } from '../components/ResponseList'
 import { ShareDialog } from '../components/ShareDialog'
 import { SiteIcon } from '../components/SiteIcon'
@@ -10,13 +11,14 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { EmptyState } from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
-import { deleteProject, getPreview, listEmails, listResponses, shareUrl, updateProject, type PreviewDetail } from '../data/api'
+import { getPreview, restoreFromTrash, listEmails, listResponses, shareUrl, updateProject, type PreviewDetail } from '../data/api'
 import type { ProjectStatus } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { timeAgo } from '../lib/time'
 import { hostOf } from '../lib/url'
 import { useAsync } from '../lib/useAsync'
 import { Page } from '../layout/PageHeader'
+import { useWorkspace } from '../workspace/WorkspaceProvider'
 
 type Tab = 'responses' | 'activity' | 'emails'
 const statuses: ProjectStatus[] = ['draft', 'in_review', 'sent', 'negotiating', 'won', 'lost', 'archived']
@@ -30,12 +32,14 @@ export function PreviewManager() {
   const [tab, setTab] = useState<Tab>('responses')
   const [share, setShare] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [manage, setManage] = useState<'dup' | 'copy' | 'trash' | null>(null)
+  const [tick, setTick] = useState(0)
+  const { canDelete } = useWorkspace()
 
   useEffect(() => {
     setPreview(undefined)
     getPreview(previewId).then(setPreview).catch(() => setPreview(null))
-  }, [previewId])
+  }, [previewId, tick])
 
   const wsId = preview?.workspace_id
   const all = useAsync(() => (wsId ? listResponses(wsId, { previewId, withViews: true, limit: 500 }) : Promise.resolve(null)), [wsId, previewId])
@@ -83,6 +87,29 @@ export function PreviewManager() {
 
   return (
     <Page>
+      {preview.deleted_at && (
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-[#F9DEDC] bg-[#FCE8E6] px-4 py-3 text-sm text-red-ink">
+          <Trash2 size={16} />
+          <span className="flex-1">This project is in Trash. Its share link is off for customers.</span>
+          {canDelete && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                (preview.project.deleted_at ? restoreFromTrash('project', preview.project_id) : restoreFromTrash('preview', preview.id)).then(
+                  () => {
+                    notify('Restored.')
+                    setTick((t) => t + 1)
+                  },
+                  (e) => notify(e instanceof Error ? e.message : 'Could not restore'),
+                )
+              }
+            >
+              <RotateCcw size={14} /> Restore
+            </Button>
+          )}
+        </div>
+      )}
       <Link to="/projects" className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-2 hover:text-ink">
         <ArrowLeft size={15} /> Projects
       </Link>
@@ -246,31 +273,40 @@ export function PreviewManager() {
         <span className="flex items-center gap-2">
           Stage <StatusBadge status={preview.project.status} /> · Created {timeAgo(preview.created_at)}
         </span>
-        {confirmDelete ? (
-          <span className="flex items-center gap-2">
-            Delete this project and everything stored with it?
-            <Button
-              size="sm"
-              variant="danger"
-              onClick={() =>
-                deleteProject(preview.project_id).then(
-                  () => navigate('/projects'),
-                  () => setConfirmDelete(false),
-                )
-              }
-            >
-              Yes, delete
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
-              Cancel
-            </Button>
-          </span>
-        ) : (
-          <button onClick={() => setConfirmDelete(true)} className="flex items-center gap-1.5 font-medium text-red-ink hover:underline">
-            <Trash2 size={14} /> Delete project
-          </button>
-        )}
+        <span className="flex flex-wrap items-center gap-1">
+          <Button size="sm" variant="ghost" onClick={() => setManage('dup')}>
+            <CopyPlus size={14} /> Duplicate
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setManage('copy')}>
+            <Copy size={14} /> Copy to another brand
+          </Button>
+          {canDelete && (
+            <button onClick={() => setManage('trash')} className="ml-2 flex items-center gap-1.5 font-medium text-red-ink hover:underline">
+              <Trash2 size={14} /> Move project to Trash
+            </button>
+          )}
+        </span>
       </div>
+
+      <CopyProjectDialog
+        open={manage === 'dup' || manage === 'copy'}
+        pickBrand={manage === 'copy'}
+        onClose={() => setManage(null)}
+        project={{ id: preview.project_id, name: preview.project.name, brand_id: preview.project.brand_id }}
+        onDone={() => {
+          notify('Copy created. It starts with its share link off.')
+          navigate('/projects')
+        }}
+      />
+      <TrashDialog
+        open={manage === 'trash'}
+        onClose={() => setManage(null)}
+        kind="project"
+        id={preview.project_id}
+        name={preview.project.name}
+        onDone={() => navigate('/projects')}
+        onRestored={() => navigate(`/previews/${preview.id}`)}
+      />
 
       <ShareDialog
         open={share}

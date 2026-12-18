@@ -43,6 +43,7 @@ export type WorkspaceRow = {
   credits_month?: number
   credits_unlimited?: boolean
   unlimited_label?: string | null
+  deleted_at?: string | null
   created_at: string
   updated_at: string
 }
@@ -61,6 +62,9 @@ export type AdminAgencyRow = {
   id: string; name: string; logo_url: string | null; billing_status: BillingStatus; plan: AgencyPlan; pitch_limit: number | null; created_at: string
   owner_name: string | null; users: number; salespeople: number; brands: number; projects: number; previews: number; prompt_runs_month: number; last_activity: string | null
 }
+
+export type TrashKind = 'agency' | 'brand' | 'project' | 'preview'
+export type TrashRow = { kind: TrashKind; id: string; workspace_id: string; agency_name: string; name: string; detail: string; deleted_at: string; deleted_by_name: string | null; items: number }
 
 export type WorkspaceMemberRow = {
   workspace_id: string
@@ -91,6 +95,7 @@ export type BrandRow = {
   tags: string[]
   is_favorite: boolean
   notes: string | null
+  deleted_at?: string | null
   created_by: string | null
   created_at: string
   updated_at: string
@@ -102,6 +107,7 @@ export type ProjectRow = {
   brand_id: string
   name: string
   status: ProjectStatus
+  deleted_at?: string | null
   created_by: string | null
   created_at: string
   updated_at: string
@@ -120,6 +126,7 @@ export type PreviewRow = {
   share_slug: string | null
   published_at: string | null
   settings: Json
+  deleted_at?: string | null
   created_by: string | null
   created_at: string
   updated_at: string
@@ -298,6 +305,14 @@ export type Database = {
         Returns: string
       }
       am_platform_admin: { Args: Record<string, never>; Returns: boolean }
+      move_to_trash: { Args: { p_kind: TrashKind; p_id: string }; Returns: string }
+      restore_from_trash: { Args: { p_kind: TrashKind; p_id: string }; Returns: undefined }
+      purge_from_trash: { Args: { p_kind: TrashKind; p_id: string }; Returns: undefined }
+      list_trash: { Args: { p_workspace_id?: string | null }; Returns: TrashRow[] }
+      duplicate_project: { Args: { p_project_id: string; p_target_brand_id?: string | null; p_name?: string | null }; Returns: string }
+      duplicate_brand: { Args: { p_brand_id: string; p_target_workspace_id?: string | null; p_name?: string | null }; Returns: string }
+      admin_create_agency: { Args: { p_name: string; p_owner_email?: string | null }; Returns: string }
+      admin_set_agency_owner: { Args: { p_workspace_id: string; p_owner_email: string }; Returns: undefined }
       admin_agencies: { Args: Record<string, never>; Returns: AdminAgencyRow[] }
       admin_build_queue: { Args: Record<string, never>; Returns: AdminBuildRow[] }
       cancel_build_request: { Args: { p_id: string }; Returns: undefined }

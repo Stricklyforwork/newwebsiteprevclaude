@@ -1,3 +1,4 @@
+import { TrashPage } from './pages/Trash'
 import { BadgePercent } from 'lucide-react'
 import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { Admin } from './admin/Admin'
@@ -36,7 +37,7 @@ import { WorkspaceProvider } from './workspace/WorkspaceProvider'
 import { PromptPanel } from './prompts/PromptPanel'
 import { BuildPage } from './prompts/BuildPage'
 
-const custom = new Set(['/chat', '/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/tasks', '/leads', '/prompt-guide', '/library', '/offers', '/admin/agencies', '/admin/builds'])
+const custom = new Set(['/chat', '/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/tasks', '/leads', '/prompt-guide', '/library', '/offers', '/admin/agencies', '/admin/builds', '/admin/trash', '/trash'])
 
 const offersConfig = {
   kind: 'offer' as const, title: 'Offers', summary: 'Discounts, countdowns and games.', noun: 'offer', icon: BadgePercent, tone: '#FF6D00',
@@ -114,6 +115,7 @@ function AppRoutes() {
               <Route path="/analytics" element={<Analytics />} />
               <Route path="/contacts" element={<Contacts />} />
               <Route path="/settings" element={<Settings />} />
+              <Route path="/trash" element={<TrashPage />} />
               <Route path="/new" element={<NewPreview />} />
               {allNavItems
                 .filter((i) => !custom.has(i.path))

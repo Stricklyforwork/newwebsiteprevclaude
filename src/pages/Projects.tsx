@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { FolderKanban, PencilRuler, Plus } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
+import { ProjectMenu } from '../components/ManageActions'
 import { SiteIcon } from '../components/SiteIcon'
 import { StatusBadge } from '../components/StatusBadge'
 import { Button } from '../components/ui/Button'
@@ -18,7 +19,7 @@ export function Projects() {
   const { current } = useWorkspace()
   const navigate = useNavigate()
   const wsId = current?.id
-  const { data, error } = useAsync(() => (wsId ? listProjects(wsId) : Promise.resolve([])), [wsId])
+  const { data, error, reload } = useAsync(() => (wsId ? listProjects(wsId) : Promise.resolve([])), [wsId])
   const stats = useAsync(() => (wsId ? getStats(wsId) : Promise.resolve<Record<string, PreviewStats>>({})), [wsId])
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
@@ -103,7 +104,7 @@ export function Projects() {
                 {shown.length} of {data.length}
               </span>
             </div>
-            {shown.length ? <ProjectTable projects={shown} showBrand stats={stats.data ?? undefined} /> : <p className="px-5 py-8 text-center text-sm text-ink-2">No projects match these filters.</p>}
+            {shown.length ? <ProjectTable projects={shown} showBrand stats={stats.data ?? undefined} onChanged={reload} /> : <p className="px-5 py-8 text-center text-sm text-ink-2">No projects match these filters.</p>}
           </>
         )}
       </Card>
@@ -111,7 +112,7 @@ export function Projects() {
   )
 }
 
-export function ProjectTable({ projects, showBrand, stats }: { projects: ProjectSummary[]; showBrand?: boolean; stats?: Record<string, PreviewStats> }) {
+export function ProjectTable({ projects, showBrand, stats, onChanged }: { projects: ProjectSummary[]; showBrand?: boolean; stats?: Record<string, PreviewStats>; onChanged?: () => void }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
@@ -168,11 +169,14 @@ export function ProjectTable({ projects, showBrand, stats }: { projects: Project
                 </td>
                 <td className="hidden px-3 py-3 text-right text-ink-2 lg:table-cell">{timeAgo(p.created_at)}</td>
                 <td className="px-5 py-3 text-right">
-                  {pv && (
-                    <Link to={`/studio/${pv.id}`} className="inline-flex items-center gap-1.5 rounded-sm px-2 py-1 text-[13px] font-medium text-action hover:bg-selected" aria-label={`Edit ${p.name} in Studio`}>
-                      <PencilRuler size={14} /> <span className="hidden md:inline">Studio</span>
-                    </Link>
-                  )}
+                  <div className="inline-flex items-center gap-1">
+                    {pv && (
+                      <Link to={`/studio/${pv.id}`} className="inline-flex items-center gap-1.5 rounded-sm px-2 py-1 text-[13px] font-medium text-action hover:bg-selected" aria-label={`Edit ${p.name} in Studio`}>
+                        <PencilRuler size={14} /> <span className="hidden md:inline">Studio</span>
+                      </Link>
+                    )}
+                    {onChanged && <ProjectMenu project={p} onChanged={onChanged} />}
+                  </div>
                 </td>
               </tr>
             )
