@@ -236,7 +236,7 @@ export function embedVideoUrl(raw: string): string | null {
 }
 
 /** An extra design the customer can switch to. The preview's own website is always option A. */
-export type Variant = { label: string; url: string }
+export type Variant = { label: string; url: string; promptId?: string }
 
 /** The bar customers use to switch designs, compare and comment. */
 export type ViewerBar = { enabled: boolean; position: 'top' | 'bottom' | 'left' | 'right' | 'widget'; compare: boolean; comments: boolean; mainLabel: string }

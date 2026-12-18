@@ -5,7 +5,8 @@ import { BuildButton, BuildRequests } from '../components/BuildRequests'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { getStudioUrl } from '../data/api'
-import { COVERAGE_LABEL, TIER_INFO, continueConcept, creditSettings, listRuns, myCredits, retryConcept, type ConceptRow, type CreditSettings, type CreditState, type RunDetail } from '../data/promptEngine'
+import { findBuiltSite } from '../data/buildLink'
+import { COVERAGE_LABEL, TIER_INFO, continueConcept, creditSettings, listBuildNotes, listRuns, myCredits, retryConcept, type ConceptRow, type CreditSettings, type CreditState, type RunDetail } from '../data/promptEngine'
 import type { BrandPromptRow, BrandRow } from '../lib/database.types'
 import { cn } from '../lib/cn'
 import { timeAgo } from '../lib/time'
@@ -197,6 +198,21 @@ function NextSteps({ brand, c, p, settings, credits, onStarted }: { brand: Brand
 }
 
 /** The prompt text with its headings and lists easy to scan. The copied text stays exact. */
+/** Where this prompt's built site lives, once someone added it to a project on the Build page. */
+function BuiltIn({ brand, promptId }: { brand: BrandRow; promptId: string }) {
+  const at = useAsync(async () => {
+    const notes = await listBuildNotes(brand.id).catch(() => [])
+    const url = notes.find((n) => n.prompt_id === promptId)?.published_url ?? null
+    return findBuiltSite(brand.workspace_id, brand.id, promptId, url)
+  }, [brand.id, promptId])
+  if (!at.data) return null
+  return (
+    <Link to={`/studio/${at.data.previewId}`} className="mt-0.5 block text-xs font-semibold text-action hover:underline">
+      Built site in {at.data.projectName} ({at.data.slot})
+    </Link>
+  )
+}
+
 export function PromptText({ text, className }: { text: string; className?: string }) {
   const lines = text.split('\n')
   const heading = (l: string) => {
@@ -341,6 +357,7 @@ export function PromptReader({ runs, compact, brand, onChange, variant: wanted }
                 <span className="block text-xs text-ink-2">
                   {(p.char_count ?? [...p.body].length).toLocaleString()} of 50,000 characters. {tierName(run.run.tier)} depth.
                 </span>
+                {!compact && brand && <BuiltIn brand={brand} promptId={p.id} />}
               </span>
               {!compact && brand && <SaveExampleButton key={p.id} p={p} workspaceId={brand.workspace_id} industry={run.run.industry_slug} style={run.run.style_slug} />}
               {!compact && <DownloadButton text={p.body} name={`${p.title}`} />}
