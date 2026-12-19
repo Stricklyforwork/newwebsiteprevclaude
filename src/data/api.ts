@@ -529,6 +529,18 @@ export async function setResponseStatus(id: string, status: ResponseRow['status'
   fail(error)
 }
 
+/** Marks a customer's order paid (or not). A payment webhook can set the same fields later. */
+export async function setOrderPaid(id: string, paid: { amount: number | null; via: string } | null) {
+  const patch = paid ? { paid_at: nowIso(), paid_amount: paid.amount, paid_via: paid.via } : { paid_at: null, paid_amount: null, paid_via: null }
+  if (!supabase) {
+    const r = demo.responses.find((x) => x.id === id)
+    if (r) Object.assign(r, patch)
+    return
+  }
+  const { error } = await supabase.from('preview_responses').update(patch).eq('id', id)
+  fail(error)
+}
+
 /** Saves the team's reply. The customer sees it under "Your comments" on their link. */
 export async function replyToResponse(id: string, reply: string) {
   const text = reply.trim().slice(0, 2000) || null

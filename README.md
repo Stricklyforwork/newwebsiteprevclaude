@@ -4,6 +4,13 @@ A website presentation and sales platform for agencies. Paste a client's website
 
 ## What is in this build
 
+### Connect checkout
+
+- Pricing setup has a Checkout box: paste payment links from your own Stripe, PayPal (PayPal.Me), HighLevel Payments or any other checkout. Money goes straight to the agency.
+- After the customer accepts, the thank-you screen shows Pay now with the amount due (the deposit when they pay part now) and one button per link. PayPal.Me links get the amount filled in. Other checkouts show the amount to enter.
+- Opening a checkout and "I've paid" are recorded. Orders has a From preview links list with Not paid, Opened checkout, Customer says paid and Paid, plus Mark paid and Undo.
+- `preview_responses` gains `paid_at`, `paid_amount` and `paid_via`, so a Stripe Connect or payment webhook can mark orders paid later without changing the pages.
+
 ### Preview setup
 
 - The Studio's right panel opens on Preview setup with four areas: Pricing setup (packages with base, low and crossed-out prices, add-ons, deposit, discount rules), Next Step button, Toolbar, and Designs and setup options (extra designs and their current website).

@@ -1,12 +1,12 @@
 import { DealSettings } from './DealSettings'
 import { priceRanges } from './offerClock'
-import { ArrowDown, ArrowUp, ChevronRight, Copy, DollarSign, PanelTop, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, DollarSign, PanelTop, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { listProducts } from '../data/api'
 import type { ProductRow } from '../lib/database.types'
 import { billingSuffix, money } from '../lib/money'
 import { cn } from '../lib/cn'
-import { BAR_ID, HUB_ID, PRICING_ID, VIEW_ID, anchorLabel, videoSource, isStandalone, uid, type Addon, type Hub, type Landing, type PricePackage, type HubAction, type StudioComponent, type ViewerBar } from './model'
+import { BAR_ID, HUB_ID, PRICING_ID, VIEW_ID, checkoutProviders, payUrl, type Checkout, type CheckoutProvider, anchorLabel, videoSource, isStandalone, uid, type Addon, type Hub, type Landing, type PricePackage, type HubAction, type StudioComponent, type ViewerBar } from './model'
 import type { StudioApi } from './useStudioDoc'
 import { addBlock, groupOf, offerSlot, pricingArchetypes } from './componentCatalog'
 import { ExtrasSettings } from './ExtrasSettings'
@@ -828,8 +828,50 @@ export function PricingSetup({ api, workspaceId }: { api: StudioApi; workspaceId
         </section>
 
         <DealSettings l={l} set={set} />
+
+        <CheckoutSettings l={l} set={set} />
       </div>
     </div>
+  )
+}
+
+/** Where customers pay: payment links from the agency's own Stripe, PayPal or HighLevel account. */
+function CheckoutSettings({ l, set }: { l: Landing; set: (patch: Partial<Landing>) => void }) {
+  const c: Checkout = l.checkout ?? { links: {} }
+  const put = (patch: Partial<Checkout>) => set({ checkout: { ...c, ...patch } })
+  const setLink = (id: CheckoutProvider, v: string) => put({ links: { ...c.links, [id]: v } })
+  const count = checkoutProviders.filter((p) => payUrl(p.id, c.links[p.id] ?? '', 1)).length
+  return (
+    <section className="space-y-3 rounded-md border border-line p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Checkout</h3>
+        <span className={cn('rounded-full px-2 py-px text-[11px] font-semibold', count ? 'bg-[#E6F4EA] text-[#137333]' : 'bg-app text-ink-2')}>{count ? `${count} connected` : 'Not connected'}</span>
+      </div>
+      <p className="text-[12px] text-ink-2">Paste payment links from your own accounts. After customers accept, they see Pay buttons for the amount due now. Money goes straight to you.</p>
+      {checkoutProviders.map((p) => {
+        const v = c.links[p.id] ?? ''
+        const bad = v.trim() !== '' && !payUrl(p.id, v, 1)
+        return (
+          <div key={p.id}>
+            <div className="flex items-center justify-between text-[13px] font-medium">
+              {p.id === 'other' ? (
+                <input value={c.otherLabel ?? ''} onChange={(e) => put({ otherLabel: e.target.value })} placeholder="Other (name it)" aria-label="Other checkout name" className="h-6 w-40 rounded-sm border border-transparent px-1 -ml-1 text-[13px] font-medium hover:border-line focus:border-action focus:outline-none" />
+              ) : (
+                p.label
+              )}
+              {payUrl(p.id, v, 1) && <Check size={14} className="text-[#137333]" aria-label="Connected" />}
+            </div>
+            <input value={v} onChange={(e) => setLink(p.id, e.target.value)} placeholder={p.placeholder} aria-label={`${p.label} payment link`} aria-invalid={bad} className={cn(inputCls, 'mt-1', bad && 'border-red-ink')} />
+            <p className={cn('mt-0.5 text-[11px]', bad ? 'text-red-ink' : 'text-ink-3')}>{bad ? 'That is not a web link. Paste the full https:// link.' : p.hint}</p>
+          </div>
+        )
+      })}
+      <label className="block text-[13px] font-medium">
+        Note under the Pay buttons (optional)
+        <input value={c.note ?? ''} onChange={(e) => put({ note: e.target.value })} placeholder="Prefer a check or bank transfer? Reply to our email." className={cn(inputCls, 'mt-1')} />
+      </label>
+      {count === 0 && <p className="text-[11px] text-ink-3">No links: customers accept and you follow up to collect payment.</p>}
+    </section>
   )
 }
 

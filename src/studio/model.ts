@@ -219,6 +219,41 @@ export type Landing = {
   extras?: Extras
   /** The agency's discount rules: the lowest price, a guaranteed minimum, steps and game stacking. */
   deal?: DealRules
+  /** Where customers pay after they accept. Payment links from the agency's own accounts. */
+  checkout?: Checkout
+}
+
+/**
+ * Payment links the agency pastes from its own Stripe, PayPal or HighLevel account. Money goes straight
+ * to the agency. Kept separate from pricing so a Stripe Connect checkout can replace links later.
+ */
+export type CheckoutProvider = 'stripe' | 'paypal' | 'highlevel' | 'other'
+export type Checkout = { links: Partial<Record<CheckoutProvider, string>>; otherLabel?: string; note?: string }
+export const checkoutProviders: { id: CheckoutProvider; label: string; hint: string; placeholder: string }[] = [
+  { id: 'stripe', label: 'Stripe', hint: 'A Stripe payment link. Make it "customer chooses what to pay" so one link works for any total.', placeholder: 'https://buy.stripe.com/…' },
+  { id: 'paypal', label: 'PayPal', hint: 'Your PayPal.Me link. We add the amount due for them.', placeholder: 'https://paypal.me/youragency' },
+  { id: 'highlevel', label: 'HighLevel Payments', hint: 'A HighLevel payment link or order form.', placeholder: 'https://link.yourdomain.com/payment-link/…' },
+  { id: 'other', label: 'Other', hint: 'Square, invoice page or any other checkout link.', placeholder: 'https://' },
+]
+
+/** The link a customer opens to pay. PayPal.Me links get the amount added; other links open as they are. */
+export function payUrl(provider: CheckoutProvider, raw: string, amount: number): string | null {
+  const v = raw.trim()
+  if (!v) return null
+  let u: URL
+  try {
+    u = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`)
+  } catch {
+    return null
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+  const host = u.hostname.replace(/^www\./, '')
+  if (provider === 'paypal' && (host === 'paypal.me' || (host === 'paypal.com' && u.pathname.startsWith('/paypalme/')))) {
+    const parts = u.pathname.split('/').filter(Boolean)
+    const name = host === 'paypal.me' ? parts[0] : parts[1]
+    if (name && amount > 0) return `https://paypal.me/${name}/${amount.toFixed(2)}USD`
+  }
+  return u.href
 }
 
 /** A color set the agency offers. */
