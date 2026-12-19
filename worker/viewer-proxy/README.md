@@ -13,21 +13,23 @@ It also removes the headers that stop some sites from loading inside a frame, an
 page `noindex` so search engines skip the copies. It only serves websites that belong to a
 preview in New Website Preview (database function `viewer_site_allowed`).
 
-## One-time setup (about 15 minutes)
+## One-time setup (about 10 minutes)
 
-1. Make a free account at cloudflare.com and add a domain you own (Websites > Add a site).
-   Follow Cloudflare's steps to switch the domain's nameservers. You can use a cheap spare domain.
-2. In Cloudflare DNS for that domain, add a record:
-   type `AAAA`, name `*.view`, address `100::`, proxied (orange cloud) on.
-3. Make an API token: My Profile > API Tokens > Create Token > "Edit Cloudflare Workers" template.
-   Under Zone Resources pick your domain. Copy the token.
-4. Copy your Account ID from the right side of the domain's Overview page.
-5. In GitHub: repository Settings > Secrets and variables > Actions.
-   - Secrets: `CLOUDFLARE_API_TOKEN` (step 3) and `CLOUDFLARE_ACCOUNT_ID` (step 4).
-   - Variables: `VIEWER_PROXY_HOST` = `view.yourdomain.com`.
-6. Actions > "Deploy viewer proxy" > Run workflow. Then Actions > "Deploy to GitHub Pages" > Run workflow.
+The GitHub workflow does the deploy and the DNS record. You only make the account and the key.
 
-After that, shared links load websites through the proxy. Comments made from then on land exactly.
+1. Go to dash.cloudflare.com and sign up (free).
+2. Get a domain into Cloudflare. Easiest: Domain Registration > Register Domains, and buy a cheap
+   one like `yournamepreview.com` (about $10 a year). It is ready right away.
+   (Or add a domain you already own under Websites > Add a domain, and change its nameservers.)
+3. My Profile > API Tokens > Create Token > "Edit Cloudflare Workers" > Use template.
+   Click "+ Add more" under Permissions and add Zone > DNS > Edit.
+   Under Zone Resources pick your domain. Continue > Create Token. Copy it.
+4. In GitHub: this repository > Settings > Secrets and variables > Actions.
+   - Secrets tab > New repository secret: name `CLOUDFLARE_API_TOKEN`, value the token.
+   - Variables tab > New repository variable: name `VIEWER_PROXY_HOST`, value `view.yourdomain.com`.
+5. Actions > "Deploy viewer proxy" > Run workflow. When it is green, Actions > "Deploy to GitHub Pages" > Run workflow.
+
+After that, shared links load websites through the proxy, and comments made from then on land exactly.
 To turn it off, delete the `VIEWER_PROXY_HOST` variable and run "Deploy to GitHub Pages" again.
 
 ## Limits
