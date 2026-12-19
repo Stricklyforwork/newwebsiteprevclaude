@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Content, Landing, StudioDoc } from './model'
-import { clockPct, DEFAULT_STEPS, type ClockOffer, type DealRules } from '../lib/deal'
+import { clockPct, DEFAULT_STEPS, effectiveMaxPct, type ClockOffer, type DealRules } from '../lib/deal'
 import { clockSkew, customerKey, loadClock, serverStart, useDealStore } from './dealStore'
 export { customerKey }
 
@@ -44,6 +44,20 @@ export function websitePrice(l: Landing): number {
   return p ? p.price : l.basePrice
 }
 
+/** The low price set for a website price: the package with that price, or the main item. Undefined when none. */
+export function lowPriceFor(l: Landing, price: number): number | undefined {
+  const packages = l.packages ?? []
+  const low = packages.length ? packages.find((x) => x.price === price)?.lowPrice : price === l.basePrice ? l.lowPrice : undefined
+  return low && low > 0 && low < price ? low : undefined
+}
+
+/** Every price the customer can pick, with its low price when the agency set one. */
+export function priceRanges(l: Landing): { name: string; price: number; low?: number }[] {
+  const packages = (l.packages ?? []).filter((p) => p.price > 0)
+  if (packages.length) return packages.map((p) => ({ name: p.name, price: p.price, low: lowPriceFor(l, p.price) }))
+  return l.basePrice > 0 ? [{ name: l.baseLabel || 'Website', price: l.basePrice, low: lowPriceFor(l, l.basePrice) }] : []
+}
+
 /** A live countdown, with discounts in percent of the website price. */
 export type Offer = ClockOffer & { name: string; full: number }
 
@@ -71,8 +85,10 @@ export function offerOf(doc: StudioDoc, c: StudioDoc['components'][number]): Off
   const full = site > 0 ? site : Math.max(0, c.content.fullPrice ?? 0)
   const rules = doc.landing.deal
   let { startPct, endPct } = countdownPcts(c.content, full)
-  if (rules && rules.maxPct > 0) {
-    startPct = Math.min(startPct, rules.maxPct)
+  // Never start below the low price (or the rules' lowest price).
+  const low = site > 0 ? lowPriceFor(doc.landing, site) : undefined
+  if (low || (rules && rules.maxPct > 0)) {
+    startPct = Math.min(startPct, Math.floor(effectiveMaxPct(full, low, rules ?? { maxPct: 95 })))
     endPct = Math.min(endPct, startPct)
   }
   if (!full || !startPct) return null

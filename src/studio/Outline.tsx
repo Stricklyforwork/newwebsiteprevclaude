@@ -7,7 +7,7 @@ import { billingSuffix, money } from '../lib/money'
 import { cn } from '../lib/cn'
 import { HUB_ID, VIEW_ID, anchorLabel, videoSource, isStandalone, uid, type Addon, type Hub, type Landing, type PricePackage, type HubAction, type StudioComponent, type ViewerBar } from './model'
 import type { StudioApi } from './useStudioDoc'
-import { groupOf, pricingArchetypes } from './componentCatalog'
+import { addBlock, groupOf, offerSlot, pricingArchetypes } from './componentCatalog'
 import { ExtrasSettings } from './ExtrasSettings'
 
 const inputCls = 'h-9 w-full rounded-sm border border-line bg-surface px-2.5 text-sm text-ink hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none'
@@ -78,7 +78,10 @@ export function Outline({ api, onPick, onTry, part = 'all' }: { api: StudioApi; 
       return { ...d, components: arr }
     })
   }
+  // One video, receipt or chat, and one offer per slot: those can't be copied.
+  const canCopy = (c: StudioComponent) => !addBlock(doc, c) && !offerSlot(c.archetype)
   function duplicate(c: StudioComponent) {
+    if (!canCopy(c)) return
     const copy = { ...structuredClone(c), id: uid(), name: `${c.name} copy` }
     api.update((d) => ({ ...d, components: [...d.components, copy] }))
   }
@@ -157,6 +160,11 @@ export function Outline({ api, onPick, onTry, part = 'all' }: { api: StudioApi; 
                       <span className={cn('block truncate text-[11px]', warn ? 'text-yellow-ink' : 'text-ink-2')}>{text}</span>
                     </span>
                   </button>
+                  {c.inHub && (
+                    <button onClick={() => api.updateComponent(c.id, { inHub: false, standalone: true })} title="Listed in the Next Step button. Click to take it out." className="shrink-0 rounded-full bg-selected px-1.5 py-px text-[10px] font-semibold text-action hover:bg-[#FCE8E6] hover:text-red-ink">
+                      Next Step
+                    </button>
+                  )}
                   <Switch on={c.enabled} onChange={(enabled) => api.updateComponent(c.id, { enabled })} label={c.enabled ? `Turn off ${c.name}` : `Turn on ${c.name}`} />
                 </div>
                 <div className="hidden items-center gap-0.5 pb-1 pl-11 group-focus-within:flex group-hover:flex">
@@ -169,10 +177,10 @@ export function Outline({ api, onPick, onTry, part = 'all' }: { api: StudioApi; 
                   <button onClick={() => move(c.id, -1)} disabled={i === list.length - 1} title="Move down (behind)" aria-label="Move down" className={cn(act, 'disabled:opacity-30')}>
                     <ArrowDown size={14} />
                   </button>
-                  <button onClick={() => duplicate(c)} title="Duplicate" aria-label="Duplicate" className={act}>
+                  <button onClick={() => duplicate(c)} disabled={!canCopy(c)} title={canCopy(c) ? 'Duplicate' : 'Only one of these fits on a preview'} aria-label="Duplicate" className={cn(act, 'disabled:opacity-30')}>
                     <Copy size={13} />
                   </button>
-                  <button onClick={() => api.updateComponent(c.id, { inHub: !c.inHub })} title={c.inHub ? 'Remove from Next Step' : 'Put in Next Step'} aria-label={c.inHub ? 'Remove from Next Step' : 'Put in Next Step'} className={cn(act, c.inHub && 'text-action')}>
+                  <button onClick={() => api.updateComponent(c.id, c.inHub ? { inHub: false, standalone: true } : { inHub: true })} title={c.inHub ? 'Remove from Next Step' : 'Put in Next Step'} aria-label={c.inHub ? 'Remove from Next Step' : 'Put in Next Step'} className={cn(act, c.inHub && 'text-action')}>
                     <SquareArrowRight size={14} />
                   </button>
                   <span className="flex-1" />
@@ -362,18 +370,14 @@ export function HubSettings({ api, onTry }: { api: StudioApi; onTry: () => void 
 
         <section>
           <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">What is inside</h3>
-          <p className="mt-0.5 text-xs text-ink-2">Tick a component to list it in the widget. Set page placement in each component's Behavior tab.</p>
-          {comps.length === 0 ? (
-            <p className="mt-2 text-xs text-ink-3">Add components from the left first.</p>
-          ) : (
+          <p className="mt-0.5 text-xs text-ink-2">Manage this in Layers, on the left. Hover a layer and click the arrow button to put it in or take it out. Layers inside show a blue Next Step tag.</p>
+          {inHub.length > 0 && (
             <ul className="mt-2 space-y-1">
-              {comps.map((c) => (
-                <li key={c.id}>
-                  <label className="flex items-center gap-2 rounded-sm px-1 py-1 text-[13px] hover:bg-hover">
-                    <input type="checkbox" checked={!!c.inHub} onChange={(e) => api.updateComponent(c.id, { inHub: e.target.checked })} className="size-4 accent-[#1967D2]" />
-                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                    <span className="shrink-0 text-[11px] text-ink-3">{isStandalone(c) ? 'also on page' : 'widget only'}</span>
-                  </label>
+              {inHub.map((c) => (
+                <li key={c.id} className="flex items-center gap-2 rounded-sm px-1 py-1 text-[13px]">
+                  <SquareArrowRight size={13} className="shrink-0 text-action" />
+                  <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                  <span className="shrink-0 text-[11px] text-ink-3">{isStandalone(c) ? 'also on page' : 'widget only'}</span>
                 </li>
               ))}
             </ul>
@@ -546,11 +550,8 @@ export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi;
             </>
           ) : (
             <>
-              <div className="grid grid-cols-[1fr_96px] gap-2">
-                {label('Main item', <input value={l.baseLabel} onChange={(e) => set({ baseLabel: e.target.value })} className={inputCls} />)}
-                {label('Price', <input type="number" min={0} value={l.basePrice || ''} onChange={(e) => set({ basePrice: Math.max(0, Number(e.target.value) || 0) })} placeholder="0" className={inputCls} />)}
-              </div>
-              {label('Regular price (shown crossed out)', <input type="number" min={0} value={l.listPrice || ''} onChange={(e) => set({ listPrice: Math.max(0, Number(e.target.value) || 0) })} placeholder="Leave empty for no discount" className={inputCls} />)}
+              {label('Main item', <input value={l.baseLabel} onChange={(e) => set({ baseLabel: e.target.value })} className={inputCls} />)}
+              <PriceTrio price={l.basePrice} low={l.lowPrice} list={l.listPrice} onChange={(patch) => set({ ...(patch.price !== undefined ? { basePrice: patch.price } : {}), ...('lowPrice' in patch ? { lowPrice: patch.lowPrice } : {}), ...('listPrice' in patch ? { listPrice: patch.listPrice } : {}) })} />
               {l.basePrice > 0 && (l.listPrice ?? 0) > l.basePrice && <p className="text-[11px] font-medium text-[#137333]">Customers see {money(l.listPrice!)} crossed out, {money(l.basePrice)} as their price, and "You save {money(l.listPrice! - l.basePrice)}".</p>}
               {!l.basePrice && <p className="text-[11px] text-ink-3">No price: the last step becomes "Approve" with no totals.</p>}
             </>
@@ -612,6 +613,68 @@ export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi;
   )
 }
 
+/**
+ * Base price, low price and regular price for one package or the main item, with a range bar.
+ * The low price is the floor for every discount. It can never sit above the base price, and the
+ * crossed-out regular price can never sit below it, so the customer never sees a price that makes no sense.
+ */
+function PriceTrio({ price, low, list, onChange }: { price: number; low?: number; list?: number; onChange: (patch: { price?: number; lowPrice?: number; listPrice?: number }) => void }) {
+  const num = (v: string) => Math.max(0, Math.round(Number(v) || 0))
+  const lowBad = !!low && price > 0 && low >= price
+  const listBad = !!list && price > 0 && list <= price
+  const okLow = !!low && price > 0 && low < price
+  return (
+    <div className="space-y-1">
+      <div className="grid grid-cols-3 gap-1.5">
+        <label className="block">
+          <span className="mb-0.5 block text-[11px] font-medium text-ink-2">Base price</span>
+          <input type="number" min={0} value={price || ''} onChange={(e) => onChange({ price: num(e.target.value) })} placeholder="0" aria-label="Base price" className={inputCls} />
+        </label>
+        <label className="block">
+          <span className="mb-0.5 block text-[11px] font-medium text-ink-2">Low price</span>
+          <input
+            type="number"
+            min={0}
+            value={low || ''}
+            onChange={(e) => onChange({ lowPrice: num(e.target.value) || undefined })}
+            onBlur={() => lowBad && onChange({ lowPrice: undefined })}
+            placeholder="None"
+            aria-label="Low price"
+            aria-invalid={lowBad}
+            className={cn(inputCls, lowBad && 'border-red-ink')}
+          />
+        </label>
+        <label className="block">
+          <span className="mb-0.5 block text-[11px] font-medium text-ink-2">Crossed out</span>
+          <input
+            type="number"
+            min={0}
+            value={list || ''}
+            onChange={(e) => onChange({ listPrice: num(e.target.value) || undefined })}
+            onBlur={() => listBad && onChange({ listPrice: undefined })}
+            placeholder="None"
+            aria-label="Regular price, shown crossed out"
+            aria-invalid={listBad}
+            className={cn(inputCls, listBad && 'border-red-ink')}
+          />
+        </label>
+      </div>
+      {lowBad && <p className="text-[11px] font-medium text-red-ink">The low price has to be under the base price. It clears when you leave the box.</p>}
+      {listBad && <p className="text-[11px] font-medium text-red-ink">The crossed-out price has to be above the base price. It clears when you leave the box.</p>}
+      {okLow && (
+        <div className="pt-1">
+          <div className="relative h-2 rounded-full bg-[#E8EAED]">
+            <div className="absolute inset-y-0 rounded-full bg-[#34A853]" style={{ left: `${(low! / price) * 100}%`, right: 0 }} />
+          </div>
+          <p className="mt-0.5 text-[11px] text-ink-2">
+            Offers move the price between {money(low!)} and {money(price)}. Up to {money(price - low!)} ({Math.round(((price - low!) / price) * 100)}%) off.
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** Packages, pay-part-now, the do-it-yourself comparison and the agreement for the pricing page. */
 function PricingSettings({ l, set }: { l: Landing; set: (patch: Partial<Landing>) => void }) {
   const packages = l.packages ?? []
@@ -635,10 +698,7 @@ function PricingSettings({ l, set }: { l: Landing; set: (patch: Partial<Landing>
                   <Trash2 size={14} />
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <input type="number" min={0} value={p.price || ''} onChange={(e) => setPkg(p.id, { price: num(e.target.value) })} placeholder="Price" aria-label="Package price" className={inputCls} />
-                <input type="number" min={0} value={p.listPrice || ''} onChange={(e) => setPkg(p.id, { listPrice: num(e.target.value) })} placeholder="Regular price" aria-label="Package regular price" className={inputCls} />
-              </div>
+              <PriceTrio price={p.price} low={p.lowPrice} list={p.listPrice} onChange={(patch) => setPkg(p.id, patch)} />
               <input value={p.note} onChange={(e) => setPkg(p.id, { note: e.target.value })} placeholder="One line on what is included" aria-label="Package note" className={inputCls} />
               <label className="flex items-center gap-2 text-[12px] text-ink-2">
                 <input type="checkbox" checked={!!p.best} onChange={(e) => set({ packages: packages.map((x) => ({ ...x, best: x.id === p.id ? e.target.checked : false })) })} className="size-3.5 accent-[#1967D2]" /> Mark as best value
@@ -668,8 +728,8 @@ function PricingSettings({ l, set }: { l: Landing; set: (patch: Partial<Landing>
         <div className="mt-2 space-y-1.5">
           {diy.map((d) => (
             <div key={d.id} className="flex gap-1.5">
-              <input value={d.label} onChange={(e) => setDiy(d.id, { label: e.target.value })} placeholder="Freelance designer" aria-label="Cost name" className={inputCls} />
-              <input type="number" min={0} value={d.price || ''} onChange={(e) => setDiy(d.id, { price: num(e.target.value) })} placeholder="$" aria-label="Cost" className={cn(inputCls, 'w-24 shrink-0')} />
+              <input value={d.label} onChange={(e) => setDiy(d.id, { label: e.target.value })} placeholder="Freelance designer" aria-label="Cost name" className={cn(inputCls, 'min-w-0 flex-1')} />
+              <input type="number" min={0} value={d.price || ''} onChange={(e) => setDiy(d.id, { price: num(e.target.value) })} placeholder="$" aria-label="Cost" className={cn(inputCls, '!w-24 shrink-0')} />
               <button onClick={() => set({ diy: diy.filter((x) => x.id !== d.id) })} aria-label={`Remove ${d.label}`} className="grid size-9 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-red-ink">
                 <Trash2 size={14} />
               </button>

@@ -56,7 +56,7 @@ const pricedLanding = {
     depositPct: 50,
     packages: [
       { id: 'pk-1', name: 'Starter', price: 1800, listPrice: 2200, note: '5 pages, mobile ready' },
-      { id: 'pk-2', name: 'Growth', price: 2400, listPrice: 3000, note: '10 pages, booking and SEO setup', best: true },
+      { id: 'pk-2', name: 'Growth', price: 2400, lowPrice: 1900, listPrice: 3000, note: '10 pages, booking and SEO setup', best: true },
       { id: 'pk-3', name: 'Premium', price: 3600, listPrice: 4500, note: 'Unlimited pages and online store' },
     ],
     addons: [

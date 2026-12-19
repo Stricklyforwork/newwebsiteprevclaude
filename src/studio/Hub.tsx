@@ -90,6 +90,24 @@ export function HubWidget({ doc, items: allItems, live, design, selected, lifted
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSignal?.n])
 
+  // Escape or a click anywhere outside puts the panel away.
+  useEffect(() => {
+    if (!open || design) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && !t.closest('[data-hub]')) setOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onDown)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onDown)
+    }
+  }, [open, design])
+
   const showPanel = design ? selected : open
   const side = hub.position === 'bottom-left' ? 'left' : 'right'
   const bottom = lifted ? 76 : 16

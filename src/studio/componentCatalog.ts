@@ -38,7 +38,38 @@ export function makeRoomFor(doc: StudioDoc, archetype: string) {
   return doc.components.filter((c) => !drop.has(c.id))
 }
 /** Best practice: one of each of these per preview. */
-export const singleTypes = new Set<string>(['videointro', 'floatcard', 'announcement', 'chat', 'header', 'pitchnav', 'footer', 'toolbar', 'modal'])
+export const singleTypes = new Set<string>([
+  'videointro', 'videocall', 'floatcard', 'announcement', 'chat', 'header', 'pitchnav', 'footer', 'toolbar', 'modal',
+  'packages', 'comparison', 'calculator', 'services', 'receipt', 'purchase', 'pricingbtn', 'feedbackbtn',
+  'approval', 'approvals', 'comments', 'screenshots', 'calendar', 'sms',
+])
+
+/**
+ * Kinds where one per preview is the most that makes sense, whatever the widget is called.
+ * Video: the welcome page has its own video, so the website gets one more at most.
+ * Approval: one place to approve. The Next Step button can also approve.
+ */
+const singleArchetypes: Partial<Record<string, string>> = {
+  video: 'One video on the website is the most. The welcome page has its own video.',
+  approval: 'One approval is enough. Customers can also approve from the Next Step button.',
+  chat: 'One chat per preview.',
+  receipt: 'One receipt per preview.',
+}
+
+/**
+ * Why this widget can't be added right now, or null when it can. Offers are not blocked here:
+ * a new one swaps out the old one in its slot.
+ */
+export function addBlock(doc: StudioDoc, item: { type: string; archetype: string }): string | null {
+  const same = doc.components.filter((c) => c.archetype === item.archetype)
+  if (item.archetype === 'video') {
+    const place = doc.landing.videoPlace ?? 'welcome'
+    if (doc.landing.enabled && doc.landing.videoUrl.trim() && place !== 'welcome') return 'Your welcome video already shows on the website. Change "Where the video shows" to Welcome to add another.'
+  }
+  if (singleArchetypes[item.archetype] && same.length > 0) return singleArchetypes[item.archetype]!
+  if (singleTypes.has(item.type) && doc.components.some((c) => c.type === item.type)) return 'Already on this preview. One is best.'
+  return null
+}
 
 /** Which group a component belongs to, for the summary panel. */
 export function groupOf(type: string): Group {

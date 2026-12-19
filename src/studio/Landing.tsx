@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { customerKey } from './render/Widgets'
 import { useDeal, type DealSetup } from './useDeal'
 import { holdPrice, setPickedPrice } from './dealStore'
+import { SAVED_EVENT } from './picks'
 import { CouponBadgePill, HoldBanner } from './Coupons'
 import { cn } from '../lib/cn'
 import { billingSuffix, money } from '../lib/money'
@@ -34,6 +35,20 @@ function useSaved<T>(name: string, init: T): [T, (v: T | ((old: T) => T)) => voi
       /* storage full or blocked */
     }
   }, [key, v])
+  // Widgets on the website (packages, calculator) write the same picks. Pick them up right away.
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== key || !key) return
+      try {
+        const raw = localStorage.getItem(key)
+        if (raw !== null) setV(JSON.parse(raw) as T)
+      } catch {
+        /* ignore */
+      }
+    }
+    window.addEventListener(SAVED_EVENT, on)
+    return () => window.removeEventListener(SAVED_EVENT, on)
+  }, [key])
   return [v, setV]
 }
 

@@ -3,7 +3,7 @@ import { cn } from '../lib/cn'
 import { money } from '../lib/money'
 import { DEFAULT_STEPS, STEP_CHOICES, type DealRules } from '../lib/deal'
 import type { Landing } from './model'
-import { websitePrice } from './offerClock'
+import { priceRanges, websitePrice } from './offerClock'
 
 const inputCls = 'h-9 w-full rounded-sm border border-line bg-surface px-2.5 text-sm text-ink hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none'
 const chip = (on: boolean, off?: boolean) =>
@@ -23,6 +23,31 @@ export function DealSettings({ l, set }: { l: Landing; set: (patch: Partial<Land
   const floor = price > 0 ? Math.round(price * (1 - d.maxPct / 100)) : 0
   const guarantee = Math.min(d.guaranteePct ?? 0, d.maxPct)
   const dollars = (pct: number) => (price > 0 ? money(Math.round(price * pct) / 100) : '')
+  const ranges = priceRanges(l)
+  const withLow = ranges.filter((r) => r.low)
+  const top = Math.max(1, ...ranges.map((r) => r.price))
+  // The price range chart: each package from its low price to its base price.
+  const chart = ranges.length > 0 && (
+    <div className="space-y-1.5">
+      {ranges.map((r) => {
+        const floorHere = r.low ?? (on ? Math.round(r.price * (1 - d.maxPct / 100)) : r.price)
+        return (
+          <div key={r.name + r.price}>
+            <div className="flex justify-between text-[11px] text-ink-2">
+              <span className="truncate font-medium text-ink">{r.name}</span>
+              <span className="tabular-nums">
+                {floorHere < r.price ? `${money(floorHere)} to ${money(r.price)}` : `${money(r.price)}, no discounts`}
+              </span>
+            </div>
+            <div className="relative mt-0.5 h-2 rounded-full bg-[#F1F3F4]">
+              <div className={cn('absolute inset-y-0 rounded-full', r.low ? 'bg-[#34A853]' : 'bg-[#A8DAB5]')} style={{ left: `${(floorHere / top) * 100}%`, width: `${Math.max(1, ((r.price - floorHere) / top) * 100)}%` }} />
+            </div>
+          </div>
+        )
+      })}
+      <p className="text-[11px] text-ink-3">{withLow.length ? 'Dark green uses the low price you set on the package. Light green uses the percent below.' : 'Set a low price on a package to give it its own floor.'}</p>
+    </div>
+  )
 
   return (
     <section className="space-y-4 rounded-md border border-line p-3">
@@ -33,16 +58,18 @@ export function DealSettings({ l, set }: { l: Landing; set: (patch: Partial<Land
           On
         </label>
       </div>
+      {chart}
       {!on ? (
-        <p className="text-[12px] text-ink-2">Set your lowest price once. Countdowns, discount popups and game prizes then add up on the order but never go below it.</p>
+        <p className="text-[12px] text-ink-2">{withLow.length ? 'Your low prices already stop every discount. Turn this on for steps, a bonus, game stacking and a price hold.' : 'Set your lowest price once. Countdowns, discount popups and game prizes then add up on the order but never go below it.'}</p>
       ) : (
         <>
           <div>
             <div className="flex items-center gap-1.5 text-[13px] font-medium">
-              <Shield size={14} className="text-[#1A73E8]" /> Lowest price you will take
+              <Shield size={14} className="text-[#1A73E8]" /> {withLow.length ? 'Lowest price for anything without a low price' : 'Lowest price you will take'}
             </div>
-            <div className="mt-1.5 grid grid-cols-[1fr_88px] gap-2">
-              <input
+            {withLow.length > 0 && <p className="text-[11px] text-ink-3">Packages with their own low price ignore this.</p>}
+            <div className={cn('mt-1.5 grid gap-2', withLow.some((r) => r.price === price) ? 'grid-cols-[88px]' : 'grid-cols-[1fr_88px]')}>
+              {!withLow.some((r) => r.price === price) && <input
                 type="number"
                 min={0}
                 disabled={price <= 0}
@@ -54,13 +81,13 @@ export function DealSettings({ l, set }: { l: Landing; set: (patch: Partial<Land
                 }}
                 aria-label="Lowest price"
                 className={inputCls}
-              />
+              />}
               <div className="flex items-center gap-1">
                 <input type="number" min={1} max={95} value={d.maxPct} onChange={(e) => put({ maxPct: Math.max(1, Math.min(95, Number(e.target.value) || 1)) })} aria-label="Biggest discount in percent" className={inputCls} />
                 <span className="text-xs text-ink-2">%</span>
               </div>
             </div>
-            {price > 0 && (
+            {price > 0 && !withLow.some((r) => r.price === price) && (
               <div className="mt-2">
                 <div className="relative h-2 rounded-full bg-[#E6F4EA]">
                   <div className="absolute inset-y-0 left-0 rounded-full bg-[#34A853]" style={{ width: `${d.maxPct}%` }} />

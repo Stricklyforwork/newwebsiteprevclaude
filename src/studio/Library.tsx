@@ -5,7 +5,7 @@ import { deleteSaved, listSaved, saveSaved, type Saved } from '../data/api'
 import { savedKindOf } from '../pages/SavedLibrary'
 import { cn } from '../lib/cn'
 import { readPref, writePref } from '../lib/storage'
-import { groups, offerSlot, singleTypes, slotLimit } from './componentCatalog'
+import { addBlock, groups, offerSlot, singleTypes, slotLimit } from './componentCatalog'
 import { WidgetBody, look } from './render/Widgets'
 import { Outline } from './Outline'
 import { DRAG_TYPE } from './Stage'
@@ -53,25 +53,45 @@ export function Library({ api, onAdd, onDragState, workspaceId, onPick, onTry }:
     const full = !!slot && inSlot.length >= slotLimit(api.doc, slot)
     const currentOffer = full ? inSlot[0] : undefined
     const swap = full && !inSlot.some((c) => c.type === item.type)
-    const blocked = (full && !swap && slotLimit(api.doc, slot!) === 1) || (singleTypes.has(item.type) && inUse > 0)
+    const reason = full && !swap && slotLimit(api.doc, slot!) === 1 ? 'Already on this preview. One is best.' : slot ? null : addBlock(api.doc, item)
+    const blocked = !!reason
+    // In use: click the card (or the badge) to take it off the preview. Undo brings it back.
+    const mine = api.doc.components.filter((c) => c.type === item.type)
+    const removeOne = () => {
+      const last = mine[mine.length - 1]
+      if (!last) return
+      api.update((d) => ({ ...d, components: d.components.filter((c) => c.id !== last.id) }))
+      if (api.selectedId === last.id) api.select(null)
+    }
+    const removeMode = inUse > 0 && (blocked || singleTypes.has(item.type))
     return (
-      <li key={item.type}>
+      <li key={item.type} className="relative">
+        {inUse > 0 && (
+          <button
+            onClick={removeOne}
+            title={`Remove ${mine[mine.length - 1]?.name ?? item.label} from this preview`}
+            aria-label={`Remove ${item.label} from this preview`}
+            className="group/badge absolute top-2 left-2 z-10 flex items-center gap-1 rounded-full bg-[#137333] px-1.5 py-px text-[10px] font-bold text-white shadow hover:bg-[#B3261E]"
+          >
+            <span className="group-hover/badge:hidden">✓ In use{inUse > 1 ? ` ×${inUse}` : ''}</span>
+            <span className="hidden group-hover/badge:inline">× Remove</span>
+          </button>
+        )}
         <button
-          draggable={!blocked}
-          disabled={blocked}
+          draggable={!blocked && !removeMode}
+          disabled={blocked && !removeMode}
           onDragStart={(e) => {
             e.dataTransfer.setData(DRAG_TYPE, item.type)
             e.dataTransfer.effectAllowed = 'copy'
             onDragState(true)
           }}
           onDragEnd={() => onDragState(false)}
-          onClick={() => onAdd(item)}
-          title={blocked ? 'Already on this preview. One is best.' : swap ? `Swap ${currentOffer!.name} for ${item.label}` : `Add ${item.label}. Or drag it onto the website.`}
+          onClick={() => (removeMode ? removeOne() : onAdd(item))}
+          title={removeMode ? `In use. Click to remove it from this preview.${reason && reason !== 'Already on this preview. One is best.' ? ` ${reason}` : ''}` : reason ? reason : swap ? `Swap ${currentOffer!.name} for ${item.label}` : `Add ${item.label}. Or drag it onto the website.`}
           className="group nwp-lift w-full cursor-grab rounded-md border border-line bg-surface p-1 text-left hover:border-action hover:shadow-[0_6px_16px_-8px_rgb(26_115_232/.5)] active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
         >
           <span className="relative block">
             <LiveThumb item={item} theme={api.doc.theme} />
-            {inUse > 0 && <span className="absolute top-1 left-1 rounded-full bg-[#137333] px-1.5 py-px text-[10px] font-bold text-white shadow">✓ In use{inUse > 1 ? ` ×${inUse}` : ''}</span>}
             {swap && <span className="absolute top-1 right-1 rounded-full bg-[#202124] px-1.5 py-px text-[10px] font-bold text-white opacity-0 shadow transition-opacity group-hover:opacity-100">Swap in</span>}
           </span>
           <div className="flex items-center justify-between gap-1 px-1 pt-1.5 pb-0.5 text-[12px] font-semibold text-ink">

@@ -2,12 +2,13 @@ import { Check, ChevronLeft, Copy, FileText, Gift, MessageCircle, Phone, Play, S
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { LiveChatPanel, useLiveChat } from '../../chat/LiveChat'
 import { cn } from '../../lib/cn'
-import { videoSource, type PopupStyle, type StudioComponent, type Theme } from '../model'
+import { videoSource, type Landing, type PopupStyle, type StudioComponent, type Theme } from '../model'
+import { readLandingPick, saveLandingPick, SAVED_EVENT } from '../picks'
 import { looksLikePricing } from '../componentCatalog'
 import { contentOffer, customerKey, offerEnd, timeColor, timeLeft } from '../offerClock'
 import { clockPct, nextStep, parsePrize, type Prize } from '../../lib/deal'
-import { useDeal, useDealSetup } from '../useDeal'
-import { addPrize, claimDiscount, claims, loadClock, prizes as wonPrizes, useDealStore } from '../dealStore'
+import { useDeal, useDealSetup, type DealSetup } from '../useDeal'
+import { addPrize, claimDiscount, claims, loadClock, prizes as wonPrizes, setPickedPrice, useDealStore } from '../dealStore'
 export { customerKey }
 
 export type Runtime = {
@@ -426,10 +427,11 @@ function CountdownW({ c, L, rt }: P) {
   const full = deal?.price ?? offer?.full ?? 0
   const priced = !!offer && full > 0
   const frac = left / total
-  const pctNow = offer ? clockPct(offer, frac) : 0
+  // The picked package may have its own low price, so the clock never shows a price below it.
+  const pctNow = offer ? Math.min(clockPct(offer, frac), deal ? deal.maxPct : 95) : 0
   const discount = Math.round(full * pctNow) / 100
   const now = full - discount
-  const endPct = offer?.endPct ?? 0
+  const endPct = Math.min(offer?.endPct ?? 0, deal ? deal.maxPct : 95)
   const end = full - Math.round(full * endPct) / 100
   const bonus = deal?.coupons.find((x) => x.kind === 'bonus')
   const held = rt.live && deal?.hold
@@ -582,7 +584,7 @@ function CountdownW({ c, L, rt }: P) {
   if (style === 'bar') {
     return (
       <div>
-        <div className={cn('flex flex-wrap items-baseline justify-between gap-x-3', c.showClose && 'pr-8')}>
+        <div className={cn('flex flex-wrap items-baseline justify-between gap-x-3')}>
           <p className="text-[15px] font-semibold" style={{ color: L.text }}>
             <span aria-hidden>⚡</span> {c.content.heading}
           </p>
@@ -900,7 +902,60 @@ function MysteryW({ c, L, rt }: P) {
   )
 }
 
-function PackagesW({ c, L, rt }: P) {
+/** The pricing page this widget reads from, unless the agency typed its own numbers. */
+function usePricingSource(c: StudioComponent) {
+  const setup = useDealSetup()
+  return !c.content.ownPrices && setup?.landing ? { setup, landing: setup.landing } : null
+}
+
+function PackagesW(props: P) {
+  const src = usePricingSource(props.c)
+  return src ? <RealPackagesW {...props} landing={src.landing} /> : <OwnPackagesW {...props} />
+}
+
+/** Packages from the pricing page. Picking one sets it on the order and opens pricing. */
+function RealPackagesW({ c, L, rt, landing }: P & { landing: Landing }) {
+  const packs = (landing.packages ?? []).filter((p) => p.price > 0)
+  const list = packs.length ? packs : [{ id: '', name: landing.baseLabel || 'Website design', price: landing.basePrice, listPrice: landing.listPrice, note: '', best: true }]
+  const [chosen, setChosen] = useState<string | null>(() => readLandingPick<string | null>('package', null))
+  const { send } = useSend(rt)
+  const pick = (p: (typeof list)[number]) => {
+    if (!rt.live) return
+    setChosen(p.id)
+    if (p.id) saveLandingPick('package', p.id)
+    setPickedPrice(p.price)
+    void send('package', { choice: p.name, price: money(p.price) })
+    rt.pricing?.()
+  }
+  return (
+    <div>
+      <div className="text-center">
+        <Heading L={L}>{c.content.heading}</Heading>
+      </div>
+      <div className="mt-4 grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(170px, 1fr))` }}>
+        {list.map((p) => (
+          <div key={p.id || 'base'} className="flex flex-col p-4" style={{ borderRadius: Math.min(L.radius, 14), border: `${p.best ? 2 : 1}px solid ${p.best ? L.accent : L.line}`, background: L.bg }}>
+            {p.best && list.length > 1 && <span className="mb-2 self-start rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: L.accent, color: L.onAccent }}>Best value</span>}
+            <div className="text-sm font-semibold" style={{ color: L.text }}>{p.name}</div>
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
+              {!!p.listPrice && p.listPrice > p.price && <s className="text-sm" style={{ color: '#B3261E' }}>{money(p.listPrice)}</s>}
+              <span className="text-2xl font-bold" style={{ color: L.text }}>{money(p.price)}</span>
+            </div>
+            {p.note && <p className="mt-2 flex-1 text-[13px]" style={{ color: L.muted }}>{p.note}</p>}
+            <div className="mt-4">
+              <Btn L={L} full ghost={!p.best} onClick={() => pick(p)}>
+                {chosen === p.id ? 'Selected' : `Choose ${p.name}`}
+              </Btn>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 text-center text-[12px]" style={{ color: L.muted }}>Live offers and add-ons show on your order.</p>
+    </div>
+  )
+}
+
+function OwnPackagesW({ c, L, rt }: P) {
   const [chosen, setChosen] = useState<string | null>(null)
   const { failed, send } = useSend(rt)
   const tiers = c.content.tiers ?? []
@@ -939,7 +994,77 @@ function PackagesW({ c, L, rt }: P) {
   )
 }
 
-function CalcW({ c, L, rt }: P) {
+function CalcW(props: P) {
+  const src = usePricingSource(props.c)
+  return src ? <RealCalcW {...props} setup={src.setup} landing={src.landing} /> : <OwnCalcW {...props} />
+}
+
+/** The website price (after live offers) plus the pricing page's add-ons. Picks carry over to the order. */
+function RealCalcW({ c, L, rt, setup, landing }: P & { setup: DealSetup; landing: Landing }) {
+  const deal = useDeal(setup)
+  const addons = landing.addons.filter((a) => a.name.trim())
+  const [sel, setSel] = useState<string[]>(() => readLandingPick<string[]>('addons', []))
+  const services = c.archetype === 'services'
+  const site = services ? 0 : (deal?.price ?? setup.basePrice)
+  const siteNow = services ? 0 : site - (deal?.off ?? 0)
+  const once = addons.filter((a) => sel.includes(a.id) && a.billing === 'one_time').reduce((n, a) => n + a.price, 0)
+  const monthly = addons.filter((a) => sel.includes(a.id) && a.billing === 'monthly').reduce((n, a) => n + a.price, 0)
+  const yearly = addons.filter((a) => sel.includes(a.id) && a.billing === 'yearly').reduce((n, a) => n + a.price, 0)
+  const toggle = (id: string) => {
+    if (!rt.live) return
+    const next = sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]
+    setSel(next)
+    saveLandingPick('addons', next)
+  }
+  const suffix = (b: string) => (b === 'monthly' ? '/mo' : b === 'yearly' ? '/yr' : '')
+  return (
+    <div>
+      <Heading L={L}>{c.content.heading}</Heading>
+      {!services && site > 0 && (
+        <div className="mt-3 flex items-center justify-between rounded-lg p-3 text-sm" style={{ background: `${L.accent}0F`, color: L.text }}>
+          <span>{landing.baseLabel || 'Website design'}</span>
+          <span className="font-semibold tabular-nums">
+            {siteNow < site && <s className="mr-1.5 font-normal" style={{ color: '#B3261E' }}>{money(site)}</s>}
+            {money(siteNow)}
+          </span>
+        </div>
+      )}
+      {addons.length ? (
+        <ul className="mt-3 space-y-2">
+          {addons.map((a) => (
+            <li key={a.id}>
+              <label className="flex cursor-pointer items-center gap-3 p-3 text-sm" style={{ borderRadius: Math.min(L.radius, 10), border: `1px solid ${sel.includes(a.id) ? L.accent : L.line}`, background: sel.includes(a.id) ? `${L.accent}0F` : L.bg, color: L.text }}>
+                <input type="checkbox" checked={sel.includes(a.id)} onChange={() => toggle(a.id)} style={{ accentColor: L.accent }} className="size-4" />
+                <span className="flex-1">{a.name}</span>
+                <span className="font-semibold tabular-nums">{money(a.price)}{suffix(a.billing)}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-sm" style={{ color: L.muted }}>No add-ons on this order yet.</p>
+      )}
+      <div className="mt-4 border-t pt-3" style={{ borderColor: L.line }}>
+        <div className="flex items-center justify-between">
+          <span className="text-sm" style={{ color: L.muted }}>{services ? 'Add-ons today' : 'Total today'}</span>
+          <span className="text-xl font-bold tabular-nums" style={{ color: L.text }}>{money(siteNow + once)}</span>
+        </div>
+        {(monthly > 0 || yearly > 0) && (
+          <p className="mt-0.5 text-right text-[12px] tabular-nums" style={{ color: L.muted }}>
+            {[monthly ? `+ ${money(monthly)}/mo` : '', yearly ? `+ ${money(yearly)}/yr` : ''].filter(Boolean).join(' ')}
+          </p>
+        )}
+      </div>
+      {rt.pricing && (
+        <div className="mt-3">
+          <Btn L={L} full onClick={() => rt.live && rt.pricing?.()}>{c.content.buttonText || 'See my order'}</Btn>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function OwnCalcW({ c, L, rt }: P) {
   const items = c.content.items ?? []
   const [sel, setSel] = useState<boolean[]>(() => items.map((i) => !!i.selected))
   const [sent, setSent] = useState(false)
@@ -1004,7 +1129,68 @@ function CompareW({ c, L }: { c: StudioComponent; L: Look }) {
   )
 }
 
-function ReceiptW({ c, L, rt }: P) {
+function ReceiptW(props: P) {
+  const src = usePricingSource(props.c)
+  return src ? <RealReceiptW {...props} setup={src.setup} landing={src.landing} /> : <OwnReceiptW {...props} />
+}
+
+/** The customer's real order: the picked package, live offers and chosen add-ons. Same numbers as the pricing page. */
+function RealReceiptW({ c, L, rt, setup, landing }: P & { setup: DealSetup; landing: Landing }) {
+  const deal = useDeal(setup)
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    // Follow add-on picks made anywhere on the page.
+    const on = () => setTick((n) => n + 1)
+    window.addEventListener(SAVED_EVENT, on)
+    return () => window.removeEventListener(SAVED_EVENT, on)
+  }, [])
+  const pkgId = readLandingPick<string | null>('package', null)
+  const pack = (landing.packages ?? []).find((p) => p.id === pkgId) ?? (landing.packages ?? []).find((p) => p.price === deal?.price)
+  const site = deal?.price ?? setup.basePrice
+  const chosen = readLandingPick<string[]>('addons', [])
+  const addons = landing.addons.filter((a) => chosen.includes(a.id))
+  const once = addons.filter((a) => a.billing === 'one_time').reduce((n, a) => n + a.price, 0)
+  const monthly = addons.filter((a) => a.billing === 'monthly').reduce((n, a) => n + a.price, 0)
+  const off = deal?.off ?? 0
+  const total = site - off + once
+  return (
+    <div>
+      <Heading L={L}>{c.content.heading}</Heading>
+      <ul className="mt-3 space-y-2 text-sm" style={{ color: L.text }}>
+        {site > 0 && (
+          <li className="flex justify-between gap-3">
+            <span>{landing.baseLabel || 'Website design'}{pack ? `: ${pack.name}` : ''}</span>
+            <span className="font-medium tabular-nums">{money(site)}</span>
+          </li>
+        )}
+        {(deal?.coupons ?? []).filter((x) => x.off > 0).map((x) => (
+          <li key={x.id} className="flex justify-between gap-3" style={{ color: '#137333' }}>
+            <span>{x.label}</span>
+            <span className="font-medium tabular-nums">−{money(x.off)}</span>
+          </li>
+        ))}
+        {addons.map((a) => (
+          <li key={a.id} className="flex justify-between gap-3">
+            <span>{a.name}</span>
+            <span className="font-medium tabular-nums">{money(a.price)}{a.billing === 'monthly' ? '/mo' : a.billing === 'yearly' ? '/yr' : ''}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 flex justify-between border-t pt-3 font-bold" style={{ borderColor: L.line, color: L.text }}>
+        <span>Due today</span>
+        <span className="tabular-nums">{money(total)}</span>
+      </div>
+      {monthly > 0 && <p className="mt-0.5 text-right text-[12px]" style={{ color: L.muted }}>Then {money(monthly)}/mo</p>}
+      {rt.pricing && (
+        <div className="mt-3">
+          <Btn L={L} full onClick={() => rt.live && rt.pricing?.()}>{c.content.buttonText || 'Finish my order'}</Btn>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function OwnReceiptW({ c, L, rt }: P) {
   const act = useAction(c, rt)
   const items = c.content.items ?? []
   const total = items.reduce((n, i) => n + i.price, 0)
