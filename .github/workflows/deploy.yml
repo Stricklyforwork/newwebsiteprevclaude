@@ -30,6 +30,8 @@ jobs:
           # Publishable values. Safe in the browser; Row Level Security protects the data.
           VITE_SUPABASE_URL: https://tfxwdapndnaaffjbtnpc.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_RAqSWjsHgEfzMIg0B-763A_sU22uWvN
+          # Turns on exact comment pins through the viewer proxy. Empty leaves it off.
+          VITE_VIEWER_PROXY_HOST: ${{ vars.VIEWER_PROXY_HOST }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

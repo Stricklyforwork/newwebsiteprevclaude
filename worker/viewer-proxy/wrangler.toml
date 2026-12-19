@@ -1,0 +1,13 @@
+# Viewer proxy for New Website Preview. Setup steps: worker/viewer-proxy/README.md
+name = "nwp-viewer-proxy"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# The GitHub workflow sets PROXY_HOST and the route "*.<PROXY_HOST>/*"
+# from the repository variable VIEWER_PROXY_HOST when it deploys.
+
+[vars]
+SUPABASE_URL = "https://tfxwdapndnaaffjbtnpc.supabase.co"
+# Publishable key. Safe to share, same one the web app uses.
+SUPABASE_KEY = "sb_publishable_RAqSWjsHgEfzMIg0B-763A_sU22uWvN"
+CONNECT_SCRIPT_URL = "https://stricklyforwork.github.io/newwebsiteprevclaude/nwp-connect.js"

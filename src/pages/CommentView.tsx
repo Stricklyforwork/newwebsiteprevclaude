@@ -7,6 +7,7 @@ import { getPreview, listResponses, setResponseStatus, type PreviewDetail, type 
 import { cn } from '../lib/cn'
 import { commentKinds, connectSnippet, deviceName, frameFor, siteTargets, spotLabel, spotOf, spotUrl, type CommentSpot, type SpotDevice } from '../lib/commentSpot'
 import { DEMO_MODE } from '../lib/env'
+import { viewUrl } from '../lib/viewerProxy'
 import { timeAgo } from '../lib/time'
 import { MockSite } from '../studio/MockSite'
 import { parseDoc } from '../studio/model'
@@ -241,7 +242,7 @@ export function CommentView() {
                   <iframe
                     key={src}
                     ref={iframe}
-                    src={src}
+                    src={viewUrl(src)}
                     title={design}
                     onLoad={() => iframe.current?.contentWindow?.postMessage({ nwp: 'hello' }, '*')}
                     className="size-full border-0 bg-white"
