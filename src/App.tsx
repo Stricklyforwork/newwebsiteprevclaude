@@ -12,6 +12,7 @@ import { BrandDetail } from './pages/BrandDetail'
 import { Brands } from './pages/Brands'
 import { Contacts } from './pages/Contacts'
 import { CustomerPreview } from './pages/CustomerPreview'
+import { CommentView } from './pages/CommentView'
 import { Analytics } from './pages/Analytics'
 import { ChatPage } from './pages/Chat'
 import { ChatProvider } from './chat/ChatProvider'
@@ -90,6 +91,7 @@ function AppRoutes() {
             {/* Preview Studio is full screen, outside the app navigation */}
             <Route path="/studio/:previewId" element={<StudioLayout />} />
             <Route path="/preview/:previewId" element={<CustomerPreview />} />
+            <Route path="/previews/:previewId/comments" element={<CommentView />} />
             {/* Slim prompts panel that sits beside AI Studio */}
             <Route path="/prompt-panel/:brandId" element={<PromptPanel />} />
             {/* Build it in AI Studio: their AI Studio full screen, prompts in a slim list */}

@@ -24,7 +24,25 @@ import type { MyFeedback } from '../data/api'
 
 export type Who = { name: string; email: string }
 /** A comment spot. w and h are set when the customer dragged a box around an area. */
-export type Pin = { x: number; y: number; w?: number; h?: number; design: string; device: Device }
+export type Pin = {
+  x: number
+  y: number
+  w?: number
+  h?: number
+  design: string
+  device: Device
+  /** Size of the website frame in pixels when the customer pinned it. */
+  fw?: number
+  fh?: number
+  url?: string
+  /** Page and scroll, known only when the site has the connect script. */
+  path?: string
+  scroll?: number
+  docH?: number
+}
+
+/** What the connect script on a site last reported. */
+type SiteSpot = { path: string; scrollY: number; docH: number }
 /** Who sent the preview (the agency) and who it is for (the customer's brand). */
 export type Branding = { agencyName?: string | null; agencyLogo?: string | null; agencyColor?: string | null; splash?: boolean | null; brandLogo?: string | null; offer?: string | null; city?: string | null; state?: string | null }
 type Target = { key: string; label: string; url: string; tint?: string }
@@ -113,13 +131,33 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
   const inWidget = bar.position === 'widget' && doc.hub.enabled
   const vertical = bar.position === 'left' || bar.position === 'right'
 
+  // Sites with the connect script report their page and scroll, so pins land on the exact spot.
+  const frames = useRef<Record<string, HTMLIFrameElement | null>>({})
+  const siteSpot = useRef<Record<string, SiteSpot>>({})
+  const frameBox = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      const d = e.data as Record<string, unknown> | null
+      if (!d || typeof d !== 'object' || d.nwp !== 'location') return
+      const key = Object.keys(frames.current).find((k) => frames.current[k]?.contentWindow === e.source)
+      if (!key) return
+      siteSpot.current[key] = {
+        path: typeof d.path === 'string' ? d.path.slice(0, 500) : '/',
+        scrollY: typeof d.scrollY === 'number' ? d.scrollY : 0,
+        docH: typeof d.docH === 'number' ? d.docH : 0,
+      }
+    }
+    window.addEventListener('message', onMsg)
+    return () => window.removeEventListener('message', onMsg)
+  }, [])
+
   const site = (t: Target) =>
     DEMO_MODE ? (
       <div className="@container size-full overflow-y-auto bg-white" style={{ filter: t.tint }}>
         <MockSite name={brandName} />
       </div>
     ) : (
-      <iframe key={t.key} src={t.url} title={t.label} className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" />
+      <iframe key={t.key} ref={(el) => { frames.current[t.key] = el }} src={t.url} title={t.label} className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" />
     )
 
   const [hubOpen, setHubOpen] = useState({ id: '', n: 0 })
@@ -485,7 +523,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
           </button>
         </div>
       )}
-      <div className="relative min-h-0 w-full flex-1">
+      <div ref={frameBox} className="relative min-h-0 w-full flex-1">
         {mode === 'compare' ? (
           <>
             <CompareSlider beforeLabel={byKey(left).label} afterLabel={byKey(right).label} before={site(byKey(left))} after={site(byKey(right))} />
@@ -531,7 +569,16 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
                 who={who}
                 onCancel={() => setDraft(null)}
                 onSend={async (w, text, voice) => {
-                  const pin: Pin = { ...draft, design: design.label, device }
+                  const box = frameBox.current?.getBoundingClientRect()
+                  const at = siteSpot.current[design.key]
+                  const pin: Pin = {
+                    ...draft,
+                    design: design.label,
+                    device,
+                    url: design.url,
+                    ...(box ? { fw: Math.round(box.width), fh: Math.round(box.height) } : {}),
+                    ...(at ? { path: at.path, scroll: at.scrollY, docH: at.docH } : {}),
+                  }
                   if ((await onComment(w, text, pin, voice)) === false) return false
                   setPins((list) => [...list, { ...pin, text: text || 'Voice note' }])
                   setDraft(null)

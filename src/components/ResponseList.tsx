@@ -1,9 +1,10 @@
-import { Check, CheckCheck, Eye, FileSignature, FormInput, Gift, Image, type LucideIcon, Mail, MessageCircle, MessageSquareText, Package, PencilLine, Calculator, RotateCcw, Trash2 } from 'lucide-react'
+import { Check, CheckCheck, Eye, FileSignature, FormInput, Gift, Image, type LucideIcon, Mail, MapPin, MessageCircle, MessageSquareText, Package, PencilLine, Calculator, RotateCcw, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { deleteResponse, feedbackImageUrls, replyToResponse, setResponseStatus, type ResponseWithPreview } from '../data/api'
 import type { ResponseKind } from '../lib/database.types'
 import { timeAgo } from '../lib/time'
+import { commentKinds, spotLabel, spotOf } from '../lib/commentSpot'
 
 export const kindInfo: Record<ResponseKind, { label: string; icon: LucideIcon; color: string }> = {
   view: { label: 'Viewed', icon: Eye, color: '#4285F4' },
@@ -42,16 +43,36 @@ export function describe(r: ResponseWithPreview): string {
 
 const ratingFace = ['', '🙁', '😐', '🙂', '😍']
 
-function Details({ r }: { r: ResponseWithPreview }) {
+/** Keys a pinned comment stores for its spot. Shown as one location line instead. */
+const spotKeys = new Set(['x', 'y', 'w', 'h', 'fw', 'fh', 'url', 'path', 'scroll', 'docH', 'design', 'device'])
+
+/** Link to the comment view, where the comment shows on the website at its spot. */
+export function commentLink(r: { id: string; preview_id: string }): string {
+  return `/previews/${r.preview_id}/comments?c=${r.id}`
+}
+
+/** spotLink off: the comment view shows the spot itself, so the text is not a link there. */
+export function Details({ r, spotLink = true }: { r: ResponseWithPreview; spotLink?: boolean }) {
+  const spot = commentKinds.has(r.kind) ? spotOf(r.data) : null
   const entries = Object.entries((r.data ?? {}) as Record<string, unknown>).filter(([, v]) => v !== '' && v != null)
   if (!entries.length) return null
   const message = entries.find(([k]) => k === 'message')
   const images = entries.find(([k]) => k === 'images')
   const hasImages = Array.isArray(images?.[1]) && (images![1] as unknown[]).length > 0
-  const rest = entries.filter(([k]) => k !== 'message' && k !== 'images' && k !== 'audio' && k !== 'x' && k !== 'y' && k !== 'w' && k !== 'h' && !(k === 'files' && hasImages))
+  const rest = entries.filter(([k]) => k !== 'message' && k !== 'images' && k !== 'audio' && !['x', 'y', 'w', 'h'].includes(k) && !(spot && spotKeys.has(k)) && !(k === 'files' && hasImages))
   return (
     <div className="mt-1.5 space-y-1.5">
-      {message && <p className="rounded-sm bg-app px-3 py-2 text-sm whitespace-pre-wrap text-ink">{String(message[1])}</p>}
+      {message &&
+        (spot && spotLink ? (
+          <Link to={commentLink(r)} title="Show this spot on the website" className="group block rounded-sm bg-app px-3 py-2 text-sm whitespace-pre-wrap text-ink hover:bg-[#E8F0FE]">
+            {String(message[1])}
+            <span className="mt-1 flex items-center gap-1 text-xs font-medium text-ink-2 group-hover:text-action">
+              <MapPin size={12} /> {spotLabel(spot)}
+            </span>
+          </Link>
+        ) : (
+          <p className="rounded-sm bg-app px-3 py-2 text-sm whitespace-pre-wrap text-ink">{String(message[1])}</p>
+        ))}
       {hasImages && <Images paths={(images![1] as unknown[]).map(String)} />}
       {typeof (r.data as Record<string, unknown> | null)?.audio === 'string' && <Voice path={String((r.data as Record<string, unknown>).audio)} />}
       {rest.length > 0 && (
@@ -68,7 +89,7 @@ function Details({ r }: { r: ResponseWithPreview }) {
   )
 }
 
-function Voice({ path }: { path: string }) {
+export function Voice({ path }: { path: string }) {
   const [url, setUrl] = useState<string | null | undefined>(undefined)
   useEffect(() => {
     let live = true
@@ -87,7 +108,7 @@ function Voice({ path }: { path: string }) {
   )
 }
 
-function Images({ paths }: { paths: string[] }) {
+export function Images({ paths }: { paths: string[] }) {
   const [urls, setUrls] = useState<string[] | null>(null)
   const key = paths.join('|')
   useEffect(() => {
@@ -114,7 +135,7 @@ function Images({ paths }: { paths: string[] }) {
 const replyKinds = new Set<ResponseKind>(['comment', 'feedback', 'changes', 'chat', 'screenshot'])
 
 /** The team's reply. The customer sees it the next time they open their link. */
-function ReplyBox({ r, onSaved }: { r: ResponseWithPreview; onSaved: () => void }) {
+export function ReplyBox({ r, onSaved }: { r: ResponseWithPreview; onSaved: () => void }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState(r.reply ?? '')
   const [busy, setBusy] = useState(false)
@@ -204,6 +225,11 @@ export function ResponseList({ items, onChanged, showPreview }: { items: Respons
                 <button onClick={() => act(() => setResponseStatus(r.id, done ? 'new' : 'resolved'))} className="flex items-center gap-1 text-action hover:underline">
                   {done ? <RotateCcw size={13} /> : <Check size={13} />} {done ? 'Reopen' : 'Mark resolved'}
                 </button>
+                {commentKinds.has(r.kind) && (
+                  <Link to={commentLink(r)} className="flex items-center gap-1 text-action hover:underline">
+                    <MapPin size={13} /> {spotOf(r.data) ? 'Show on the website' : 'Open with the website'}
+                  </Link>
+                )}
                 {replyKinds.has(r.kind) && !r.reply && <ReplyBox r={r} onSaved={onChanged} />}
                 {r.visitor_email && (
                   <a href={`mailto:${r.visitor_email}?subject=${encodeURIComponent('About your website preview')}`} className="flex items-center gap-1 text-action hover:underline">

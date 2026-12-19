@@ -11,7 +11,8 @@ import { Skeleton } from '../components/ui/Skeleton'
 import { EmailList } from '../components/EmailList'
 import { LiveVisitors } from '../components/LiveVisitors'
 import { TaskList } from '../components/TaskList'
-import { describe, kindInfo } from '../components/ResponseList'
+import { commentLink, describe, kindInfo } from '../components/ResponseList'
+import { commentKinds } from '../lib/commentSpot'
 import { ShareDialog, type ShareTarget } from '../components/ShareDialog'
 import { getStats, listEmails, listProjects, listResponses, type PreviewStats } from '../data/api'
 import type { ProjectStatus } from '../lib/database.types'
@@ -218,7 +219,7 @@ export function Dashboard() {
                 const k = kindInfo[r.kind]
                 return (
                   <li key={r.id}>
-                    <Link to={r.preview ? `/previews/${r.preview.id}` : '/feedback'} className="flex gap-3 px-5 py-3 hover:bg-hover">
+                    <Link to={r.preview ? (commentKinds.has(r.kind) ? commentLink(r) : `/previews/${r.preview.id}`) : '/feedback'} className="flex gap-3 px-5 py-3 hover:bg-hover">
                       <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full" style={{ backgroundColor: `${k.color}1A`, color: k.color }}>
                         <k.icon size={14} />
                       </span>
