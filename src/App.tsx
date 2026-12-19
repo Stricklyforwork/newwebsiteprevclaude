@@ -36,6 +36,7 @@ import { StudioLayout } from './studio/StudioLayout'
 import { WorkspaceProvider } from './workspace/WorkspaceProvider'
 import { PromptPanel } from './prompts/PromptPanel'
 import { BuildPage } from './prompts/BuildPage'
+import { UpdateBanner } from './components/UpdateBanner'
 
 const custom = new Set(['/chat', '/dashboard', '/brands', '/projects', '/contacts', '/settings', '/feedback', '/analytics', '/products', '/proposals', '/tasks', '/leads', '/prompt-guide', '/library', '/offers', '/admin/agencies', '/admin/builds', '/admin/trash', '/trash'])
 
@@ -69,6 +70,7 @@ export default function App() {
   return (
     <AuthProvider>
       <AppRoutes />
+      <UpdateBanner />
     </AuthProvider>
   )
 }

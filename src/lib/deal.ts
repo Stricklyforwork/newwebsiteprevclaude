@@ -131,6 +131,11 @@ export function matchAddon<T extends { id: string; name: string; price: number }
 export type DealInput = {
   /** The website price the discounts come off. 0 means nothing to discount. */
   price: number
+  /**
+   * The lowest price the agency takes for this package. When set (and below the price), it is the floor
+   * and replaces the rules' percent. Countdowns, coupons and prizes all live between this and the price.
+   */
+  low?: number
   rules: DealRules
   /** The live countdown and how much time is left (1 → 0). */
   clock?: { offer: ClockOffer; frac: number } | null
@@ -150,16 +155,27 @@ export type DealResult = {
   pct: number
   /** The lowest price the agency takes. */
   floor: number
+  /** The biggest discount allowed on this price, in percent. From the package's low price or the rules. */
+  maxPct: number
   /** The countdown dropped below the guarantee, so the bonus applies (and should be shown once). */
   bonusDue: boolean
   /** True when some discount was cut down to stay above the floor. */
   capped: boolean
 }
 
+/**
+ * The biggest discount on one price, in percent. A package's own low price wins when it is set and below
+ * the price. Otherwise the rules' percent applies.
+ */
+export function effectiveMaxPct(price: number, low: number | undefined, rules: DealRules): number {
+  if (price > 0 && low !== undefined && low > 0 && low < price) return round2(clampPct(((price - low) / price) * 100))
+  return clampPct(rules.maxPct)
+}
+
 /** Every discount for one customer, capped at the agency's floor. The one calculation the whole app uses. */
 export function computeDeal(input: DealInput): DealResult {
   const price = Math.max(0, input.price)
-  const maxPct = clampPct(input.rules.maxPct)
+  const maxPct = effectiveMaxPct(price, input.low, input.rules)
   const cap = round2((price * maxPct) / 100)
   const guarantee = Math.min(maxPct, clampPct(input.rules.guaranteePct ?? 0))
   const addons = input.addons ?? []
@@ -216,6 +232,7 @@ export function computeDeal(input: DealInput): DealResult {
     off,
     pct: price > 0 ? round2((off / price) * 100) : 0,
     floor: round2(price - cap),
+    maxPct,
     bonusDue,
     capped,
   }

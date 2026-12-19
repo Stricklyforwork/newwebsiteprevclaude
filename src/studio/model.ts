@@ -83,6 +83,8 @@ export type Content = {
   endPct?: number
   /** A discount popup's discount, in percent of the website price. It comes off the order when claimed. */
   pct?: number
+  /** Pricing widgets: use the numbers typed here instead of the pricing page. Off by default. */
+  ownPrices?: boolean
 }
 
 export type Design = {
@@ -201,6 +203,8 @@ export type Landing = {
   acceptLabel: string
   /** Regular price of the main item. Shown crossed out with a discount pill when higher than basePrice. */
   listPrice?: number
+  /** Lowest price for the main item when there are no packages. Discounts stop here. */
+  lowPrice?: number
   /** Packages to pick one from. When set, the picked package replaces the main item. */
   packages?: PricePackage[]
   /** Percent the customer pays now when they pick "Pay part now". 0 or empty hides the choice. */
@@ -228,7 +232,11 @@ export type Extras = {
 }
 /** Where customers buy a domain. They paste the name into its search. */
 export const DOMAIN_SHOP = 'https://nicnames.com/en/domains/search'
-export type PricePackage = { id: string; name: string; price: number; listPrice?: number; note: string; best?: boolean }
+/**
+ * One package. `price` is the base price the customer sees first. `lowPrice` is the lowest the agency takes:
+ * countdowns, discount popups and prizes move the price between the two and never below the low price.
+ */
+export type PricePackage = { id: string; name: string; price: number; lowPrice?: number; listPrice?: number; note: string; best?: boolean }
 export const defaultLanding: Landing = {
   enabled: false,
   headline: 'Your new website is ready to review',
@@ -417,7 +425,7 @@ export const catalog: Record<string, CatalogItem[]> = {
   ],
   proposals: [
     { type: 'services', label: 'Service selector', archetype: 'services', container: 'drawer', anchor: 'right', trigger: 'manual', content: { heading: 'Add services', items: [{ label: 'Google Business setup', price: 250 }, { label: 'Monthly SEO', price: 400 }, { label: 'Social media kit', price: 300 }, { label: 'Hosting and care plan', price: 59 }], buttonText: 'Add to proposal' } },
-    { type: 'receipt', label: 'Receipt', archetype: 'receipt', container: 'card', anchor: 'bottom-right', trigger: 'manual', content: { heading: 'Your order', items: [{ label: 'Website design', price: 2900 }, { label: 'Logo refresh', price: 0 }, { label: 'First year hosting', price: 240 }], buttonText: 'Pay deposit' } },
+    { type: 'receipt', label: 'Receipt', archetype: 'receipt', container: 'card', anchor: 'bottom-right', trigger: 'manual', content: { heading: 'Your order', items: [{ label: 'Website design', price: 2900 }, { label: 'Logo refresh', price: 0 }, { label: 'First year hosting', price: 240 }], buttonText: 'Finish my order', action: 'pricing' } },
     { type: 'approval', label: 'Approval', archetype: 'approval', container: 'modal', anchor: 'center', trigger: 'manual', content: { heading: 'Approve this design', body: 'By approving, you confirm the design and we start building.', buttonText: 'Approve', successText: 'Approved! We will send next steps today.' } },
   ],
   communication: [

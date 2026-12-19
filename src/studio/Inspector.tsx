@@ -3,8 +3,9 @@ import { useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { anchorLabel, anchorsFor, defaultWidth, isStandalone, popupStyles, sizePresets, triggerLabel, type Anchor, type Container, type Content, type Design, type PopupStyle, type StudioComponent, type Trigger } from './model'
 import { look } from './render/Widgets'
-import { countdownPcts, countdownSchedule, websitePrice } from './offerClock'
-import { STEP_CHOICES, type DealMode } from '../lib/deal'
+import { countdownPcts, countdownSchedule, lowPriceFor, websitePrice } from './offerClock'
+import { effectiveMaxPct, STEP_CHOICES, type DealMode } from '../lib/deal'
+import { hasPricing, landingHasPrices } from './componentCatalog'
 import { money } from '../lib/money'
 import type { StudioApi } from './useStudioDoc'
 
@@ -102,6 +103,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 /* ---------- Offer pricing ---------- */
 
+/** The biggest discount the agency allows on the website price: its low price, else the rules' percent, else 95%. */
+function capFor(api: StudioApi, sitePrice: number): number {
+  const rules = api.doc.landing.deal
+  const low = sitePrice > 0 ? lowPriceFor(api.doc.landing, sitePrice) : undefined
+  if (!low && !(rules && rules.maxPct > 0)) return 95
+  return effectiveMaxPct(sitePrice, low, rules ?? { maxPct: 95 })
+}
+
 const pctChip = (on: boolean, off?: boolean) =>
   cn('rounded-md border px-1.5 py-1.5 text-[12px] font-semibold tabular-nums', off ? 'cursor-not-allowed border-line text-ink-3 opacity-50' : on ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')
 
@@ -119,7 +128,7 @@ function ModeArt({ mode }: { mode: DealMode }) {
 function CountdownPricing({ c, set, api, sitePrice, full }: { c: StudioComponent; set: (p: Partial<Content>) => void; api: StudioApi; sitePrice: number; full: number }) {
   const k = c.content
   const rules = api.doc.landing.deal
-  const cap = rules && rules.maxPct > 0 ? rules.maxPct : 95
+  const cap = capFor(api, sitePrice)
   const { startPct, endPct } = countdownPcts(k, full)
   const mode = k.dealMode ?? 'smooth'
   // Saving percents also keeps the older dollar fields right, for anything that still reads them.
@@ -161,7 +170,7 @@ function CountdownPricing({ c, set, api, sitePrice, full }: { c: StudioComponent
         <div className="mb-1 text-[13px] font-medium">{mode === 'fixed' ? 'Discount' : 'Starts at (the biggest)'}</div>
         <div className="grid grid-cols-4 gap-1">
           {choices.map((p) => (
-            <button key={p} disabled={p > cap} onClick={() => setPcts(p, endPct)} aria-pressed={Math.round(startPct) === p} className={pctChip(Math.round(startPct) === p, p > cap)} title={p > cap ? 'Below your lowest price' : price(p)}>
+            <button key={p} disabled={p > cap} onClick={() => setPcts(p, endPct)} aria-pressed={Math.round(startPct) === p} className={pctChip(Math.round(startPct) === p, p > cap)} title={p > cap ? 'Below your low price' : price(p)}>
               {p}%
             </button>
           ))}
@@ -221,7 +230,7 @@ function CountdownPricing({ c, set, api, sitePrice, full }: { c: StudioComponent
 
 function DiscountPct({ c, set, api, sitePrice }: { c: StudioComponent; set: (p: Partial<Content>) => void; api: StudioApi; sitePrice: number }) {
   const rules = api.doc.landing.deal
-  const cap = rules && rules.maxPct > 0 ? rules.maxPct : 95
+  const cap = capFor(api, sitePrice)
   const choices = [0, ...new Set([...(rules?.steps ?? []), ...STEP_CHOICES])].sort((a, b) => a - b)
   const pct = c.content.pct ?? 0
   return (
@@ -252,6 +261,10 @@ function ContentTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Cont
   const full = sitePrice > 0 ? sitePrice : (c.content.fullPrice ?? 0)
   const k = c.content
   const has = (key: keyof Content) => key in k
+  // Packages, calculators, service pickers and receipts read the pricing page so every number matches.
+  const priceWidget = ['packages', 'calculator', 'services', 'receipt'].includes(c.archetype)
+  const pagePriced = landingHasPrices(api.doc)
+  const fromPage = priceWidget && pagePriced && !k.ownPrices
   return (
     <>
       {c.archetype === 'countdown' && (
@@ -297,12 +310,13 @@ function ContentTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Cont
       {has('phone') && <Text label="Phone number" value={k.phone} onChange={(v) => set({ phone: v })} placeholder="(555) 123-4567" />}
       {c.archetype === 'calendar' && <Text label="Booking link" value={k.url} onChange={(v) => set({ url: v })} placeholder="https://calendly.com/…" />}
       {c.archetype === 'embed' && <Text label="Embed link" value={k.url} onChange={(v) => set({ url: v })} placeholder="https://form.typeform.com/…" hint="Any page that allows embedding." />}
-      {has('basePrice') && <Num label="Starting price" value={k.basePrice} onChange={(v) => set({ basePrice: v })} suffix="USD" />}
+      {priceWidget && <PriceSourceNote c={c} set={set} fromPage={fromPage} pagePriced={pagePriced} />}
+      {has('basePrice') && !fromPage && <Num label="Starting price" value={k.basePrice} onChange={(v) => set({ basePrice: v })} suffix="USD" />}
       {has('links') && <LinksEditor value={k.links ?? []} onChange={(links) => set({ links })} urlLabel={c.archetype === 'documents' ? 'File link' : 'Link'} />}
       {has('fields') && <FieldsEditor c={c} set={set} />}
       {has('prizes') && <Area label={c.archetype === 'scratch' ? 'Prize' : 'Prizes (one per line)'} value={(k.prizes ?? []).join('\n')} onChange={(v) => set({ prizes: v.split('\n') })} rows={4} />}
-      {has('tiers') && <TiersEditor value={k.tiers ?? []} onChange={(tiers) => set({ tiers })} />}
-      {has('items') && <ItemsEditor value={k.items ?? []} onChange={(items) => set({ items })} />}
+      {has('tiers') && !fromPage && <TiersEditor value={k.tiers ?? []} onChange={(tiers) => set({ tiers })} />}
+      {has('items') && !fromPage && <ItemsEditor value={k.items ?? []} onChange={(items) => set({ items })} />}
       {has('columns') && <CompareEditor c={c} set={set} />}
       {has('images') && <Area label="Image links (one per line)" value={(k.images ?? []).join('\n')} onChange={(v) => set({ images: v.split('\n') })} rows={4} />}
       {has('buttonText') && <Text label="Button text" value={k.buttonText} onChange={(v) => set({ buttonText: v })} />}
@@ -312,17 +326,53 @@ function ContentTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Cont
   )
 }
 
+/** Where a pricing widget gets its numbers, with a way to switch. */
+function PriceSourceNote({ c, set, fromPage, pagePriced }: { c: StudioComponent; set: (p: Partial<Content>) => void; fromPage: boolean; pagePriced: boolean }) {
+  if (!pagePriced)
+    return (
+      <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">
+        These are sample prices, and customers will see them. Add your prices on the Pricing page (Pages, at the top of the Studio) and this widget fills in from there.
+      </p>
+    )
+  return (
+    <div className="space-y-1.5 rounded-md bg-selected px-2.5 py-2 text-[12px] text-ink-2">
+      <p>
+        {fromPage
+          ? c.archetype === 'packages'
+            ? 'Shows the packages and prices from your pricing page. Picking one puts it on the order.'
+            : c.archetype === 'receipt'
+              ? "Shows the customer's real order: package, live discounts and add-ons."
+              : 'Shows your website price and add-ons from the pricing page. Picks carry over to the order.'
+          : 'Uses the numbers typed below. They do not change the order on the pricing page.'}
+      </p>
+      <label className="flex items-center gap-2 font-medium text-ink">
+        <input type="checkbox" checked={!c.content.ownPrices} onChange={(e) => set({ ownPrices: !e.target.checked })} className="size-3.5 accent-[#1967D2]" />
+        Use my pricing page
+      </label>
+    </div>
+  )
+}
+
 function ActionEditor({ c, set, api }: { c: StudioComponent; set: (p: Partial<Content>) => void; api: StudioApi }) {
-  const others = api.doc.components.filter((x) => x.id !== c.id)
+  // Only things that open and close make sense as a target: popups, cards, drawers, sheets and forms.
+  const others = api.doc.components.filter((x) => x.id !== c.id && x.enabled && x.container !== 'bar' && x.container !== 'floating')
+  const closable = c.container !== 'bar' && c.container !== 'floating'
+  const priced = hasPricing(api.doc)
+  const action = c.content.action ?? 'none'
+  const target = api.doc.components.find((x) => x.id === c.content.targetId)
   return (
     <Section title="WHEN CLICKED">
-      <select value={c.content.action ?? 'none'} onChange={(e) => set({ action: e.target.value as Content['action'] })} className={inputCls}>
+      <select value={action} onChange={(e) => set({ action: e.target.value as Content['action'] })} className={inputCls}>
         <option value="none">Do nothing</option>
         <option value="pricing">See pricing</option>
         <option value="open">Open another component</option>
         <option value="url">Go to a link</option>
-        <option value="close">Close this component</option>
+        {(closable || action === 'close') && <option value="close">Close this component</option>}
       </select>
+      {action === 'pricing' && !priced && <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">Nothing is priced yet, so customers won't see this button. Add prices on the Pricing page.</p>}
+      {action === 'close' && !closable && <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">Bars and floating buttons stay on the page, so Close does nothing here. Pick another action.</p>}
+      {action === 'url' && !c.content.url?.trim() && <p className="text-[12px] text-yellow-ink">Add a link, or the button does nothing.</p>}
+      {action === 'open' && c.content.targetId && (!target || !target.enabled) && <p className="text-[12px] text-yellow-ink">{target ? `${target.name} is turned off, so nothing opens.` : 'That component was removed. Pick another one.'}</p>}
       {c.content.action === 'url' && <Text label="Link" value={c.content.url} onChange={(v) => set({ url: v })} placeholder="https://" />}
       {c.content.action === 'open' &&
         (others.length ? (
@@ -764,12 +814,6 @@ function BehaviorTab({ c, api }: { c: StudioComponent; api: StudioApi }) {
           </div>
           <p className="text-xs text-ink-2">Only one popup shows at a time, at least a minute apart, and none while the customer is commenting. Set the most per visit in Theme, Popup rules.</p>
         </Section>
-      )}
-      {!['bar', 'floating'].includes(c.container) && (
-        <label className="flex items-center justify-between text-[13px] font-medium">
-          Show close button
-          <input type="checkbox" checked={c.showClose} onChange={(e) => api.updateComponent(c.id, { showClose: e.target.checked })} className="size-4 accent-[#1967D2]" />
-        </label>
       )}
       <Section title="SHOW ON">
         {(['desktop', 'tablet', 'mobile'] as const).map((d) => (

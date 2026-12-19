@@ -4,6 +4,16 @@ A website presentation and sales platform for agencies. Paste a client's website
 
 ## What is in this build
 
+### Widget logic and pricing ranges
+
+- Every package (and the main item) has a base price, an optional low price and an optional crossed-out price. The low price is the floor: countdowns, discount popups and prizes move the price between low and base, never below. The Studio blocks a low price above the base price, and Discount rules shows a range chart per package.
+- Packages, Calculator, Service selector and Receipt widgets read the pricing page, so the customer sees one set of numbers. Picks made in a widget carry over to the order. "Use my pricing page" off lets an agency type its own numbers. With nothing priced, the Studio warns that sample prices show.
+- Customers can always close a popup, card, drawer or sheet: a sticky X that stays in reach while long popups scroll, Escape, and a click outside. The Next Step panel closes on Escape or a click outside. In Design mode, clicking outside an open popup puts it away.
+- Limits: one video on the website (none when the welcome video already shows there), one receipt, chat, approval, packages, calculator and similar. Click an in-use card (or its badge) in Widgets to remove it. Duplicate is off for single widgets and offers. New cards start in a free corner.
+- Button actions warn about a missing link, a removed or turned-off target, "See pricing" with nothing priced, and Close on a bar or floating button. Targets only list popups, cards, drawers and sheets.
+- What sits inside the Next Step button is managed in Layers (blue Next Step tag). The Next Step settings show the list read-only.
+- A "new version is ready, Reload" notice shows inside the app when a newer build is live (`version.json`).
+
 ### Discounts, countdowns and checkout
 
 - Discount rules on the pricing page settings: the lowest price you take (the floor), the discount steps you offer, a guaranteed minimum, one or two game prizes per order, and how long a price holds after the customer accepts.

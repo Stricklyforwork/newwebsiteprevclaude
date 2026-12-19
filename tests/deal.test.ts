@@ -76,3 +76,18 @@ test('a locked price keeps its coupons', () => {
   assert.equal(r.off, 450)
   assert.equal(r.coupons[0].badge, 'Locked')
 })
+
+test('a package low price is the floor, and replaces the rules percent', () => {
+  const r = computeDeal({ price: 2400, low: 1800, rules: { maxPct: 40 }, clock: { offer: smooth, frac: 1 }, claimed: [{ componentId: 'd', label: 'Code', pct: 15 }] })
+  // 30% + 15% would be $1,080 off. The low price allows $600.
+  assert.equal(r.floor, 1800)
+  assert.equal(r.off, 600)
+  assert.equal(r.maxPct, 25)
+  assert.equal(r.capped, true)
+})
+
+test('a low price at or above the price is ignored', () => {
+  const r = computeDeal({ price: 2000, low: 2500, rules: { maxPct: 10 }, claimed: [{ componentId: 'd', label: 'Code', pct: 15 }] })
+  assert.equal(r.off, 200)
+  assert.equal(r.floor, 1800)
+})

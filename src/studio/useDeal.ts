@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect } from 'react'
 import { computeDeal, parsePrize, type DealResult, type DealRules } from '../lib/deal'
-import type { Addon, StudioDoc } from './model'
-import { findOffer, useOffer, websitePrice, type Offer, type OfferState } from './offerClock'
+import type { Addon, Landing, StudioDoc } from './model'
+import { landingHasPrices } from './componentCatalog'
+import { findOffer, priceRanges, useOffer, websitePrice, type Offer, type OfferState } from './offerClock'
 import { bonusShown, claims, hold, loadDeal, pickedPrice, prizes, serverNow, useDealStore, type Hold } from './dealStore'
 
 /** What every discount on a preview is priced from. Built once from the Studio document. */
-export type DealSetup = { rules: DealRules; offer: Offer | null; addons: Addon[]; basePrice: number }
+export type DealSetup = { rules: DealRules; offer: Offer | null; addons: Addon[]; basePrice: number; /** Low prices by website price, from the packages or the main item. */ lows: { price: number; low: number }[]; /** The pricing page, when it has prices. Pricing widgets read their numbers from it. */ landing: Landing | null }
 
 /**
  * The agency's rules, or safe ones when it set none: discounts never add up past the
@@ -29,7 +30,8 @@ export function dealSetup(doc: StudioDoc): DealSetup {
     }
     rules = { ...(rules ?? {}), maxPct: Math.max(...pcts) }
   }
-  return { rules, offer, addons: l.addons, basePrice }
+  const lows = l.enabled ? priceRanges(l).flatMap((r) => (r.low ? [{ price: r.price, low: r.low }] : [])) : []
+  return { rules, offer, addons: l.addons, basePrice, lows, landing: landingHasPrices(doc) ? l : null }
 }
 
 export const DealContext = createContext<DealSetup | null>(null)
@@ -59,6 +61,7 @@ export function useDeal(setup: DealSetup | null, price?: number): LiveDeal | nul
   const h = hold()
   const r = computeDeal({
     price: p,
+    low: setup.lows.find((x) => x.price === p)?.low,
     rules: setup.rules,
     clock: clock && setup.offer ? { offer: setup.offer, frac: clock.frac } : null,
     claimed: claims(),

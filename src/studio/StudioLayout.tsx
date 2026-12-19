@@ -44,10 +44,10 @@ import { Landing } from './Landing'
 import { customerBarShows } from './journey'
 import { syncOfferPrices } from './offerClock'
 import { DealContext, dealSetup } from './useDeal'
-import { makeRoomFor, landingHasPrices } from './componentCatalog'
+import { addBlock, makeRoomFor, landingHasPrices, offerSlot } from './componentCatalog'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
-import { HUB_ID, LANDING_ID, VIEW_ID, allCatalogItems, barHeader, withoutBarHeader, createComponent, nearestAnchor, parseDoc, uid, type CatalogItem, type Comment } from './model'
+import { HUB_ID, LANDING_ID, VIEW_ID, allCatalogItems, barHeader, withoutBarHeader, anchorsFor, createComponent, nearestAnchor, parseDoc, uid, type Anchor, type CatalogItem, type Comment, type StudioComponent, type StudioDoc } from './model'
 import { BlockedNotice, Canvas, CompareSlider, InlineName, PropertiesPanel, StudioSkeleton, type CheckState } from './parts'
 import { Stage, type Device } from './Stage'
 import { ShareDialog } from '../components/ShareDialog'
@@ -200,9 +200,22 @@ function Studio({ initial }: { initial: PreviewDetail }) {
     else setCheck('done')
   }, [preview, check, runCheck])
 
+  /** Cards and floating buttons start in a free corner, so a new one never lands on top of another. */
+  function freeAnchor(doc: StudioDoc, c: StudioComponent): Anchor {
+    if (c.container !== 'card' && c.container !== 'floating') return c.anchor
+    const taken = new Set(doc.components.filter((x) => x.enabled && (x.container === 'card' || x.container === 'floating') && x.standalone !== false).map((x) => x.anchor))
+    if (doc.hub.enabled) taken.add(doc.hub.position)
+    if (!taken.has(c.anchor)) return c.anchor
+    const order: Anchor[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left', 'bottom-center', 'right', 'left']
+    return order.find((a) => !taken.has(a) && anchorsFor(c.container).includes(a)) ?? c.anchor
+  }
+
   function addComponent(item: CatalogItem, at?: { x: number; y: number }) {
+    // One video, one receipt, one chat and so on. The library explains why a card is greyed out.
+    if (addBlock(api.doc, item)) return
     const c = createComponent(item, api.doc.components)
     if (at) c.anchor = nearestAnchor(c.container, at.x, at.y)
+    else c.anchor = freeAnchor(api.doc, c)
     // One clock, one discount popup and one game (two when games stack): a new one swaps out the oldest.
     api.update((d) => ({ ...d, components: [...makeRoomFor(d, item.archetype), c] }))
     setPageState('website')
@@ -229,7 +242,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
         const id = api.selectedId
         api.update((d) => ({ ...d, components: d.components.filter((c) => c.id !== id) }))
         api.select(null)
-      } else if (mod && e.key.toLowerCase() === 'd' && api.selected) {
+      } else if (mod && e.key.toLowerCase() === 'd' && api.selected && !addBlock(api.doc, api.selected) && !offerSlot(api.selected.archetype)) {
         e.preventDefault()
         const copy = { ...structuredClone(api.selected), id: uid(), name: `${api.selected.name} copy` }
         api.update((d) => ({ ...d, components: [...d.components, copy] }))

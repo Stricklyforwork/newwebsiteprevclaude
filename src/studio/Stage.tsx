@@ -103,6 +103,20 @@ export function Stage(props: Props) {
     return visible.has(c.id)
   })
 
+  // Escape closes the newest open popup, card, drawer or sheet.
+  const closable = live ? shown.filter((c) => c.container !== 'bar' && c.container !== 'floating').map((c) => c.id) : []
+  const lastClosable = closable[closable.length - 1]
+  useEffect(() => {
+    if (!lastClosable) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || (e.target as HTMLElement).closest?.('input, textarea, select')) return
+      close(lastClosable)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastClosable])
+
   const draggingComp = drag ? doc.components.find((c) => c.id === drag.id) : null
 
   useEffect(() => {
@@ -174,6 +188,7 @@ export function Stage(props: Props) {
           mode={mode}
           selected={c.id === selectedId}
           offset={drag?.moved && drag.id === c.id ? { dx: drag.cx - drag.sx, dy: drag.cy - drag.sy } : null}
+          onDeselect={() => onSelect?.(null)}
           rt={{ live, open, pricing, close: () => close(c.id), emit: (kind, data, who, files) => (responded(), props.onResponse?.({ kind, componentId: c.id, componentName: c.name, data, ...who, files })) }}
           onPointerDown={(e) => {
             if (mode !== 'design') return
@@ -307,7 +322,8 @@ function CloseX({ c, doc, onClick }: { c: StudioComponent; doc: StudioDoc; onCli
   return (
     <button
       onClick={onClick}
-      className={cn('absolute top-3 right-3 z-10 grid size-7 place-items-center rounded-full transition-colors', onDark ? 'bg-white/10 hover:bg-white/20' : 'bg-black/[.05] hover:bg-black/10')}
+      // Sticky, so the button stays in reach while a long popup scrolls (packages on a phone, long forms).
+      className={cn('sticky top-0 z-10 float-right -mt-2 -mr-2 mb-1 ml-2 grid size-8 place-items-center rounded-full backdrop-blur transition-colors', onDark ? 'bg-white/15 hover:bg-white/25' : 'bg-white/80 shadow-[0_0_0_1px_rgb(0_0_0/.08)] hover:bg-white')}
       style={{ color: L.text }}
       aria-label="Close"
     >
@@ -324,6 +340,7 @@ function Placed({
   offset,
   rt,
   onPointerDown,
+  onDeselect,
 }: {
   c: StudioComponent
   doc: StudioDoc
@@ -332,6 +349,7 @@ function Placed({
   offset: { dx: number; dy: number } | null
   rt: Runtime
   onPointerDown: (e: React.PointerEvent) => void
+  onDeselect?: () => void
 }) {
   const L = look(c, doc.theme)
   const design = mode === 'design'
@@ -390,7 +408,8 @@ function Placed({
     ? { translate: `${c.container === 'bar' ? 0 : offset.dx}px ${offset.dy}px`, scale: '1.02', cursor: 'grabbing', transition: 'scale .15s', boxShadow: '0 24px 48px -12px rgb(16 24 40 / .35)', zIndex: 40 }
     : {}
 
-  const closeBtn = c.showClose && !design && <CloseX c={c} doc={doc} onClick={close} />
+  // Customers can always close a popup, card, drawer or sheet. Older previews may have the button switched off.
+  const closeBtn = !design && <CloseX c={c} doc={doc} onClick={close} />
   const body = (
     <div className={design ? 'pointer-events-none' : ''}>
       <WidgetBody c={c} theme={doc.theme} rt={liveRt} />
@@ -401,7 +420,8 @@ function Placed({
   )
   const common = { ref, onPointerDown, 'data-component': c.id, style: { fontFamily: L.font, ...closing } as CSSProperties }
   const z = 20
-  const backdrop = (onClick: () => void) => design ? <div className="pointer-events-none absolute inset-0 bg-[#0B0F17]/15" /> : <div className={cn('absolute inset-0 bg-[#0B0F17]/40', closing ? 'nwp-fade-out' : 'nwp-anim-fade')} onClick={onClick} />
+  // While designing, a click outside the open popup puts it away so the website is reachable again.
+  const backdrop = (onClick: () => void) => design ? <div className="absolute inset-0 cursor-pointer bg-[#0B0F17]/15" title="Click to put this popup away" onPointerDown={(e) => { e.stopPropagation(); onDeselect?.() }} /> : <div className={cn('absolute inset-0 bg-[#0B0F17]/40', closing ? 'nwp-fade-out' : 'nwp-anim-fade')} onClick={onClick} />
 
   if (c.container === 'bar') {
     return (
