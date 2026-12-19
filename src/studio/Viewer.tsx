@@ -5,6 +5,7 @@ import { LiveChatPanel, useLiveChat } from '../chat/LiveChat'
 import { DEMO_MODE } from '../lib/env'
 import { cn } from '../lib/cn'
 import { normalizeUrl } from '../lib/url'
+import { viewUrl } from '../lib/viewerProxy'
 import { Landing } from './Landing'
 import { SplashScreen } from './SplashScreen'
 import { OfferChip } from './OfferChip'
@@ -157,7 +158,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
         <MockSite name={brandName} />
       </div>
     ) : (
-      <iframe key={t.key} ref={(el) => { frames.current[t.key] = el }} src={t.url} title={t.label} className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" />
+      <iframe key={t.key} ref={(el) => { frames.current[t.key] = el }} src={viewUrl(t.url)} title={t.label} className="size-full border-0 bg-white" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" />
     )
 
   const [hubOpen, setHubOpen] = useState({ id: '', n: 0 })

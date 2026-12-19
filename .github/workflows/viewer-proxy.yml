@@ -1,0 +1,30 @@
+name: Deploy viewer proxy
+
+# Deploys worker/viewer-proxy to Cloudflare. Setup steps: worker/viewer-proxy/README.md
+on:
+  push:
+    branches: [main]
+    paths: ['worker/viewer-proxy/**', '.github/workflows/viewer-proxy.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ vars.VIEWER_PROXY_HOST != '' }}
+    defaults:
+      run:
+        working-directory: worker/viewer-proxy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx wrangler deploy --var "PROXY_HOST:${HOST}" --route "*.${HOST}/*"
+        env:
+          HOST: ${{ vars.VIEWER_PROXY_HOST }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
