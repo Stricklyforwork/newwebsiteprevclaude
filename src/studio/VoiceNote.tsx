@@ -18,7 +18,9 @@ export function VoiceNote({ value, onChange }: { value: Blob | null; onChange: (
   async function start() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported(t))
+      // AAC in MP4 first: it plays in every browser, including Safari on iPhone and Mac.
+      // Chrome records it since version 126 and Safari always has. Firefox falls back to WebM.
+      const type = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported(t))
       const r = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : undefined)
       const parts: Blob[] = []
       r.ondataavailable = (e) => e.data.size && parts.push(e.data)
