@@ -6,8 +6,8 @@ A website presentation and sales platform for agencies. Paste a client's website
 
 ### Preview setup
 
-- The Studio's right panel opens on Preview setup with four areas: Pricing setup (packages with base, low and crossed-out prices, add-ons, discount rules), Next Step button, Toolbar, and Designs and setup options (extra designs and their current website).
-- Pricing setup sits with the website, so agencies set prices first and see countdowns, games and pricing widgets add up on the site. The Pricing page panel keeps deposit, do-it-yourself costs, agreement and extras, with a link to Pricing setup.
+- The Studio's right panel opens on Preview setup with four areas: Pricing setup (packages with base, low and crossed-out prices, add-ons, deposit, discount rules), Next Step button, Toolbar, and Designs and setup options (extra designs and their current website).
+- Pricing setup sits with the website, so agencies set prices first and see countdowns, games and pricing widgets add up on the site. The Pricing page panel keeps do-it-yourself costs, agreement and extras, with a link to Pricing setup.
 
 ### Widget logic and pricing ranges
 

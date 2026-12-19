@@ -812,6 +812,21 @@ export function PricingSetup({ api, workspaceId }: { api: StudioApi; workspaceId
           <p className="text-[11px] text-ink-3">Products come from your catalog. Changes here stay on this preview.</p>
         </section>
 
+        <section className="space-y-2 rounded-md border border-line p-3">
+          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Deposit</h3>
+      <div>
+        <div className="text-[13px] font-medium">Let them pay part now</div>
+        <div className="mt-1 grid grid-cols-4 gap-1">
+          {[0, 25, 50, 75].map((n) => (
+            <button key={n} onClick={() => set({ depositPct: n })} aria-pressed={(l.depositPct ?? 0) === n} className={cn('rounded-md border py-1.5 text-[12px] font-medium', (l.depositPct ?? 0) === n ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')}>
+              {n ? `${n}%` : 'Off'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+        </section>
+
         <DealSettings l={l} set={set} />
       </div>
     </div>
@@ -826,17 +841,6 @@ function PricingSettings({ l, set }: { l: Landing; set: (patch: Partial<Landing>
   return (
     <section className="space-y-4 rounded-md border border-line p-3">
       <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Pricing page</h3>
-
-      <div>
-        <div className="text-[13px] font-medium">Let them pay part now</div>
-        <div className="mt-1 grid grid-cols-4 gap-1">
-          {[0, 25, 50, 75].map((n) => (
-            <button key={n} onClick={() => set({ depositPct: n })} aria-pressed={(l.depositPct ?? 0) === n} className={cn('rounded-md border py-1.5 text-[12px] font-medium', (l.depositPct ?? 0) === n ? 'border-action bg-selected text-action' : 'border-line text-ink-2 hover:bg-hover')}>
-              {n ? `${n}%` : 'Off'}
-            </button>
-          ))}
-        </div>
-      </div>
 
       <div>
         <div className="text-[13px] font-medium">Vs. doing it yourself (optional)</div>
