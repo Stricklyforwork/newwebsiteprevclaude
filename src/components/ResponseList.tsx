@@ -91,6 +91,7 @@ export function Details({ r, spotLink = true }: { r: ResponseWithPreview; spotLi
 
 export function Voice({ path }: { path: string }) {
   const [url, setUrl] = useState<string | null | undefined>(undefined)
+  const [broken, setBroken] = useState(false)
   useEffect(() => {
     let live = true
     feedbackImageUrls([path]).then((u) => live && setUrl(u[0] ?? null), () => live && setUrl(null))
@@ -99,11 +100,19 @@ export function Voice({ path }: { path: string }) {
     }
   }, [path])
   if (url === undefined) return <div className="h-9 w-64 animate-pulse rounded-full bg-app" />
-  if (!url) return <p className="text-xs text-ink-2">🎙️ Voice note attached. Could not load right now.</p>
+  if (!url) return <p className="text-xs text-ink-2">🎙️ Voice note attached. Could not load right now. Refresh to try again.</p>
   return (
-    <div className="flex items-center gap-2">
-      <span aria-hidden>🎙️</span>
-      <audio src={url} controls className="h-9 max-w-full" />
+    <div className="space-y-1">
+      {!broken && (
+        <div className="flex items-center gap-2">
+          <span aria-hidden>🎙️</span>
+          <audio src={url} controls preload="metadata" onError={() => setBroken(true)} className="h-9 w-72 max-w-full" />
+        </div>
+      )}
+      {broken && <p className="text-xs text-ink-2">🎙️ This browser can’t play this recording here.</p>}
+      <a href={url} target="_blank" rel="noreferrer" className="inline-block text-xs font-medium text-action hover:underline">
+        Download voice note
+      </a>
     </div>
   )
 }
