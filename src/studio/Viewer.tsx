@@ -1,5 +1,6 @@
-import { Check, Columns2, Home, Layers, MessageCircle, MessageSquarePlus, MessageSquareText, MousePointer2, X } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Check, Columns2, ExternalLink, Home, Layers, MessageCircle, MessageSquarePlus, MessageSquareText, MousePointer2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { readPref, writePref } from '../lib/storage'
 import { LiveChatPanel, useLiveChat } from '../chat/LiveChat'
 import { DEMO_MODE } from '../lib/env'
 import { cn } from '../lib/cn'
@@ -226,6 +227,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
 
   /** Exactly one tab is selected at any time. */
   const tab = screen === 'landing' ? page : mode === 'compare' ? 'compare' : mode === 'comment' ? 'comment' : current
+  const tabsRef = useRef<HTMLDivElement>(null)
   const place = [branding.city, branding.state].filter(Boolean).join(', ')
   const topBar = hasBar && !inWidget
   const tabBtn = (on: boolean) =>
@@ -268,7 +270,7 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
     </>
   )
   const tabs = (compact: boolean) => (
-    <div role="tablist" aria-label="Steps" className={cn('flex items-center gap-1', compact ? 'flex-col' : 'min-w-0 overflow-x-auto rounded-full bg-white/[.08] p-1 [scrollbar-width:none]')}>
+    <div ref={compact ? undefined : tabsRef} role="tablist" aria-label="Steps" className={cn('flex items-center gap-1', compact ? 'flex-col' : 'min-w-0 overflow-x-auto rounded-full bg-white/[.08] p-1 [scrollbar-width:none]')}>
       {steps.length === 0
         ? siteTabs(compact, -1)
         : steps.map((st, i) =>
@@ -415,6 +417,24 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
       ) },
   ]
 
+  // On a phone the step tabs scroll sideways. Keep the open one in view.
+  useEffect(() => {
+    const el = tabsRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')
+    const box = tabsRef.current
+    if (!el || !box) return
+    const left = el.offsetLeft - box.offsetLeft
+    if (left < box.scrollLeft || left + el.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollTo({ left: left - (box.clientWidth - el.offsetWidth) / 2, behavior: 'smooth' })
+  }, [tab, device])
+
+  // Phones see the site inside our viewer, which can differ a little from the real thing.
+  const [phoneNote, setPhoneNote] = useState(() => !readPref<boolean>('phone-note-hidden', false))
+  const hidePhoneNote = () => {
+    setPhoneNote(false)
+    writePref('phone-note-hidden', true)
+  }
+  const directUrl = design.url && /^https?:/i.test(design.url) ? design.url : ''
+  const showPhoneNote = phoneNote && device === 'mobile' && mode === 'browse' && screen === 'site' && !!directUrl
+
   const shownPins = pins.filter((p) => p.design === design.label && p.device === device)
 
   const pickedLabel = picked ? byKey(picked).label : null
@@ -453,8 +473,19 @@ export function Viewer({ doc, brandName, branding = {}, websiteUrl, who, onRespo
           />
         </div>
       )}
-    <div className={cn('h-full', screen !== 'site' && 'hidden')}>
-      <div className="relative size-full">
+    <div className={cn('flex h-full flex-col', screen !== 'site' && 'hidden')}>
+      {showPhoneNote && (
+        <div role="note" className="z-[66] flex shrink-0 items-center gap-2 border-b border-[#FBBC04]/40 bg-[#FEF7E0] py-1.5 pr-1.5 pl-3 text-xs leading-snug text-[#5F4B00]">
+          <span className="min-w-0 flex-1">This is a preview inside our viewer, so the site can look a little different.</span>
+          <a href={directUrl} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 rounded-full bg-[#202124] px-2.5 py-1 font-semibold whitespace-nowrap text-white">
+            Open site <ExternalLink size={12} />
+          </a>
+          <button onClick={hidePhoneNote} aria-label="Hide this notice" className="grid size-7 shrink-0 place-items-center rounded-full hover:bg-black/5">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+      <div className="relative min-h-0 w-full flex-1">
         {mode === 'compare' ? (
           <>
             <CompareSlider beforeLabel={byKey(left).label} afterLabel={byKey(right).label} before={site(byKey(left))} after={site(byKey(right))} />

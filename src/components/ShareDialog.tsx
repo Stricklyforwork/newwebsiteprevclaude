@@ -1,4 +1,4 @@
-import { Check, ClipboardCopy, Copy, ExternalLink, Link2, Mail, Send } from 'lucide-react'
+import { Check, ClipboardCopy, Copy, ExternalLink, Link2, Mail, MessageSquareText, QrCode, Send } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { cleanSlug, listContacts, sendPreviewEmail, setPublished, setShareSlug, shareUrl, type ContactWithBrand } from '../data/api'
 import type { PreviewRow } from '../lib/database.types'
@@ -7,6 +7,7 @@ import { copyRich, previewEmailHtml, previewEmailText } from '../lib/copyEmail'
 import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 import { Field } from './ui/Field'
+import { ShareQr } from './ShareQr'
 
 export type ShareTarget = Pick<PreviewRow, 'id' | 'share_slug' | 'status' | 'project_id' | 'workspace_id'> & { brandId?: string | null; brandName: string }
 
@@ -38,7 +39,11 @@ export function ShareDialog({
   const [message, setMessage] = useState('')
   const [sending, setSending] = useState(false)
   const [mode, setMode] = useState<'copy' | 'send'>('copy')
-  const [copiedWhat, setCopiedWhat] = useState<'email' | 'subject' | null>(null)
+  const [copiedWhat, setCopiedWhat] = useState<'email' | 'subject' | 'text' | null>(null)
+  const [qrOpen, setQrOpen] = useState(false)
+  const [textOpen, setTextOpen] = useState(false)
+  const [textTo, setTextTo] = useState('')
+  const [textMsg, setTextMsg] = useState('')
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
 
   const live = status === 'published'
@@ -52,13 +57,17 @@ export function ShareDialog({
     setNotice(null)
     setCopied(false)
     setCopiedWhat(null)
+    setQrOpen(false)
+    setTextOpen(false)
+    setTextTo('')
+    setTextMsg(`Hi, here's a preview of your new ${preview.brandName} website. Tap the link to look around:`)
     setTo('')
     setName('')
     setContactId(null)
     setSubject(`Your new website preview is ready`)
     setMessage(`Hi,\n\nI put together a preview of the new ${preview.brandName} website. Click the link to look around. You can leave comments right on the page.\n\nThanks,\n${user?.name ?? ''}`.trim())
     listContacts(preview.workspace_id)
-      .then((all) => setContacts(all.filter((c) => c.email).sort((a, b) => Number(b.brand_id === preview.brandId) - Number(a.brand_id === preview.brandId))))
+      .then((all) => setContacts(all.filter((c) => c.email || c.phone).sort((a, b) => Number(b.brand_id === preview.brandId) - Number(a.brand_id === preview.brandId))))
       .catch(() => setContacts([]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, preview.id])
@@ -105,7 +114,7 @@ export function ShareDialog({
     )
   }
 
-  function flash(what: 'email' | 'subject') {
+  function flash(what: 'email' | 'subject' | 'text') {
     setCopiedWhat(what)
     window.setTimeout(() => setCopiedWhat((w) => (w === what ? null : w)), 2500)
   }
@@ -138,6 +147,22 @@ export function ShareDialog({
       () => flash('subject'),
       () => setNotice({ ok: false, text: 'Copy did not work. Select the subject and copy by hand.' }),
     )
+  }
+
+  const textBody = `${textMsg.trim()}\n${link}`
+  const smsHref = `sms:${textTo.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(textBody)}`
+
+  function copyText() {
+    navigator.clipboard?.writeText(textBody).then(
+      () => flash('text'),
+      () => setNotice({ ok: false, text: 'Copy did not work. Select the text and copy by hand.' }),
+    )
+  }
+
+  function pickPhone(c: ContactWithBrand) {
+    setTextTo(c.phone ?? '')
+    const first = c.full_name.split(' ')[0]
+    setTextMsg((m) => m.replace(/^Hi[^,\n]*,/, `Hi ${first},`))
   }
 
   function pick(c: ContactWithBrand) {
@@ -222,6 +247,55 @@ export function ShareDialog({
               </Button>
             </div>
           )}
+          {live && link && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setQrOpen(true)}>
+                <QrCode size={14} /> QR code
+              </Button>
+              <Button size="sm" variant={textOpen ? 'primary' : 'secondary'} aria-expanded={textOpen} onClick={() => setTextOpen((o) => !o)}>
+                <MessageSquareText size={14} /> Text it
+              </Button>
+            </div>
+          )}
+          {live && link && textOpen && (
+            <div className="mt-3 space-y-2 rounded-md bg-app p-3">
+              {contacts.some((c) => c.phone) && (
+                <div className="flex flex-wrap gap-1.5">
+                  {contacts.filter((c) => c.phone).slice(0, 6).map((c) => (
+                    <button
+                      type="button"
+                      key={c.id}
+                      onClick={() => pickPhone(c)}
+                      className={`rounded-full border bg-surface px-2.5 py-1 text-xs font-medium ${textTo && textTo === c.phone ? 'border-action text-action' : 'border-line text-ink-2 hover:bg-hover'}`}
+                    >
+                      {c.full_name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <Field label="Phone number" type="tel" placeholder="Optional. Pick it in Messages instead." value={textTo} onChange={(e) => setTextTo(e.target.value)} />
+              <div>
+                <label htmlFor="share-text" className="mb-1.5 block text-[13px] font-medium text-ink">Text message</label>
+                <textarea
+                  id="share-text"
+                  rows={3}
+                  value={textMsg}
+                  onChange={(e) => setTextMsg(e.target.value)}
+                  className="w-full rounded-sm border border-line bg-surface px-3 py-2 text-sm text-ink hover:border-line-strong focus:border-action focus:ring-2 focus:ring-action/20 focus:outline-none"
+                />
+                <p className="mt-1 truncate text-xs text-ink-2">The link goes at the end: {link}</p>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button size="sm" variant="secondary" disabled={!textMsg.trim()} onClick={copyText}>
+                  {copiedWhat === 'text' ? <Check size={14} /> : <Copy size={14} />} {copiedWhat === 'text' ? 'Text copied' : 'Copy text'}
+                </Button>
+                <a href={smsHref} className="inline-flex h-8 items-center gap-1.5 rounded-sm bg-action px-3 text-[13px] font-semibold text-white hover:brightness-110">
+                  <Send size={14} /> Open in Messages
+                </a>
+              </div>
+            </div>
+          )}
+          {qrOpen && link && <ShareQr link={link} brandName={preview.brandName} onClose={() => setQrOpen(false)} />}
         </section>
 
         <form onSubmit={send} className="space-y-3">
@@ -249,9 +323,9 @@ export function ShareDialog({
               ? 'Copy a ready-made email with the preview link and paste it into your own email app.'
               : 'We send the email for you and log it in the preview manager.'}
           </p>
-          {contacts.length > 0 && (
+          {contacts.some((c) => c.email) && (
             <div className="flex flex-wrap gap-1.5">
-              {contacts.slice(0, 6).map((c) => (
+              {contacts.filter((c) => c.email).slice(0, 6).map((c) => (
                 <button
                   type="button"
                   key={c.id}
