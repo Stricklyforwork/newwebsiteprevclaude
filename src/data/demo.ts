@@ -106,7 +106,10 @@ function response(id: string, previewId: string, kind: ResponseRow['kind'], h: n
 export const demoResponses: ResponseRow[] = [
   response('r-1', 'pv-1', 'view', 20, { visitor_id: 'v-maria' }),
   response('r-2', 'pv-1', 'view', 3, { visitor_id: 'v-maria' }),
-  response('r-3', 'pv-1', 'comment', 2.5, { visitor_name: 'Maria Lopez', visitor_email: 'maria@diamondjewelrygallery.com', data: { message: 'Love the new look. Can the logo be a little bigger?' } }),
+  response('r-3', 'pv-1', 'comment', 2.5, { visitor_name: 'Maria Lopez', visitor_email: 'maria@diamondjewelrygallery.com', data: { message: 'Love the new look. Can the logo be a little bigger?', design: 'Design A', device: 'desktop', x: 0.08, y: 0.06, fw: 1280, fh: 760 } }),
+  response('r-8', 'pv-1', 'comment', 2.2, { visitor_name: 'Maria Lopez', visitor_email: 'maria@diamondjewelrygallery.com', data: { message: 'This button should say Book an appointment.', design: 'Design A', device: 'desktop', x: 0.2, y: 0.48, w: 0.2, h: 0.1, fw: 1280, fh: 760 } }),
+  response('r-9', 'pv-1', 'comment', 2.1, { visitor_name: 'Maria Lopez', visitor_email: 'maria@diamondjewelrygallery.com', data: { message: 'On my phone the headline is too big.', design: 'Design A', device: 'mobile', x: 0.5, y: 0.35, fw: 390, fh: 700 } }),
+  response('r-10', 'pv-1', 'feedback', 2, { component_name: 'Feedback', visitor_name: 'Maria Lopez', data: { message: 'Overall great, just a few tweaks.', rating: 4 } }),
   response('r-4', 'pv-1', 'package', 2.4, { component_name: 'Packages', visitor_name: 'Maria Lopez', data: { choice: 'Growth', price: '$2,400' } }),
   response('r-5', 'pv-3', 'view', 30, { visitor_id: 'v-derek' }),
   response('r-6', 'pv-3', 'form', 29, { component_name: 'Contact form', visitor_name: 'Derek Shaw', visitor_email: 'derek@oasiscryo.com', data: { Name: 'Derek Shaw', Email: 'derek@oasiscryo.com', Message: 'Call me Thursday after 2.' }, status: 'resolved' }),

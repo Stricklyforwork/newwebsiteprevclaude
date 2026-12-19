@@ -95,7 +95,19 @@ export function SharedPreview() {
     remember(w)
     const audio = voice ? await uploadVoiceNote(slug, voice) : null
     if (voice && !audio) return false
-    const spot = pin ? { design: pin.design, device: pin.device, x: Math.round(pin.x * 1000) / 1000, y: Math.round(pin.y * 1000) / 1000, ...(pin.w && pin.h ? { w: Math.round(pin.w * 1000) / 1000, h: Math.round(pin.h * 1000) / 1000 } : {}) } : {}
+    const r3 = (n: number) => Math.round(n * 1000) / 1000
+    const spot = pin
+      ? {
+          design: pin.design,
+          device: pin.device,
+          x: r3(pin.x),
+          y: r3(pin.y),
+          ...(pin.w && pin.h ? { w: r3(pin.w), h: r3(pin.h) } : {}),
+          ...(pin.fw && pin.fh ? { fw: pin.fw, fh: pin.fh } : {}),
+          ...(pin.url ? { url: pin.url.slice(0, 500) } : {}),
+          ...(pin.path ? { path: pin.path, scroll: Math.round(pin.scroll ?? 0), docH: Math.round(pin.docH ?? 0) } : {}),
+        }
+      : {}
     return send({ kind: 'comment', data: { message: message || 'Voice note', ...spot, ...(audio ? { audio } : {}) } })
   }
 
