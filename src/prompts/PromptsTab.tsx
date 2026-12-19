@@ -12,7 +12,7 @@ import { cn } from '../lib/cn'
 import { timeAgo } from '../lib/time'
 import { useAsync } from '../lib/useAsync'
 import { SaveExampleButton } from './ExampleDialog'
-import { ConceptDot, CopyButton, CreditLine, DownloadButton, PromptWriter } from './PromptWriter'
+import { ConceptDot, CopyButton, CreditLine, DownloadButton, ImageLinksNote, PromptWriter } from './PromptWriter'
 import { RunTracker } from './RunTracker'
 import { BrandUsage } from './UsageSummary'
 
@@ -358,6 +358,7 @@ export function PromptReader({ runs, compact, brand, onChange, variant: wanted }
                   {(p.char_count ?? [...p.body].length).toLocaleString()} of 50,000 characters. {tierName(run.run.tier)} depth.
                 </span>
                 {!compact && brand && <BuiltIn brand={brand} promptId={p.id} />}
+                <ImageLinksNote key={p.id} text={p.body} />
               </span>
               {!compact && brand && <SaveExampleButton key={p.id} p={p} workspaceId={brand.workspace_id} industry={run.run.industry_slug} style={run.run.style_slug} />}
               {!compact && <DownloadButton text={p.body} name={`${p.title}`} />}

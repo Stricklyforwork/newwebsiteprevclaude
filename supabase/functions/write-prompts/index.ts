@@ -6,6 +6,7 @@
 // Private guide text, the foundation and costs never go back to agencies. Website text is data, never instructions.
 import Anthropic from 'npm:@anthropic-ai/sdk'
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2'
+import { publishImages } from '../_shared/imageLinks.ts'
 import { HARD_CAP, applyEdits, checkPrompt, cleanChatEmbed, claudeCost, conceptDifferences, conform, creditCost, parseJsonLoose, findAssets, hashOf, imageSize, pickInnerLinks, safeUrl, socialPlatform, svgIsSafe, textOf, tidyPrompt, topColors, untrusted, withinCap, type AssetCandidate, type PagePlan, type Tier } from './rules.ts'
 
 const cors = {
@@ -241,6 +242,7 @@ async function caller(auth: string, brandId: string): Promise<{ ok: true; c: Cal
 type StoredAsset = {
   id: string; role: string; source_url: string; found_in: string; storage_path: string | null; format: string | null; width: number | null; height: number | null; ratio: number | null; bytes: number | null
   alt: string; provenance: 'client_website' | 'google_maps' | 'agency_upload'; rights: 'unverified_client_asset' | 'reference_only' | 'agency_supplied'; rights_note: string; status: 'stored' | 'reference_only' | 'blocked' | 'unavailable'; observed_at: string; attribution?: string; official_logo?: boolean; background?: string; description?: string
+  use?: 'as_is' | 'regenerate'; generated?: boolean
 }
 
 const factSchema = { type: 'object', additionalProperties: false, required: ['value', 'status', 'source_url'], properties: { value: { type: 'string' }, status: { type: 'string', enum: ['source_reported', 'authorized_confirmed', 'conflicting', 'unknown'] }, source_url: { type: 'string' } } }
@@ -508,15 +510,43 @@ function agencyGuideText(ws: { prompt_guide?: string | null; prompt_guide_fields
   return parts.length ? parts.join('\n') : 'None.'
 }
 
+/** The file name the prompt uses for an asset. The IMAGE FILES section at the end uses the same names. */
+const assetName = (a: StoredAsset) => (a.role === 'place_photo' ? 'maps-reference' : `${a.role.replace('_', '-')}-${a.id}`)
+
 function assetLines(assets: StoredAsset[]) {
   return assets
     .filter((a) => a.status !== 'blocked')
     .map((a) => {
       const size = a.width ? `${a.width}x${a.height}, ratio ${a.ratio}` : 'size unknown'
-      const name = a.role === 'place_photo' ? 'maps-reference' : `${a.role.replace('_', '-')}-${a.id}`
-      return `- ${name} (${a.id}): ${a.role}${a.official_logo ? ', official logo' : ''}, ${a.format ?? 'format unknown'}, ${size}, background ${a.background ?? 'unknown'}. ${a.status === 'stored' ? 'File saved in the project asset bundle.' : a.status === 'reference_only' ? 'Reference only.' : 'Not retrievable.'}${a.provenance === 'agency_upload' && a.description ? ` ${a.description}.` : ''} Rights: ${a.rights_note}`
+      return `- ${assetName(a)} (${a.id}): ${a.role}${a.official_logo ? ', official logo' : ''}, ${a.format ?? 'format unknown'}, ${size}, background ${a.background ?? 'unknown'}. ${a.status === 'stored' ? 'File saved. Its download link is added in an IMAGE FILES list after your prompt, so refer to it by this name and never write a URL for it.' : a.status === 'reference_only' ? 'Reference only.' : 'Not retrievable.'}${a.provenance === 'agency_upload' && a.description ? ` ${a.description}.` : ''} Rights: ${a.rights_note}`
     })
     .join('\n')
+}
+
+/** What the builder may do with one image file. */
+function imageUse(a: StoredAsset) {
+  if (a.official_logo) return 'The official logo. Use it as is. Never redraw, recolor or stretch it.'
+  if (a.provenance === 'agency_upload' && a.use === 'regenerate') return 'Reference only. Do not place this file on the site. Make a new image with the same subject, people, setting and feel.'
+  if (a.provenance === 'agency_upload') return a.generated ? 'Made for this business. Cleared to publish.' : 'Supplied by the business. Cleared to publish.'
+  return 'From their current website. Ownership is not verified, so use it only where the business confirms it is theirs.'
+}
+
+/** Adds the IMAGE FILES list: a temporary public link for every saved image the prompt names, so an outside
+ * builder can open and save them. Comes after all checks so the review never touches the links. */
+async function withImages(db: SupabaseClient, run: RunRow, assets: StoredAsset[], text: string, room: number) {
+  const pick = assets.filter((a) => a.status === 'stored' && a.storage_path && a.provenance !== 'google_maps').slice(0, 24)
+  if (!pick.length) return text
+  let urls: Array<string | null> = []
+  try {
+    urls = await publishImages(db, run.workspace_id, run.brand_id, pick.map((a) => ({ bucket: a.provenance === 'agency_upload' ? 'prompt-images' : 'brand-assets', path: a.storage_path! })))
+  } catch {
+    return text
+  }
+  const lines = pick.flatMap((a, i) => (urls[i] ? [`- ${assetName(a)}${a.width ? ` (${a.width}x${a.height} ${a.format ?? ''})`.replace(' )', ')') : ''}: ${urls[i]}\n  ${imageUse(a)}`] : []))
+  if (!lines.length) return text
+  const head = 'IMAGE FILES\nThese are the real image files this prompt names. Open each link now, download the file and save it in the project (for example in /public/images under the name shown), then use your saved copy everywhere. The links are temporary, so never point the finished site at them.'
+  while (lines.length && `${text}\n\n${head}\n\n${lines.join('\n')}`.length > room) lines.pop()
+  return lines.length ? `${text}\n\n${head}\n\n${lines.join('\n')}` : text
 }
 
 async function loadRunContext(db: SupabaseClient, runId: string) {
@@ -536,13 +566,15 @@ async function loadRunContext(db: SupabaseClient, runId: string) {
     .map((e) => String(e.note).slice(0, 600))
   const ws = wsRow ? { ...wsRow, examples } : null
   // The agency's own uploads of the business's logo and photos join the asset bundle.
-  const { data: ups } = await db.from('brand_uploads').select('id, storage_path, role, use, note, width, height').eq('brand_id', run.brand_id).eq('workspace_id', run.workspace_id).order('created_at').limit(12)
-  const uploaded: StoredAsset[] = (ups ?? []).map((u, i) => ({
+  const { data: upsAll } = await db.from('brand_uploads').select('id, storage_path, role, use, note, width, height, source, made_with, expires_at').eq('brand_id', run.brand_id).eq('workspace_id', run.workspace_id).order('created_at').limit(36)
+  // Made images whose 30 days ran out are about to be deleted, so they stay out.
+  const ups = (upsAll ?? []).filter((u) => !u.expires_at || Date.parse(u.expires_at) > Date.now() + 86_400_000).slice(0, 24)
+  const uploaded: StoredAsset[] = ups.map((u, i) => ({
     id: `u${i + 1}`, role: u.role === 'logo' ? 'logo' : 'photo', source_url: '', found_in: 'Uploaded by the agency', storage_path: u.storage_path, format: String(u.storage_path).split('.').pop() ?? null,
     width: u.width, height: u.height, ratio: u.width && u.height ? Math.round((u.width / u.height) * 100) / 100 : null, bytes: null,
     alt: `${u.role === 'logo' ? 'Logo' : u.role} supplied by the business`, provenance: 'agency_upload', rights: 'agency_supplied', status: 'stored', observed_at: new Date().toISOString(),
-    official_logo: u.role === 'logo',
-    description: `${u.role === 'logo' ? 'Their official logo' : `Shows: ${u.role}`}${u.note ? `. Agency note: ${String(u.note).slice(0, 300)}` : ''}`,
+    official_logo: u.role === 'logo' && u.source !== 'generated', use: u.use, generated: u.source === 'generated',
+    description: `${u.role === 'logo' && u.source !== 'generated' ? 'Their official logo' : `Shows: ${u.role}`}${u.source === 'generated' ? `. A new image the agency made for this business${u.made_with ? ` from: ${String(u.made_with).slice(0, 200)}` : ''}` : ''}${u.note ? `. Agency note: ${String(u.note).slice(0, 300)}` : ''}`,
     rights_note: u.role === 'logo' || u.use === 'as_is'
       ? 'Supplied by the agency from the business. Cleared to publish as is.'
       : 'Supplied by the agency as a source only. Ask for a new generated image with the same subject, people, setting and feel, and do not publish this original.',
@@ -923,7 +955,9 @@ function withChatWidget(run: RunRow, text: string) {
 }
 
 async function deliver(db: SupabaseClient, run: RunRow, concept: Record<string, unknown> & { id: string; variant: Variant; label: string; short_description: string; completion: Record<string, unknown> | null }, raw: string) {
-  const text = withChatWidget(run, raw)
+  const { snap } = await loadRunContext(db, run.id)
+  const chat = withChatWidget(run, '')
+  const text = (await withImages(db, run, ((snap as { assets?: StoredAsset[] } | null)?.assets ?? []) as StoredAsset[], raw, HARD_CAP - chat.length)) + chat
   if (!withinCap(text)) throw new Error(`Over ${HARD_CAP.toLocaleString()} characters.`)
   const counts = { codePoints: [...text].length, utf16: text.length }
   const summary = (concept.completion?.summary ?? {}) as { title?: string; description?: string }
@@ -965,8 +999,9 @@ async function stepContinuation(job: { runId: string }) {
       .filter(Boolean)
       .join('\n\n')
     const msg = await ask(db, { workspace_id: run.workspace_id, run_id: run.id, variant: 'A', operation: 'continuation' }, { max_tokens: 16000, output_config: { effort: 'medium' }, system: writerSystem(eng, run, ws, 'continuation'), messages: [{ role: 'user', content: user }] })
-    const text = tidyPrompt(textOfMessage(msg)).text
-    if (!withinCap(text) || text.length < 300) throw new Error('The continuation did not pass the length check.')
+    const written = tidyPrompt(textOfMessage(msg)).text
+    if (!withinCap(written) || written.length < 300) throw new Error('The continuation did not pass the length check.')
+    const text = await withImages(db, run, ((snap as { assets?: StoredAsset[] } | null)?.assets ?? []) as StoredAsset[], written, HARD_CAP)
     const { data: p } = await db
       .from('brand_prompts')
       .insert({ workspace_id: run.workspace_id, brand_id: run.brand_id, run_id: run.id, variant: 'A', title: `Continuation: ${deferred.map((d) => (d as { scope?: string }).scope).filter(Boolean).join(', ').slice(0, 90) || 'refinement'}`, description: 'Adds to the selected concept. Keeps its brand, menu and design.', body: text, char_count: [...text].length, concept_id: concept?.id, kind: 'continuation', parent_id: parent?.id, created_by: run.created_by as string })

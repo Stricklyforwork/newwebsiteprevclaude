@@ -35,11 +35,15 @@ commit;" > /dev/null
 done
 
 # 2. Edge functions whose files changed in this push (or the ones named in FUNCTIONS).
-no_jwt=" notify-activity upload-feedback-image "
+no_jwt=" notify-activity upload-feedback-image prompt-images "
 if [ -n "${FUNCTIONS:-}" ]; then
   changed=$FUNCTIONS
 else
   changed=$(git diff --name-only "${BEFORE_SHA:-HEAD~1}" HEAD -- supabase/functions | cut -d/ -f3 | sort -u)
+fi
+# A change in _shared redeploys every function that imports it.
+if grep -qx "_shared" <<<"$changed"; then
+  changed=$(printf '%s\n' $changed $(grep -l "_shared/" supabase/functions/*/index.ts | cut -d/ -f3) | sort -u)
 fi
 for fn in $changed; do
   [ -f "supabase/functions/$fn/index.ts" ] || continue

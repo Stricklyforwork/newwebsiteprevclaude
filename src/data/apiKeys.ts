@@ -7,7 +7,7 @@ const supabase = typed as unknown as SupabaseClient | null
 export type ApiKey = { id: string; workspace_id: string; brand_id: string | null; purpose: 'prompts' | 'images'; provider: 'anthropic' | 'openai'; model: string; last4: string; updated_at: string }
 
 export const PROMPT_MODELS: Array<[string, string]> = [['claude-opus-5-5', 'Claude Opus 5.5 (best, default)'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (faster, cheaper)']]
-export const IMAGE_MODELS: Array<[string, string]> = [['gpt-image-2.6', 'GPT Image 2.6 (newest, default)'], ['gpt-image-2.5', 'GPT Image 2.5'], ['gpt-image-2', 'GPT Image 2']]
+export const IMAGE_MODELS: Array<[string, string]> = [['gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst (fine detail, default)'], ['gpt-image-2.6-flare', 'GPT Image 2.6 Flare (faster, cheaper)'], ['gpt-image-2.5-sunburst', 'GPT Image 2.5 Sunburst'], ['gpt-image-2.5-flare', 'GPT Image 2.5 Flare']]
 
 const demo: ApiKey[] = []
 

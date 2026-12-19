@@ -635,9 +635,12 @@ export async function promptUsage(workspaceId: string, brandId?: string): Promis
 
 export type UploadRole = 'logo' | 'photo' | 'team' | 'product' | 'interior' | 'exterior' | 'work'
 export type UploadUse = 'as_is' | 'regenerate'
-export type BrandUpload = { id: string; workspace_id: string; brand_id: string; storage_path: string; role: UploadRole; use: UploadUse; note: string; width: number | null; height: number | null; created_at: string; url?: string }
+export type BrandUpload = { id: string; workspace_id: string; brand_id: string; storage_path: string; role: UploadRole; use: UploadUse; note: string; width: number | null; height: number | null; created_at: string; url?: string
+  /** 'generated' for images the agency made here. Those delete themselves at expires_at. */
+  source?: 'upload' | 'generated'; expires_at?: string | null; made_with?: string | null }
 export const UPLOAD_ROLES: Array<[UploadRole, string]> = [['logo', 'Logo'], ['photo', 'Photo'], ['work', 'Their work'], ['team', 'Owner or team'], ['product', 'Product'], ['interior', 'Inside'], ['exterior', 'Outside']]
 export const MAX_UPLOADS = 12
+export const MAX_MADE = 24
 const demoUploads: BrandUpload[] = []
 
 export async function listUploads(brandId: string): Promise<BrandUpload[]> {
@@ -702,4 +705,63 @@ export async function removeUpload(id: string) {
   }
   const { error } = await sb.from('brand_uploads').delete().eq('id', id)
   if (error) throw new Error(error.message)
+}
+
+/* ---------- Making new images (agency's own OpenAI key) ---------- */
+
+export type ImageShape = 'square' | 'landscape' | 'portrait'
+export type ImageJob = { id: string; status: 'working' | 'done' | 'failed'; error: string | null; upload_id: string | null; created_at: string }
+const demoJobs = new Map<string, ImageJob>()
+
+async function invokeImages<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await sb!.functions.invoke('prompt-images', { body })
+  if (error) throw await fnError(error as { message: string; context?: Response })
+  return data as T
+}
+
+/** Starts one new image. sources are storage paths of library or reference images (up to 4). Returns the job id. */
+export async function makeImage(brand: { id: string; workspace_id: string }, input: { prompt: string; sources: string[]; shape: ImageShape; role: UploadRole }): Promise<string> {
+  if (!sb) {
+    const id = uid()
+    demoJobs.set(id, { id, status: 'working', error: null, upload_id: null, created_at: nowIso() })
+    setTimeout(() => {
+      const [w, h] = input.shape === 'square' ? [1024, 1024] : input.shape === 'portrait' ? [1024, 1536] : [1536, 1024]
+      const canvas = document.createElement('canvas')
+      canvas.width = w / 4
+      canvas.height = h / 4
+      const g = canvas.getContext('2d')!
+      const grad = g.createLinearGradient(0, 0, canvas.width, canvas.height)
+      grad.addColorStop(0, '#4285F4')
+      grad.addColorStop(1, '#34A853')
+      g.fillStyle = grad
+      g.fillRect(0, 0, canvas.width, canvas.height)
+      const row: BrandUpload = { id: uid(), workspace_id: brand.workspace_id, brand_id: brand.id, storage_path: `${brand.workspace_id}/${brand.id}/uploads/made-${id}.jpg`, role: input.role, use: 'as_is', note: '', width: w, height: h, created_at: nowIso(), url: canvas.toDataURL('image/jpeg'), source: 'generated', made_with: input.prompt, expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString() }
+      demoUploads.push(row)
+      demoJobs.set(id, { id, status: 'done', error: null, upload_id: row.id, created_at: nowIso() })
+    }, 1500)
+    return id
+  }
+  const out = await invokeImages<{ jobId: string }>({ kind: 'generate', brandId: brand.id, ...input })
+  return out.jobId
+}
+
+export async function imageJob(id: string): Promise<ImageJob | null> {
+  if (!sb) return demoJobs.get(id) ?? null
+  const { data, error } = await sb.from('image_jobs').select('id, status, error, upload_id, created_at').eq('id', id).maybeSingle()
+  fail(error)
+  return data as ImageJob | null
+}
+
+/** True when a prompt carries temporary image links. */
+export const hasImageLinks = (text: string) => text.includes('/storage/v1/object/public/prompt-links/')
+
+/** Keeps the image links in a prompt live for another 7 days (restoring any that expired). Never throws. */
+export async function keepImageLinks(text: string): Promise<{ live: number; missing: number; until: string | null } | null> {
+  if (!hasImageLinks(text)) return null
+  if (!sb) return { live: 1, missing: 0, until: new Date(Date.now() + 7 * 86_400_000).toISOString() }
+  try {
+    return await invokeImages({ kind: 'keep', text })
+  } catch {
+    return null
+  }
 }
