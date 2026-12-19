@@ -162,6 +162,10 @@ export type ResponseRow = {
   reply?: string | null
   replied_at?: string | null
   replied_by?: string | null
+  /** Set when the order is paid: by the agency now, by a payment webhook later. */
+  paid_at?: string | null
+  paid_amount?: number | null
+  paid_via?: string | null
   created_at: string
 }
 

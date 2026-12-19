@@ -70,7 +70,7 @@ function Failed({ show }: { show: boolean }) {
   return show ? <p className="mt-2 text-[13px]" style={{ color: '#B3261E' }}>Not sent. Check your connection and try again.</p> : null
 }
 
-export type Emitted = 'form' | 'feedback' | 'approval' | 'changes' | 'prize' | 'package' | 'quote' | 'chat' | 'screenshot'
+export type Emitted = 'form' | 'choice' | 'feedback' | 'approval' | 'changes' | 'prize' | 'package' | 'quote' | 'chat' | 'screenshot'
 
 const money = (n: number) => n.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 

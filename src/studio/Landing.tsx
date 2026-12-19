@@ -4,6 +4,7 @@ import { customerKey } from './render/Widgets'
 import { useDeal, type DealSetup } from './useDeal'
 import { holdPrice, setPickedPrice } from './dealStore'
 import { SAVED_EVENT } from './picks'
+import { hasCheckout, PayNow } from './PayNow'
 import { CouponBadgePill, HoldBanner } from './Coupons'
 import { cn } from '../lib/cn'
 import { billingSuffix, money } from '../lib/money'
@@ -102,6 +103,7 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
   const [email, setEmail] = useState(who.email)
   const [note, setNote] = useState('')
   const [done, setDone] = useSaved('accepted', false)
+  const [paidClaim, setPaidClaim] = useSaved('paid-claim', false)
   const [sheet, setSheet] = useState(false)
   const packages = landing.packages ?? []
   const [savedPkg, setPkg] = useSaved<string | null>('package', null)
@@ -390,6 +392,10 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
   }
 
   const finished = done && step.id === 'review'
+  // What they pay now: the deposit when they picked "pay part now", else everything due today.
+  const deposit = Math.min(90, Math.max(0, landing.depositPct ?? 0))
+  const dueNow = pay === 'part' && deposit ? Math.round((prices.dueToday * deposit) / 100) : prices.dueToday
+  const payable = hasCheckout(landing.checkout) && dueNow > 0
   return (
     <div className="@container flex h-full flex-col bg-[#F6F8FB] text-[#202124]" style={{ fontFamily: theme.font }}>
       {/* One bar: who sent it and the steps. The customer view's own top bar replaces it when embedded. */}
@@ -422,7 +428,25 @@ export function Landing({ landing, theme, brandName, branding, who, designCount,
                   <PartyPopper size={26} />
                 </span>
                 <h2 className="mt-4 text-2xl font-bold">Thank you{name.trim() ? `, ${name.trim().split(' ')[0]}` : ''}.</h2>
-                <p className="mx-auto mt-2 max-w-md text-sm text-[#5F6368]">{branding.agencyName || 'Our team'} has your choices and will contact you about the next step.</p>
+                <p className="mx-auto mt-2 max-w-md text-sm text-[#5F6368]">
+                  {payable ? `${branding.agencyName || 'Our team'} has your order. Pay below to get started.` : `${branding.agencyName || 'Our team'} has your choices and will contact you about the next step.`}
+                </p>
+                {payable && (
+                  <div className="mx-auto mt-5 max-w-sm">
+                    <PayNow
+                      checkout={landing.checkout!}
+                      amount={dueNow}
+                      later={Math.max(0, prices.dueToday - dueNow)}
+                      recurring={[monthly ? `${money(monthly)}/mo` : '', yearly ? `${money(yearly)}/yr` : ''].filter(Boolean).join(' and ')}
+                      accent={accent}
+                      name={name.trim()}
+                      email={email.trim()}
+                      claimed={paidClaim}
+                      onClaimed={() => setPaidClaim(true)}
+                      onResponse={onResponse}
+                    />
+                  </div>
+                )}
                 <button onClick={() => setDone(false)} className="mt-3 text-[13px] font-medium text-[#1967D2] hover:underline">
                   Change my choices
                 </button>

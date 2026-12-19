@@ -72,6 +72,7 @@ const pricedLanding = {
     ],
     terms: ['I approve the design and the price above.', 'Work starts after my first payment.', 'Two rounds of changes are included.'],
     deal: { maxPct: 30, guaranteePct: 15, steps: [30, 20, 15, 10], stackGames: false, lockDays: 7 },
+    checkout: { links: { stripe: 'https://buy.stripe.com/demo', paypal: 'https://paypal.me/riverawebstudio' } },
   },
   // A stepped launch price and a spin wheel, both priced by the discount rules above.
   components: (() => {
@@ -104,6 +105,8 @@ function response(id: string, previewId: string, kind: ResponseRow['kind'], h: n
 }
 
 export const demoResponses: ResponseRow[] = [
+  response('r-ord', 'pv-1', 'quote', 1.5, { component_id: 'landing-order', component_name: 'Landing page order', visitor_id: 'v-maria', visitor_name: 'Maria Lopez', visitor_email: 'maria@diamondjewelrygallery.com', data: { total: '$1,920 + $99/mo', items: 'Website design: Growth, Website care plan', discounts: 'Launch price (Live): $480 off', payment: 'Pay 50% now' } }),
+  response('r-pay', 'pv-1', 'choice', 1.4, { component_id: 'landing-payment', component_name: 'Payment', visitor_id: 'v-maria', visitor_name: 'Maria Lopez', visitor_email: 'maria@diamondjewelrygallery.com', data: { step: 'Customer says they paid', provider: 'Stripe', amount: '$960' } }),
   response('r-1', 'pv-1', 'view', 20, { visitor_id: 'v-maria' }),
   response('r-2', 'pv-1', 'view', 3, { visitor_id: 'v-maria' }),
   response('r-3', 'pv-1', 'comment', 2.5, { visitor_name: 'Maria Lopez', visitor_email: 'maria@diamondjewelrygallery.com', data: { message: 'Love the new look. Can the logo be a little bigger?', design: 'Design A', device: 'desktop', x: 0.08, y: 0.06, fw: 1280, fh: 760 } }),

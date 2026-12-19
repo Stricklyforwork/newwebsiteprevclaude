@@ -1,7 +1,7 @@
 import { Play, Plus, Trash2, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
-import { anchorLabel, anchorsFor, defaultWidth, isStandalone, popupStyles, sizePresets, triggerLabel, type Anchor, type Container, type Content, type Design, type PopupStyle, type StudioComponent, type Trigger } from './model'
+import { PRICING_ID, anchorLabel, anchorsFor, defaultWidth, isStandalone, popupStyles, sizePresets, triggerLabel, type Anchor, type Container, type Content, type Design, type PopupStyle, type StudioComponent, type Trigger } from './model'
 import { look } from './render/Widgets'
 import { countdownPcts, countdownSchedule, lowPriceFor, websitePrice } from './offerClock'
 import { effectiveMaxPct, STEP_CHOICES, type DealMode } from '../lib/deal'
@@ -222,7 +222,7 @@ function CountdownPricing({ c, set, api, sitePrice, full }: { c: StudioComponent
           </p>
         )
       ) : (
-        <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">Add a full price and a discount so the customer sees what they save by acting now.</p>
+        <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">Add a price and a discount so the customer sees what they save by acting now. <button onClick={() => api.select(PRICING_ID)} className="font-semibold underline">Open Pricing setup</button></p>
       )}
     </Section>
   )
@@ -310,7 +310,7 @@ function ContentTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Cont
       {has('phone') && <Text label="Phone number" value={k.phone} onChange={(v) => set({ phone: v })} placeholder="(555) 123-4567" />}
       {c.archetype === 'calendar' && <Text label="Booking link" value={k.url} onChange={(v) => set({ url: v })} placeholder="https://calendly.com/…" />}
       {c.archetype === 'embed' && <Text label="Embed link" value={k.url} onChange={(v) => set({ url: v })} placeholder="https://form.typeform.com/…" hint="Any page that allows embedding." />}
-      {priceWidget && <PriceSourceNote c={c} set={set} fromPage={fromPage} pagePriced={pagePriced} />}
+      {priceWidget && <PriceSourceNote api={api} c={c} set={set} fromPage={fromPage} pagePriced={pagePriced} />}
       {has('basePrice') && !fromPage && <Num label="Starting price" value={k.basePrice} onChange={(v) => set({ basePrice: v })} suffix="USD" />}
       {has('links') && <LinksEditor value={k.links ?? []} onChange={(links) => set({ links })} urlLabel={c.archetype === 'documents' ? 'File link' : 'Link'} />}
       {has('fields') && <FieldsEditor c={c} set={set} />}
@@ -327,11 +327,12 @@ function ContentTab({ c, set, api }: { c: StudioComponent; set: (p: Partial<Cont
 }
 
 /** Where a pricing widget gets its numbers, with a way to switch. */
-function PriceSourceNote({ c, set, fromPage, pagePriced }: { c: StudioComponent; set: (p: Partial<Content>) => void; fromPage: boolean; pagePriced: boolean }) {
+function PriceSourceNote({ c, set, fromPage, pagePriced, api }: { api: StudioApi; c: StudioComponent; set: (p: Partial<Content>) => void; fromPage: boolean; pagePriced: boolean }) {
   if (!pagePriced)
     return (
       <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">
-        These are sample prices, and customers will see them. Add your prices on the Pricing page (Pages, at the top of the Studio) and this widget fills in from there.
+        These are sample prices, and customers will see them. Add your prices in Pricing setup and this widget fills in from there.{' '}
+        <button onClick={() => api.select(PRICING_ID)} className="font-semibold underline">Open Pricing setup</button>
       </p>
     )
   return (
@@ -369,7 +370,7 @@ function ActionEditor({ c, set, api }: { c: StudioComponent; set: (p: Partial<Co
         <option value="url">Go to a link</option>
         {(closable || action === 'close') && <option value="close">Close this component</option>}
       </select>
-      {action === 'pricing' && !priced && <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">Nothing is priced yet, so customers won't see this button. Add prices on the Pricing page.</p>}
+      {action === 'pricing' && !priced && <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">Nothing is priced yet, so customers won't see this button. <button onClick={() => api.select(PRICING_ID)} className="font-semibold underline">Open Pricing setup</button></p>}
       {action === 'close' && !closable && <p className="rounded-md bg-amber-50 px-2.5 py-2 text-[12px] text-amber-800">Bars and floating buttons stay on the page, so Close does nothing here. Pick another action.</p>}
       {action === 'url' && !c.content.url?.trim() && <p className="text-[12px] text-yellow-ink">Add a link, or the button does nothing.</p>}
       {action === 'open' && c.content.targetId && (!target || !target.enabled) && <p className="text-[12px] text-yellow-ink">{target ? `${target.name} is turned off, so nothing opens.` : 'That component was removed. Pick another one.'}</p>}

@@ -39,7 +39,7 @@ import { StepIndicator } from '../pages/NewPreview'
 import { Inspector } from './Inspector'
 import { BarFrame } from './BarPreview'
 import { AreaBox } from './Viewer'
-import { HubSettings, LandingSettings, Outline, Switch, ViewSettings, type StudioPage } from './Outline'
+import { HubSettings, LandingSettings, Outline, PricingSetup, Switch, ToolbarSettings, ViewSettings, type StudioPage } from './Outline'
 import { Landing } from './Landing'
 import { customerBarShows } from './journey'
 import { syncOfferPrices } from './offerClock'
@@ -47,7 +47,7 @@ import { DealContext, dealSetup } from './useDeal'
 import { addBlock, makeRoomFor, landingHasPrices, offerSlot } from './componentCatalog'
 import { Library } from './Library'
 import { MockSite } from './MockSite'
-import { HUB_ID, LANDING_ID, VIEW_ID, allCatalogItems, barHeader, withoutBarHeader, anchorsFor, createComponent, nearestAnchor, parseDoc, uid, type Anchor, type CatalogItem, type Comment, type StudioComponent, type StudioDoc } from './model'
+import { BAR_ID, HUB_ID, LANDING_ID, PRICING_ID, VIEW_ID, allCatalogItems, barHeader, withoutBarHeader, anchorsFor, createComponent, nearestAnchor, parseDoc, uid, type Anchor, type CatalogItem, type Comment, type StudioComponent, type StudioDoc } from './model'
 import { BlockedNotice, Canvas, CompareSlider, InlineName, PropertiesPanel, StudioSkeleton, type CheckState } from './parts'
 import { Stage, type Device } from './Stage'
 import { ShareDialog } from '../components/ShareDialog'
@@ -534,7 +534,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   onDesign={setDesign}
                   setBar={(patch) => api.update((d) => ({ ...d, bar: { ...d.bar, ...patch } }))}
                   editable={false}
-                  onOpenSettings={() => api.select(VIEW_ID)}
+                  onOpenSettings={() => api.select(BAR_ID)}
                   agency={{ name: workspace?.name, logo: workspace?.logo_url, color: workspace?.brand_color }}
                   brandName={brand.name}
                   page={page === 'pricing' ? 'pricing' : 'welcome'}
@@ -637,7 +637,7 @@ function Studio({ initial }: { initial: PreviewDetail }) {
                   onDesign={setDesign}
                   setBar={(patch) => api.update((d) => ({ ...d, bar: { ...d.bar, ...patch } }))}
                   editable={mode === 'design' || mode === 'browse'}
-                  onOpenSettings={() => api.select(VIEW_ID)}
+                  onOpenSettings={() => api.select(BAR_ID)}
                   agency={{ name: workspace?.name, logo: workspace?.logo_url, color: workspace?.brand_color }}
                   brandName={brand.name}
                   onPricing={() => landingHasPrices(api.doc) && setPage('pricing')}
@@ -714,10 +714,13 @@ function Studio({ initial }: { initial: PreviewDetail }) {
               <HubSettings api={api} onTry={() => tryIt(HUB_ID)} />
             ) : api.selectedId === VIEW_ID ? (
               <ViewSettings api={api} mainUrl={preview.website_url} />
+            ) : api.selectedId === BAR_ID ? (
+              <ToolbarSettings api={api} />
+            ) : api.selectedId === PRICING_ID ? (
+              <PricingSetup api={api} workspaceId={preview.workspace_id} />
             ) : api.selectedId === LANDING_ID || page !== 'website' ? (
               <LandingSettings
                 api={api}
-                workspaceId={preview.workspace_id}
                 onClose={() => {
                   api.select(null)
                   setPageState('website')
