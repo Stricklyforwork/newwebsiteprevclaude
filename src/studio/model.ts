@@ -183,6 +183,8 @@ export type Hub = { enabled: boolean; label: string; title: string; position: 'b
 
 export const HUB_ID = '__hub'
 export const VIEW_ID = '__view'
+export const BAR_ID = '__bar'
+export const PRICING_ID = '__pricing'
 export const LANDING_ID = '__landing'
 
 /** An extra the customer adds on the landing page. A copy of a catalog product, so the public page never reads the catalog. */

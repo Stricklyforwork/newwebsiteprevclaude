@@ -1,11 +1,12 @@
 import { DealSettings } from './DealSettings'
-import { ArrowDown, ArrowUp, ChevronRight, Copy, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
+import { priceRanges } from './offerClock'
+import { ArrowDown, ArrowUp, ChevronRight, Copy, DollarSign, PanelTop, MonitorSmartphone, Play, SquareArrowRight, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { listProducts } from '../data/api'
 import type { ProductRow } from '../lib/database.types'
 import { billingSuffix, money } from '../lib/money'
 import { cn } from '../lib/cn'
-import { HUB_ID, VIEW_ID, anchorLabel, videoSource, isStandalone, uid, type Addon, type Hub, type Landing, type PricePackage, type HubAction, type StudioComponent, type ViewerBar } from './model'
+import { BAR_ID, HUB_ID, PRICING_ID, VIEW_ID, anchorLabel, videoSource, isStandalone, uid, type Addon, type Hub, type Landing, type PricePackage, type HubAction, type StudioComponent, type ViewerBar } from './model'
 import type { StudioApi } from './useStudioDoc'
 import { addBlock, groupOf, offerSlot, pricingArchetypes } from './componentCatalog'
 import { ExtrasSettings } from './ExtrasSettings'
@@ -52,6 +53,15 @@ export function Outline({ api, onPick, onTry, part = 'all' }: { api: StudioApi; 
   const list = [...comps].reverse()
   const openers = (c: StudioComponent) => comps.filter((x) => x.content.action === 'open' && x.content.targetId === c.id).map((x) => x.name)
   const designs = 1 + doc.variants.filter((v) => v.url.trim()).length
+  const ranges = priceRanges(doc.landing)
+  const priced = doc.landing.enabled && ranges.length > 0
+  const pricingNote = !doc.landing.enabled
+    ? 'Off. Add prices so offers show real numbers.'
+    : !ranges.length
+      ? 'No price yet'
+      : ranges.length > 1
+        ? `${ranges.length} packages · ${money(Math.min(...ranges.map((r) => r.price)))} to ${money(Math.max(...ranges.map((r) => r.price)))}${doc.landing.addons.length ? ` · ${doc.landing.addons.length} add-ons` : ''}`
+        : `${money(ranges[0].price)}${ranges[0].low ? `, low ${money(ranges[0].low)}` : ''}${doc.landing.addons.length ? ` · ${doc.landing.addons.length} add-ons` : ''}`
   const auto = comps.filter((c) => c.enabled && isStandalone(c) && (c.trigger === 'delay' || c.trigger === 'exit' || c.trigger === 'load') && ['modal', 'drawer', 'sheet'].includes(c.container)).length
 
   const note = (c: StudioComponent): [string, boolean] => {
@@ -91,8 +101,18 @@ export function Outline({ api, onPick, onTry, part = 'all' }: { api: StudioApi; 
     <div className={part === 'layers' ? 'p-1' : 'p-4'}>
       {part !== 'layers' && (
       <>
-      <h2 className="text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Always available</h2>
+      <h2 className="text-[11px] font-semibold tracking-wider text-ink-2 uppercase">Preview setup</h2>
       <ul className="mt-2 space-y-1.5">
+        <li>
+          <SetupCard
+            onClick={() => onPick(PRICING_ID)}
+            icon={<DollarSign size={15} />}
+            color="#34A853"
+            title="Pricing setup"
+            note={pricingNote}
+            warn={!priced}
+          />
+        </li>
         <li className={cn('flex items-center gap-3 rounded-md border px-2.5 py-2', doc.hub.enabled ? 'border-action/30 bg-selected/40' : 'border-line')}>
           <button onClick={() => onPick(HUB_ID)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-action text-white">
@@ -107,20 +127,26 @@ export function Outline({ api, onPick, onTry, part = 'all' }: { api: StudioApi; 
           </button>
           <Switch on={doc.hub.enabled} onChange={(enabled) => api.update((d) => ({ ...d, hub: { ...d.hub, enabled } }))} label="Show the Next Step button" />
         </li>
-        <li>
-          <button onClick={() => onPick(VIEW_ID)} className="flex w-full items-center gap-3 rounded-md border border-line px-2.5 py-2 text-left hover:border-line-strong">
+        <li className={cn('flex items-center gap-3 rounded-md border px-2.5 py-2', doc.bar.enabled ? 'border-line' : 'border-line opacity-80')}>
+          <button onClick={() => onPick(BAR_ID)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#202124] text-white">
-              <MonitorSmartphone size={15} />
+              <PanelTop size={15} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px] font-semibold text-ink">Designs and customer toolbar</span>
-              <span className="block truncate text-[11px] text-ink-2">
-                {designs} design{designs > 1 ? 's' : ''}
-                {doc.compareUrl.trim() ? ' + current site' : ''} · toolbar {doc.bar.enabled ? 'on' : 'off'}
-              </span>
+              <span className="block text-[13px] font-semibold text-ink">Toolbar</span>
+              <span className="block truncate text-[11px] text-ink-2">{doc.bar.enabled ? `On, ${doc.bar.position === 'widget' ? 'in the Next Step button' : doc.bar.position}` : 'Off'}</span>
             </span>
-            <ChevronRight size={14} className="shrink-0 text-ink-3" />
           </button>
+          <Switch on={doc.bar.enabled} onChange={(enabled) => api.update((d) => ({ ...d, bar: { ...d.bar, enabled } }))} label="Show the toolbar" />
+        </li>
+        <li>
+          <SetupCard
+            onClick={() => onPick(VIEW_ID)}
+            icon={<MonitorSmartphone size={15} />}
+            color="#9334E6"
+            title="Designs and setup options"
+            note={`${designs} design${designs > 1 ? 's' : ''}${doc.compareUrl.trim() ? ' + current site' : ''}`}
+          />
         </li>
       </ul>
       </>
@@ -196,6 +222,21 @@ export function Outline({ api, onPick, onTry, part = 'all' }: { api: StudioApi; 
       </>
       )}
     </div>
+  )
+}
+
+function SetupCard({ onClick, icon, color, title, note, warn }: { onClick: () => void; icon: ReactNode; color: string; title: string; note: string; warn?: boolean }) {
+  return (
+    <button onClick={onClick} className="flex w-full items-center gap-3 rounded-md border border-line px-2.5 py-2 text-left hover:border-line-strong">
+      <span className="grid size-8 shrink-0 place-items-center rounded-full text-white" style={{ background: color }}>
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] font-semibold text-ink">{title}</span>
+        <span className={cn('block truncate text-[11px]', warn ? 'text-yellow-ink' : 'text-ink-2')}>{note}</span>
+      </span>
+      <ChevronRight size={14} className="shrink-0 text-ink-3" />
+    </button>
   )
 }
 
@@ -403,26 +444,13 @@ export function ViewSettings({ api, mainUrl }: { api: StudioApi; mainUrl: string
       return { ...d, variants }
     })
   const showC = !!doc.variants[0]?.url.trim() || !!doc.variants[1]
-  const positions: [ViewerBar['position'], string][] = [
-    ['top', 'Top'],
-    ['bottom', 'Bottom'],
-    ['left', 'Left'],
-    ['right', 'Right'],
-    ['widget', 'In widget'],
-  ]
-  const check = (label: string, on: boolean, change: (v: boolean) => void) => (
-    <label className="flex items-center justify-between text-[13px] font-medium">
-      {label}
-      <input type="checkbox" checked={on} onChange={(e) => change(e.target.checked)} className="size-4 accent-[#1967D2]" />
-    </label>
-  )
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold">Customer view</div>
-          <div className="text-xs text-ink-2">Design options and the customer's bar</div>
+          <div className="truncate text-sm font-semibold">Designs and setup options</div>
+          <div className="text-xs text-ink-2">Design choices and their current website</div>
         </div>
         <button onClick={() => api.select(null)} className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label="Close editor">
           <X size={16} />
@@ -455,6 +483,41 @@ export function ViewSettings({ api, mainUrl }: { api: StudioApi; mainUrl: string
           </div>
         </section>
 
+      </div>
+    </div>
+  )
+}
+
+/** The customer toolbar: on or off, where it sits, and its buttons. */
+export function ToolbarSettings({ api }: { api: StudioApi }) {
+  const { doc } = api
+  const bar = doc.bar
+  const setBar = (patch: Partial<ViewerBar>) => api.update((d) => ({ ...d, bar: { ...d.bar, ...patch } }))
+  const positions: [ViewerBar['position'], string][] = [
+    ['top', 'Top'],
+    ['bottom', 'Bottom'],
+    ['left', 'Left'],
+    ['right', 'Right'],
+    ['widget', 'In widget'],
+  ]
+  const check = (label: string, on: boolean, change: (v: boolean) => void) => (
+    <label className="flex items-center justify-between text-[13px] font-medium">
+      {label}
+      <input type="checkbox" checked={on} onChange={(e) => change(e.target.checked)} className="size-4 accent-[#1967D2]" />
+    </label>
+  )
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold">Toolbar</div>
+          <div className="text-xs text-ink-2">The bar customers use to switch designs, compare and comment</div>
+        </div>
+        <button onClick={() => api.select(null)} className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label="Close editor">
+          <X size={16} />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         <section className="space-y-3 rounded-md border border-line p-3">
           <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Customer bar</h3>
           {check('Show the bar', bar.enabled, (v) => setBar({ enabled: v }))}
@@ -479,16 +542,9 @@ export function ViewSettings({ api, mainUrl }: { api: StudioApi; mainUrl: string
 }
 
 /** The welcome page the customer gets before the website. */
-export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi; workspaceId: string; onClose?: () => void }) {
+export function LandingSettings({ api, onClose }: { api: StudioApi; onClose?: () => void }) {
   const l = api.doc.landing
   const set = (patch: Partial<Landing>) => api.update((d) => ({ ...d, landing: { ...d.landing, ...patch } }))
-  const setAddon = (id: string, patch: Partial<Addon>) => set({ addons: l.addons.map((a) => (a.id === id ? { ...a, ...patch } : a)) })
-  const [products, setProducts] = useState<ProductRow[]>([])
-  useEffect(() => {
-    listProducts(workspaceId)
-      .then((p) => setProducts(p.filter((x) => x.is_active)))
-      .catch(() => {})
-  }, [workspaceId])
   const vs = videoSource(l.videoUrl)
   const videoBad = l.videoUrl.trim() !== '' && vs?.kind === 'link'
   const place = l.videoPlace ?? 'welcome'
@@ -541,66 +597,18 @@ export function LandingSettings({ api, workspaceId, onClose }: { api: StudioApi;
           )}
         </section>
 
-        <section className="space-y-3 rounded-md border border-line p-3">
-          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Summary and add-ons</h3>
-          {(l.packages ?? []).length > 0 ? (
-            <>
-              {label('Main item', <input value={l.baseLabel} onChange={(e) => set({ baseLabel: e.target.value })} className={inputCls} />)}
-              <p className="rounded-sm bg-selected px-2 py-1.5 text-[11px] text-ink-2">The website price comes from your packages below. The customer sees "{l.baseLabel || 'Website design'}: package name" with that package's price and regular price.</p>
-            </>
-          ) : (
-            <>
-              {label('Main item', <input value={l.baseLabel} onChange={(e) => set({ baseLabel: e.target.value })} className={inputCls} />)}
-              <PriceTrio price={l.basePrice} low={l.lowPrice} list={l.listPrice} onChange={(patch) => set({ ...(patch.price !== undefined ? { basePrice: patch.price } : {}), ...('lowPrice' in patch ? { lowPrice: patch.lowPrice } : {}), ...('listPrice' in patch ? { listPrice: patch.listPrice } : {}) })} />
-              {l.basePrice > 0 && (l.listPrice ?? 0) > l.basePrice && <p className="text-[11px] font-medium text-[#137333]">Customers see {money(l.listPrice!)} crossed out, {money(l.basePrice)} as their price, and "You save {money(l.listPrice! - l.basePrice)}".</p>}
-              {!l.basePrice && <p className="text-[11px] text-ink-3">No price: the last step becomes "Approve" with no totals.</p>}
-            </>
-          )}
-          {l.addons.map((a) => (
-            <div key={a.id} className="space-y-1.5 rounded-sm bg-app p-2">
-              <div className="flex gap-1.5">
-                <input value={a.name} onChange={(e) => setAddon(a.id, { name: e.target.value })} aria-label="Add-on name" className={inputCls} />
-                <button onClick={() => set({ addons: l.addons.filter((x) => x.id !== a.id) })} aria-label={`Remove ${a.name}`} className="grid size-9 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-red-ink">
-                  <Trash2 size={14} />
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <input type="number" min={0} value={a.price || ''} onChange={(e) => setAddon(a.id, { price: Math.max(0, Number(e.target.value) || 0) })} placeholder="Price" aria-label="Add-on price" className={inputCls} />
-                <select value={a.billing} onChange={(e) => setAddon(a.id, { billing: e.target.value as Addon['billing'] })} aria-label="Add-on billing" className={inputCls}>
-                  <option value="one_time">One time</option>
-                  <option value="monthly">Monthly</option>
-                  <option value="yearly">Yearly</option>
-                </select>
-              </div>
-              <textarea value={a.description} onChange={(e) => setAddon(a.id, { description: e.target.value })} rows={2} placeholder="What the customer gets" aria-label="Add-on details" className={cn(inputCls, 'h-auto py-2')} />
-            </div>
-          ))}
-          <select
-            value=""
-            onChange={(e) => {
-              const v = e.target.value
-              if (!v) return
-              const p = products.find((x) => x.id === v)
-              set({ addons: [...l.addons, p ? { id: uid(), name: p.name, description: p.description ?? '', price: p.price, billing: p.billing } : { id: uid(), name: 'New add-on', description: '', price: 0, billing: 'one_time' }] })
-            }}
-            aria-label="Add an add-on"
-            className={inputCls}
-          >
-            <option value="">+ Add an add-on</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {money(p.price)}
-                {billingSuffix[p.billing]}
-              </option>
-            ))}
-            <option value="custom">Write my own</option>
-          </select>
-          <p className="text-[11px] text-ink-3">Products come from your catalog. Changes here stay on this preview.</p>
-        </section>
+        <button onClick={() => api.select(PRICING_ID)} className="flex w-full items-center gap-3 rounded-md border border-action/30 bg-selected/40 p-3 text-left hover:border-action">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#34A853] text-white">
+            <DollarSign size={15} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-semibold text-ink">Prices, packages and discount rules</span>
+            <span className="block text-[11px] text-ink-2">Set them in Pricing setup, so offers and games show real numbers on the website too.</span>
+          </span>
+          <ChevronRight size={14} className="shrink-0 text-ink-3" />
+        </button>
 
         <PricingSettings l={l} set={set} />
-
-        <DealSettings l={l} set={set} />
 
         <ExtrasSettings l={l} set={set} />
 
@@ -675,19 +683,53 @@ function PriceTrio({ price, low, list, onChange }: { price: number; low?: number
   )
 }
 
-/** Packages, pay-part-now, the do-it-yourself comparison and the agreement for the pricing page. */
-function PricingSettings({ l, set }: { l: Landing; set: (patch: Partial<Landing>) => void }) {
+/**
+ * Pricing setup: the website price or packages (base, low and crossed-out prices), add-ons and discount rules.
+ * Lives with the website, so the agency sets prices first and sees offers and games add up on the site.
+ */
+export function PricingSetup({ api, workspaceId }: { api: StudioApi; workspaceId: string }) {
+  const l = api.doc.landing
+  const set = (patch: Partial<Landing>) => api.update((d) => ({ ...d, landing: { ...d.landing, ...patch } }))
+  const setAddon = (id: string, patch: Partial<Addon>) => set({ addons: l.addons.map((a) => (a.id === id ? { ...a, ...patch } : a)) })
   const packages = l.packages ?? []
-  const diy = l.diy ?? []
   const setPkg = (id: string, patch: Partial<PricePackage>) => set({ packages: packages.map((p) => (p.id === id ? { ...p, ...patch } : p)) })
-  const setDiy = (id: string, patch: Partial<{ label: string; price: number }>) => set({ diy: diy.map((d) => (d.id === id ? { ...d, ...patch } : d)) })
-  const num = (v: string) => Math.max(0, Number(v) || 0)
+  const [products, setProducts] = useState<ProductRow[]>([])
+  useEffect(() => {
+    listProducts(workspaceId)
+      .then((p) => setProducts(p.filter((x) => x.is_active)))
+      .catch(() => {})
+  }, [workspaceId])
+  const label = (text: string, node: ReactNode) => (
+    <label className="block text-[13px] font-medium">
+      {text}
+      <div className="mt-1">{node}</div>
+    </label>
+  )
   return (
-    <section className="space-y-4 rounded-md border border-line p-3">
-      <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Pricing page</h3>
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold">Pricing setup</div>
+          <div className="text-xs text-ink-2">Prices, add-ons and discount rules for this preview</div>
+        </div>
+        <button onClick={() => api.select(null)} className="grid size-7 place-items-center rounded-sm text-ink-2 hover:bg-hover" aria-label="Close editor">
+          <X size={16} />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {!l.enabled && (
+          <div className="rounded-md bg-amber-50 p-3 text-[12px] text-amber-800">
+            <p>Customers only see prices when the welcome and pricing pages are on.</p>
+            <button onClick={() => set({ enabled: true })} className="mt-2 rounded-sm bg-amber-800 px-2.5 py-1 text-[12px] font-semibold text-white hover:brightness-110">
+              Turn them on
+            </button>
+          </div>
+        )}
+        <p className="text-xs text-ink-2">Set prices here first. Countdowns, discount popups, games and pricing widgets on the website all use them, so you can see how everything adds up.</p>
 
+        <section className="space-y-3 rounded-md border border-line p-3">
+          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Packages (optional)</h3>
       <div>
-        <div className="text-[13px] font-medium">Packages (optional)</div>
         <p className="text-[11px] text-ink-3">Give two or three choices. The customer picks one on the pricing page.</p>
         <div className="mt-2 space-y-1.5">
           {packages.map((p) => (
@@ -710,6 +752,80 @@ function PricingSettings({ l, set }: { l: Landing; set: (patch: Partial<Landing>
           </button>
         </div>
       </div>
+
+        </section>
+
+        <section className="space-y-3 rounded-md border border-line p-3">
+          <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Summary and add-ons</h3>
+          {(l.packages ?? []).length > 0 ? (
+            <>
+              {label('Main item', <input value={l.baseLabel} onChange={(e) => set({ baseLabel: e.target.value })} className={inputCls} />)}
+              <p className="rounded-sm bg-selected px-2 py-1.5 text-[11px] text-ink-2">The website price comes from your packages below. The customer sees "{l.baseLabel || 'Website design'}: package name" with that package's price and regular price.</p>
+            </>
+          ) : (
+            <>
+              {label('Main item', <input value={l.baseLabel} onChange={(e) => set({ baseLabel: e.target.value })} className={inputCls} />)}
+              <PriceTrio price={l.basePrice} low={l.lowPrice} list={l.listPrice} onChange={(patch) => set({ ...(patch.price !== undefined ? { basePrice: patch.price } : {}), ...('lowPrice' in patch ? { lowPrice: patch.lowPrice } : {}), ...('listPrice' in patch ? { listPrice: patch.listPrice } : {}) })} />
+              {l.basePrice > 0 && (l.listPrice ?? 0) > l.basePrice && <p className="text-[11px] font-medium text-[#137333]">Customers see {money(l.listPrice!)} crossed out, {money(l.basePrice)} as their price, and "You save {money(l.listPrice! - l.basePrice)}".</p>}
+              {!l.basePrice && <p className="text-[11px] text-ink-3">No price: the last step becomes "Approve" with no totals.</p>}
+            </>
+          )}
+          {l.addons.map((a) => (
+            <div key={a.id} className="space-y-1.5 rounded-sm bg-app p-2">
+              <div className="flex gap-1.5">
+                <input value={a.name} onChange={(e) => setAddon(a.id, { name: e.target.value })} aria-label="Add-on name" className={inputCls} />
+                <button onClick={() => set({ addons: l.addons.filter((x) => x.id !== a.id) })} aria-label={`Remove ${a.name}`} className="grid size-9 shrink-0 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-red-ink">
+                  <Trash2 size={14} />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input type="number" min={0} value={a.price || ''} onChange={(e) => setAddon(a.id, { price: Math.max(0, Number(e.target.value) || 0) })} placeholder="Price" aria-label="Add-on price" className={inputCls} />
+                <select value={a.billing} onChange={(e) => setAddon(a.id, { billing: e.target.value as Addon['billing'] })} aria-label="Add-on billing" className={inputCls}>
+                  <option value="one_time">One time</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="yearly">Yearly</option>
+                </select>
+              </div>
+              <textarea value={a.description} onChange={(e) => setAddon(a.id, { description: e.target.value })} rows={2} placeholder="What the customer gets" aria-label="Add-on details" className={cn(inputCls, 'h-auto py-2')} />
+            </div>
+          ))}
+          <select
+            value=""
+            onChange={(e) => {
+              const v = e.target.value
+              if (!v) return
+              const p = products.find((x) => x.id === v)
+              set({ addons: [...l.addons, p ? { id: uid(), name: p.name, description: p.description ?? '', price: p.price, billing: p.billing } : { id: uid(), name: 'New add-on', description: '', price: 0, billing: 'one_time' }] })
+            }}
+            aria-label="Add an add-on"
+            className={inputCls}
+          >
+            <option value="">+ Add an add-on</option>
+            {products.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {money(p.price)}
+                {billingSuffix[p.billing]}
+              </option>
+            ))}
+            <option value="custom">Write my own</option>
+          </select>
+          <p className="text-[11px] text-ink-3">Products come from your catalog. Changes here stay on this preview.</p>
+        </section>
+
+        <DealSettings l={l} set={set} />
+      </div>
+    </div>
+  )
+}
+
+/** Pay-part-now, the do-it-yourself comparison and the agreement for the pricing page. */
+function PricingSettings({ l, set }: { l: Landing; set: (patch: Partial<Landing>) => void }) {
+  const diy = l.diy ?? []
+  const setDiy = (id: string, patch: Partial<{ label: string; price: number }>) => set({ diy: diy.map((d) => (d.id === id ? { ...d, ...patch } : d)) })
+  const num = (v: string) => Math.max(0, Number(v) || 0)
+  return (
+    <section className="space-y-4 rounded-md border border-line p-3">
+      <h3 className="font-sans text-xs font-semibold tracking-wide text-ink-2 uppercase">Pricing page</h3>
 
       <div>
         <div className="text-[13px] font-medium">Let them pay part now</div>

@@ -4,6 +4,11 @@ A website presentation and sales platform for agencies. Paste a client's website
 
 ## What is in this build
 
+### Preview setup
+
+- The Studio's right panel opens on Preview setup with four areas: Pricing setup (packages with base, low and crossed-out prices, add-ons, discount rules), Next Step button, Toolbar, and Designs and setup options (extra designs and their current website).
+- Pricing setup sits with the website, so agencies set prices first and see countdowns, games and pricing widgets add up on the site. The Pricing page panel keeps deposit, do-it-yourself costs, agreement and extras, with a link to Pricing setup.
+
 ### Widget logic and pricing ranges
 
 - Every package (and the main item) has a base price, an optional low price and an optional crossed-out price. The low price is the floor: countdowns, discount popups and prizes move the price between low and base, never below. The Studio blocks a low price above the base price, and Discount rules shows a range chart per package.
