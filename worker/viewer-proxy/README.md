@@ -18,15 +18,16 @@ preview in New Website Preview (database function `viewer_site_allowed`).
 The GitHub workflow does the deploy and the DNS record. You only make the account and the key.
 
 1. Go to dash.cloudflare.com and sign up (free).
-2. Get a domain into Cloudflare. Easiest: Domain Registration > Register Domains, and buy a cheap
-   one like `yournamepreview.com` (about $10 a year). It is ready right away.
-   (Or add a domain you already own under Websites > Add a domain, and change its nameservers.)
+2. Websites > Add a domain > type `newwebsitepreview.com` > Free plan. Cloudflare copies the
+   domain's current DNS records (website, email). Check that list matches what you have now.
+   Then, where you bought the domain, replace its two nameservers with the two Cloudflare shows.
+   Nothing else about the domain changes. Cloudflare emails you when it is active (usually under an hour).
 3. My Profile > API Tokens > Create Token > "Edit Cloudflare Workers" > Use template.
    Click "+ Add more" under Permissions and add Zone > DNS > Edit.
    Under Zone Resources pick your domain. Continue > Create Token. Copy it.
 4. In GitHub: this repository > Settings > Secrets and variables > Actions.
    - Secrets tab > New repository secret: name `CLOUDFLARE_API_TOKEN`, value the token.
-   - Variables tab > New repository variable: name `VIEWER_PROXY_HOST`, value `view.yourdomain.com`.
+   - Variables tab > New repository variable: name `VIEWER_PROXY_HOST`, value `view.newwebsitepreview.com`.
 5. Actions > "Deploy viewer proxy" > Run workflow. When it is green, Actions > "Deploy to GitHub Pages" > Run workflow.
 
 After that, shared links load websites through the proxy, and comments made from then on land exactly.
